@@ -84,16 +84,19 @@ public partial class MixedLanguagePhonemizer
     // One sentence-wide language verdict used only as context for short sub-phrases.
     // The statistical detector is still allowed to fall back to chunk-level analysis when this
     // verdict is weak, while incompatible writing systems always bypass it.
-    private readonly record struct SentenceLanguageContext(
+    internal readonly record struct SentenceLanguageContext(
         Language Language,
         string EspeakCode,
         double Confidence);
 
-    // Request-local state: consume PendingText once and retain even an unavailable verdict.
-    private struct SentenceAnalysis
+    // One semantic sentence owns this request-local state across audio and raw-IPA splits.
+    // Source memory is retained without copying; statistical analysis remains lazy and cached.
+    internal sealed class SentenceAnalysis(ReadOnlyMemory<char> text, bool insideQuote = false)
     {
-        public string? PendingText;
-        public SentenceLanguageContext Context;
+        internal ReadOnlyMemory<char>? PendingText = text;
+        internal SentenceLanguageContext Context = new(Language.Unknown, string.Empty, 0);
+        internal bool InsideQuote = insideQuote;
+        internal TextChunk? PreviousTechnicalContext;
     }
 
     private readonly LanguageDetector? _detector;
@@ -820,8 +823,8 @@ public partial class MixedLanguagePhonemizer
     }
 
     /// <summary>
-    /// Chunks one semantic sentence into language-detection candidates. Script changes are hard
-    /// boundaries; punctuation is a soft candidate unless protected as lexical/technical syntax.
+    /// Chunks text into language-detection candidates with context scoped to semantic sentences.
+    /// Script changes are hard boundaries; punctuation is soft unless protected as lexical/technical syntax.
     /// 
     /// If a forced language is provided:
     /// - Bypasses the heavy Lingua statistical detector entirely to save CPU resources.
@@ -833,6 +836,47 @@ public partial class MixedLanguagePhonemizer
     public List<TextChunk> ProcessTextToLanguageTokens(
         string text,
         string? forcedLanguage = null)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        if (_detector == null || !string.IsNullOrWhiteSpace(forcedLanguage))
+            return ProcessTextToLanguageTokens(text, forcedLanguage, null);
+
+        int end = FindSentenceEnd(text, 0, out _);
+        if (end == text.Length)
+            return ProcessTextToLanguageTokens(text, forcedLanguage, new SentenceAnalysis(text.AsMemory()));
+
+        var result = new List<TextChunk>(EstimateResultCapacity(text.Length));
+        int start = 0;
+        bool insideQuote = false;
+        while (start < text.Length)
+        {
+            var analysis = new SentenceAnalysis(text.AsMemory(start, end - start), insideQuote);
+            string sentence = text.Substring(start, end - start);
+            if (string.IsNullOrWhiteSpace(sentence))
+            {
+                result.Add(new TextChunk { Text = sentence, DetectedLanguage = "universal",
+                    Probability = 1, IsReliable = true, IsPunctuationOrSpace = true, Script = "None" });
+            }
+            else
+            {
+                result.AddRange(ProcessTextToLanguageTokens(sentence, forcedLanguage, analysis));
+                insideQuote = analysis.InsideQuote;
+            }
+            start = end;
+            if (start < text.Length) end = FindSentenceEnd(text, start, out _);
+        }
+        return result;
+    }
+
+    /// <summary>Uses the shared sentence classifier without applying an audio length limit.</summary>
+    internal int FindSentenceEnd(string text, int start, out bool finished) =>
+        _textChunker.FindSentenceEnd(text.AsSpan(), start, out finished);
+
+    /// <summary>Tokenizes one audio/IPA fragment while preserving its semantic sentence context.</summary>
+    internal List<TextChunk> ProcessTextToLanguageTokens(
+        string text,
+        string? forcedLanguage,
+        SentenceAnalysis? sentenceAnalysis)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -851,16 +895,8 @@ public partial class MixedLanguagePhonemizer
                 _modelEspeakParts);
         }
 
-        // A convincing local verdict does not use sentence context. Analyze the complete
-        // sentence only when ambiguous speech or an isolated technical token needs it.
-        var sentenceAnalysis = new SentenceAnalysis
-        {
-            PendingText = resolvedForcedCode == null && _detector != null ? text : null,
-            Context = new SentenceLanguageContext(Language.Unknown, string.Empty, 0)
-        };
-
         // Debug retains the original eager diagnostic order and confidence provenance.
-        if (_logger.IsEnabled(LogLevel.Debug)) GetSentenceContext(ref sentenceAnalysis);
+        if (_logger.IsEnabled(LogLevel.Debug)) GetSentenceContext(sentenceAnalysis);
 
         // TEXT TOKENIZATION
         // A single span scan replaces Regex.Matches() here. It preserves the original logical
@@ -869,7 +905,7 @@ public partial class MixedLanguagePhonemizer
         ScriptType currentScript = ScriptType.None;
         bool hasLetters = false;
         bool hasSpeakableContent = false;
-        bool insideQuote = false;
+        bool insideQuote = sentenceAnalysis?.InsideQuote ?? false;
         int analysisBoundaryIndex = 0;
         List<(int Offset, string Text)>? technicalParts = null;
 
@@ -909,7 +945,7 @@ public partial class MixedLanguagePhonemizer
                     decision = ProcessSubPhrase(
                         phrase,
                         currentScript,
-                        ref sentenceAnalysis,
+                        sentenceAnalysis,
                         allowSentenceContext: !insideQuote);
                 }
             }
@@ -1169,7 +1205,7 @@ public partial class MixedLanguagePhonemizer
                     reliable = true;
                 }
                 else if (!insideQuote &&
-                         GetSentenceContext(ref sentenceAnalysis) is { } context &&
+                         GetSentenceContext(sentenceAnalysis) is { } context &&
                          context.Confidence >= _overrideThreshold &&
                          IsLanguageScriptCompatible(context.Language, runScript))
                 {
@@ -1226,23 +1262,22 @@ public partial class MixedLanguagePhonemizer
                     continue;
                 }
 
-                if (candidate.IsRawPhonemes ||
-                    !candidate.Script.Equals(scriptName, StringComparison.Ordinal))
-                {
-                    break;
-                }
-
-                if (candidate.IsReliable &&
-                    !candidate.DetectedLanguage.Equals("universal", StringComparison.OrdinalIgnoreCase) &&
-                    !candidate.DetectedLanguage.Equals("raw", StringComparison.OrdinalIgnoreCase))
+                if (CanSupplyTechnicalContext(candidate, scriptName))
                 {
                     previous = candidate;
                     return true;
                 }
 
-                break;
+                previous = null!;
+                return false;
             }
 
+            if (sentenceAnalysis?.PreviousTechnicalContext is { } saved &&
+                CanSupplyTechnicalContext(saved, scriptName))
+            {
+                previous = saved;
+                return true;
+            }
             previous = null!;
             return false;
         }
@@ -1325,6 +1360,7 @@ public partial class MixedLanguagePhonemizer
 
             analysisBoundaryIndex = result.Count;
             insideQuote = !insideQuote;
+            if (sentenceAnalysis != null) sentenceAnalysis.PreviousTechnicalContext = null;
         }
 
         // Punctuation is a SOFT language-boundary candidate: it ends the current detection phrase
@@ -1523,26 +1559,45 @@ public partial class MixedLanguagePhonemizer
         // separate universal tokens; voice caching downstream removes redundant SetVoice calls
         // without sacrificing pauses or sentence-level prosody.
         FlushPhrase();
+        if (sentenceAnalysis != null)
+        {
+            sentenceAnalysis.InsideQuote = insideQuote;
+            for (int i = result.Count - 1; i >= analysisBoundaryIndex; i--)
+            {
+                if (result[i].IsPunctuationOrSpace) continue;
+                sentenceAnalysis.PreviousTechnicalContext = result[i];
+                break;
+            }
+        }
         return result;
     }
 
-    // Keep code/URL/file identifiers neutral in sentence context just as they are in local phrases.
-    // Ordinary text is returned by reference; a buffer is created only for the first technical span.
-    private string GetSentenceAnalysisText(string text)
+    /// <summary>Requires a reliable same-script neighbor without crossing raw phoneme boundaries.</summary>
+    private static bool CanSupplyTechnicalContext(TextChunk candidate, string script) =>
+        !candidate.IsRawPhonemes && candidate.IsReliable && candidate.Script == script &&
+        !candidate.DetectedLanguage.Equals("universal", StringComparison.OrdinalIgnoreCase) &&
+        !candidate.DetectedLanguage.Equals("raw", StringComparison.OrdinalIgnoreCase);
+
+    // Keep raw phonemes and code/URL/file identifiers neutral in sentence context.
+    // Whole-source text is reused; a buffer is created only for the first protected span.
+    private string GetSentenceAnalysisText(ReadOnlyMemory<char> source)
     {
+        ReadOnlySpan<char> text = source.Span;
         StringBuilder? analysis = null;
         int start = 0;
         int index = 0;
         while (index < text.Length)
         {
-            if (!TechnicalTextRecognizer.TryGetSpanLength(text.AsSpan(), index, _rules, out int length))
+            int length;
+            if (PhonemeBlockRecognizer.TryGetAt(text, index, out var block)) length = block.Length;
+            else if (!TechnicalTextRecognizer.TryGetSpanLength(text, index, _rules, out length))
             {
-                index += TextBoundaries.DecodeRune(text.AsSpan(index), out _);
+                index += TextBoundaries.DecodeRune(text[index..], out _);
                 continue;
             }
 
             analysis ??= new StringBuilder(Math.Min(text.Length, 256));
-            analysis.Append(text.AsSpan(start, index - start));
+            analysis.Append(text.Slice(start, index - start));
             analysis.Append(' ');
             index += length;
             start = index;
@@ -1550,16 +1605,17 @@ public partial class MixedLanguagePhonemizer
 
         if (analysis == null)
         {
-            return text;
+            return source.ToString();
         }
 
-        analysis.Append(text.AsSpan(start));
+        analysis.Append(text[start..]);
         return analysis.ToString();
     }
 
     // Computes the original sentence verdict once, without retaining text across requests.
-    private SentenceLanguageContext? GetSentenceContext(ref SentenceAnalysis state)
+    private SentenceLanguageContext? GetSentenceContext(SentenceAnalysis? state)
     {
+        if (state == null) return null;
         if (state.PendingText is not { } text)
             return state.Context.Language == Language.Unknown ? null : state.Context;
 
@@ -1595,6 +1651,11 @@ public partial class MixedLanguagePhonemizer
                 bestConfidence,
                 _overrideThreshold);
         }
+        else if (_logger.IsEnabled(LogLevel.Debug))
+        {
+            _logger.LogDebug("[LANG-DEBUG] Sentence context → {Code} | conf={Conf:0.0000}; available for ambiguous chunks",
+                state.Context.EspeakCode, bestConfidence);
+        }
 
         return state.Context;
     }
@@ -1606,7 +1667,7 @@ public partial class MixedLanguagePhonemizer
     private TextChunk ProcessSubPhrase(
         string text,
         ScriptType script,
-        ref SentenceAnalysis sentenceAnalysis,
+        SentenceAnalysis? sentenceAnalysis,
         bool allowSentenceContext)
     {
         string cleanText = text.Trim();
@@ -1777,7 +1838,7 @@ public partial class MixedLanguagePhonemizer
         // a convincing foreign insert in an otherwise dominant sentence.
         if (allowSentenceContext &&
             letterCount < _maxLimit &&
-            GetSentenceContext(ref sentenceAnalysis) is { } context &&
+            GetSentenceContext(sentenceAnalysis) is { } context &&
             context.Confidence >= _overrideThreshold &&
             IsLanguageScriptCompatible(context.Language, script))
         {

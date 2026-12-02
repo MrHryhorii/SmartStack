@@ -183,6 +183,7 @@ internal static class AudioGenerationPipeline
                 // Defaults to true, assuming the very first chunk is the start of a new thought.
                 bool previousChunkWasFinished = true;
                 bool pitchPending = false;
+                var phonemization = ctx.Phonemizer.CreateSession(request.Input, request.Language);
                 foreach (var textChunk in textChunks)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -225,7 +226,7 @@ internal static class AudioGenerationPipeline
 
                     // Generate the base voice phonemes first. A non-empty text chunk can become
                     // empty after normalization (for example, a standalone closing quote).
-                    var phonemes = ctx.Phonemizer.GetSequence(chunk, request.Language);
+                    var phonemes = phonemization.GetSequence(textChunk);
                     // Never invoke Piper with an empty phoneme stream. The wrapper IDs alone can
                     // produce a short voiced artifact even though there is no pronounceable input.
                     // Deliberately do NOT reject punctuation-only phonemes here: supported sequences

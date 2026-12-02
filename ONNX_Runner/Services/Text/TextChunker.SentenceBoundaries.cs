@@ -9,7 +9,7 @@ public partial class TextChunker
     /// Finds the next semantic sentence boundary. Characters in SentenceTerminators are candidates;
     /// ambiguous period-like marks, ellipses, and technical-token punctuation are validated in context.
     /// </summary>
-    private int FindSentenceEnd(
+    internal int FindSentenceEnd(
         ReadOnlySpan<char> textSpan,
         int currentIndex,
         out bool isSentenceFinished)

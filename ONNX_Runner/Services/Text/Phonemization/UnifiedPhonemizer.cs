@@ -103,12 +103,22 @@ public partial class UnifiedPhonemizer
     /// Foreign IPA is preserved whenever the loaded model supports it and otherwise adapted
     /// through model-specific complex-sequence rules and PHOIBLE nearest-neighbor fallbacks.
     /// </summary>
-    public string GetPhonemes(string text, string? forcedLanguage = null) => ProcessText(text, forcedLanguage, false).Text;
+    public string GetPhonemes(string text, string? forcedLanguage = null) => ProcessRequest(text, forcedLanguage, false).Text;
 
     /// <summary>Retains prepared group encodings for the synthesis path without embedding metadata in IPA.</summary>
-    public PhonemeSequence GetSequence(string text, string? forcedLanguage = null) => ProcessText(text, forcedLanguage, true);
+    public PhonemeSequence GetSequence(string text, string? forcedLanguage = null) => ProcessRequest(text, forcedLanguage, true);
 
-    private PhonemeSequence ProcessText(string text, string? forcedLanguage, bool captureAdaptations)
+    private PhonemeSequence ProcessRequest(string text, string? forcedLanguage, bool captureAdaptations)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return new(string.Empty);
+        if (_mixedPhonemizer?.UsesStatisticalDetection != true || !string.IsNullOrWhiteSpace(forcedLanguage))
+            return ProcessText(text, forcedLanguage, captureAdaptations);
+
+        return CreateSession(text, forcedLanguage).ProcessRequest(captureAdaptations);
+    }
+
+    private PhonemeSequence ProcessText(string text, string? forcedLanguage, bool captureAdaptations,
+        MixedLanguagePhonemizer.SentenceAnalysis? sentenceAnalysis = null)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -125,6 +135,7 @@ public partial class UnifiedPhonemizer
             {
                 if (isRaw)
                 {
+                    if (sentenceAnalysis != null) sentenceAnalysis.PreviousTechnicalContext = null;
                     tokens.Add(new TextChunk
                     {
                         Text = segmentText,
@@ -160,9 +171,9 @@ public partial class UnifiedPhonemizer
                 if (_mixedPhonemizer != null)
                 {
                     tokens.AddRange(
-                        _mixedPhonemizer.ProcessTextToLanguageTokens(
-                            segmentText,
-                            forcedLanguage));
+                        sentenceAnalysis == null
+                            ? _mixedPhonemizer.ProcessTextToLanguageTokens(segmentText, forcedLanguage)
+                            : _mixedPhonemizer.ProcessTextToLanguageTokens(segmentText, forcedLanguage, sentenceAnalysis));
 
                     continue;
                 }

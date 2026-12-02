@@ -25,6 +25,7 @@
     <Compile Include="../../Services/Text/Phonemization/ScriptLanguageCatalog.cs" Link="ScriptLanguageCatalog.cs" />
     <Compile Include="../../Services/Text/Phonemization/DynamicPunctuationMapper.cs" Link="DynamicPunctuationMapper.cs" />
     <Compile Include="../../Services/Text/Phonemization/UnifiedPhonemizer.cs" Link="UnifiedPhonemizer.cs" />
+    <Compile Include="../../Services/Text/Phonemization/UnifiedPhonemizer.Session.cs" Link="UnifiedPhonemizer.Session.cs" />
     <Compile Include="../../Services/Text/Phonemization/EspeakPhonemePartJoiner.cs" Link="EspeakPhonemePartJoiner.cs" />
     <Compile Include="../../Services/Text/Phonemization/PiperPhonemizer.cs" Link="PiperPhonemizer.cs" />
     <Compile Include="../../Services/Text/Phonemization/PhonemeFallbackMapper.cs" Link="PhonemeFallbackMapper.cs" />
