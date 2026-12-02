@@ -38,9 +38,10 @@ internal static class ScriptLanguageCatalog
     };
 
     // Strong script-language hints used when Lingua is absent or produced no usable signal.
-    // Each subphrase has already been classified by Unicode script, so this table performs one
-    // cheap IndexOfAny over a small script-specific set. The markers are deliberately conservative:
-    // they need not be mathematically unique, but must strongly narrow the most likely language.
+    // Each subphrase has already been classified by Unicode script, so this table searches a
+    // small script-specific set before considering shared Cyrillic letters. The markers are
+    // deliberately conservative: they need not be mathematically unique, but must strongly
+    // narrow the most likely language.
     // If no marker is present, ScriptFallbackLanguage provides the final coarse degradation.
     //
     // Turkish: dotless "ı" uppercases to plain "I", which would misfire on virtually every
@@ -49,7 +50,7 @@ internal static class ScriptLanguageCatalog
     private static readonly Dictionary<ScriptType, (SearchValues<char> Chars, Dictionary<char, string> Map)> StrongLanguageHintsByScript = new()
     {
         [ScriptType.Cyrillic] = (
-            SearchValues.Create("їЇєЄґҐ" + "ўЎ" + "эЭ" + "ѝЍ" + "әӘғҒқҚңҢұҰһҺ" + "ѓЃѕЅќЌ" + "ђЂћЋ" + "јЈљЉњЊџЏ"),
+            SearchValues.Create("їЇєЄґҐ" + "ўЎ" + "эЭ" + "ѝЍ" + "әӘғҒқҚңҢұҰһҺ" + "ѓЃѕЅќЌ" + "ђЂћЋ"),
             new Dictionary<char, string>
             {
                 ['ї'] = "uk",
@@ -93,17 +94,6 @@ internal static class ScriptLanguageCatalog
                 ['Ђ'] = "sr",
                 ['ћ'] = "sr",
                 ['Ћ'] = "sr",
-                // Shared by Serbian AND Macedonian (not in ru/uk/be) — no single-language
-                // signal, so default to "sr" (larger population) absent one of the exclusive
-                // letters above also being present in the same word.
-                ['ј'] = "sr",
-                ['Ј'] = "sr",
-                ['љ'] = "sr",
-                ['Љ'] = "sr",
-                ['њ'] = "sr",
-                ['Њ'] = "sr",
-                ['џ'] = "sr",
-                ['Џ'] = "sr",
             }
         ),
         [ScriptType.Latin] = (
@@ -265,10 +255,24 @@ internal static class ScriptLanguageCatalog
         ),
     };
 
-    /// <summary>Returns the shared search index and character map without copying their contents.</summary>
-    internal static bool TryGetHints(ScriptType script,
-        out (SearchValues<char> Chars, Dictionary<char, string> Map) hints) =>
-        StrongLanguageHintsByScript.TryGetValue(script, out hints);
+    // These letters are shared by Serbian and Macedonian. Keep the existing Serbian fallback
+    // only when the entire phrase has no stronger language hint, regardless of letter order.
+    private static readonly SearchValues<char> SharedSerbianMacedonianLetters =
+        SearchValues.Create("јЈљЉњЊџЏ");
+
+    /// <summary>Resolves stronger hints before the shared Cyrillic fallback without allocating text.</summary>
+    internal static string? GetHintLanguage(ReadOnlySpan<char> text, ScriptType script)
+    {
+        if (!StrongLanguageHintsByScript.TryGetValue(script, out var hints)) return null;
+
+        int hitIndex = text.IndexOfAny(hints.Chars);
+        if (hitIndex >= 0 && hints.Map.TryGetValue(text[hitIndex], out string? code)) return code;
+        if (script != ScriptType.Cyrillic) return null;
+
+        return text.ContainsAny(SharedSerbianMacedonianLetters)
+            ? "sr"
+            : null;
+    }
 
     /// <summary>Returns the coarse fallback, leaving unmapped scripts without a language.</summary>
     internal static string? GetFallbackLanguage(ScriptType script) =>

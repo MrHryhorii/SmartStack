@@ -543,10 +543,11 @@ public partial class MixedLanguagePhonemizer
             Language.Punjabi => ScriptType.Gurmukhi,
             Language.Tamil => ScriptType.Tamil,
             Language.Telugu => ScriptType.Telugu,
+            Language.Sinhala => ScriptType.Sinhala,
             Language.Thai => ScriptType.Thai,
+            Language.Amharic or Language.Tigrinya => ScriptType.Other,
 
-            // All remaining Lingua languages currently supported by EspeakLinguaMapper use Latin
-            // as their primary script.
+            // All remaining mapped languages use Latin as their primary script.
             _ => ScriptType.Latin
         };
     }
@@ -1882,13 +1883,9 @@ public partial class MixedLanguagePhonemizer
         ReadOnlySpan<char> text,
         ScriptType script)
     {
-        if (ScriptLanguageCatalog.TryGetHints(script, out var hints))
+        if (ScriptLanguageCatalog.GetHintLanguage(text, script) is { } code)
         {
-            int hitIndex = text.IndexOfAny(hints.Chars);
-            if (hitIndex >= 0 && hints.Map.TryGetValue(text[hitIndex], out string? code))
-            {
-                return (code, StrongLanguageHintDiagnostic);
-            }
+            return (code, StrongLanguageHintDiagnostic);
         }
 
         return (ScriptLanguageCatalog.GetFallbackLanguage(script), ScriptFallbackDiagnostic);

@@ -124,6 +124,9 @@ var scenarios = new (string Name, Func<int> Run, long? ByteBudget)[]
     ("phoneme/pooled-tensor", () => tensorMapper.PhonemesToIds(largeTensorInput, true, false).Length, 24_624),
     ("boundary/lowercase-letter", () => chunker.IsIntraSentencePeriod("Letter z. Continue.".AsSpan(), 8) ? 1 : 0, 0),
     ("language/inherited-code", () => MixedLanguagePhonemizer.ResolveForcedLanguageCode("en", "en-us", modelParts).Length, 0),
+    ("language/strong-script-hint", () => ScriptLanguageCatalog.GetHintLanguage("Јас ќе дојдам утре.".AsSpan(), MixedLanguagePhonemizer.ScriptType.Cyrillic)?.Length ?? 0, 0),
+    ("language/shared-script-hint", () => ScriptLanguageCatalog.GetHintLanguage("Јован Љиљана".AsSpan(), MixedLanguagePhonemizer.ScriptType.Cyrillic)?.Length ?? 0, 0),
+    ("language/missing-script-hint", () => ScriptLanguageCatalog.GetHintLanguage("Слова".AsSpan(), MixedLanguagePhonemizer.ScriptType.Cyrillic)?.Length ?? 0, 0),
     ("punctuation/unchanged", () => mapper.Normalize(plain).Length, 0),
     ("punctuation/rewrite", () => mapper.Normalize(rewritten).Length, null),
     // The result list and its one-element array are necessary output allocations.
