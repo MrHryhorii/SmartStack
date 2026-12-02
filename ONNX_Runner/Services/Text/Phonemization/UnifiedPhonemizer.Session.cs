@@ -10,7 +10,7 @@ public partial class UnifiedPhonemizer
 
     internal sealed class Session(UnifiedPhonemizer owner, string input, string? forcedLanguage)
     {
-        private readonly bool _automatic = owner._mixedPhonemizer?.UsesStatisticalDetection == true &&
+        private readonly bool _automatic = owner._mixedPhonemizer != null &&
             string.IsNullOrWhiteSpace(forcedLanguage);
         private MixedLanguagePhonemizer.SentenceAnalysis? _analysis;
         private int _nextSentenceStart;

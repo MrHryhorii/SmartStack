@@ -111,7 +111,7 @@ public partial class UnifiedPhonemizer
     private PhonemeSequence ProcessRequest(string text, string? forcedLanguage, bool captureAdaptations)
     {
         if (string.IsNullOrWhiteSpace(text)) return new(string.Empty);
-        if (_mixedPhonemizer?.UsesStatisticalDetection != true || !string.IsNullOrWhiteSpace(forcedLanguage))
+        if (_mixedPhonemizer == null || !string.IsNullOrWhiteSpace(forcedLanguage))
             return ProcessText(text, forcedLanguage, captureAdaptations);
 
         return CreateSession(text, forcedLanguage).ProcessRequest(captureAdaptations);
@@ -135,7 +135,7 @@ public partial class UnifiedPhonemizer
             {
                 if (isRaw)
                 {
-                    if (sentenceAnalysis != null) sentenceAnalysis.PreviousTechnicalContext = null;
+                    if (sentenceAnalysis != null) sentenceAnalysis.PreviousSpeechContext = null;
                     tokens.Add(new TextChunk
                     {
                         Text = segmentText,

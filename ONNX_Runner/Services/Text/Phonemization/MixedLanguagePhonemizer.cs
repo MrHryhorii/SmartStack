@@ -52,6 +52,9 @@ public partial class MixedLanguagePhonemizer
     private static readonly IReadOnlyList<string> TechnicalContextDiagnostic =
         ["technical context"];
 
+    private static readonly IReadOnlyList<string> NumericContextDiagnostic =
+        ["numeric context"];
+
     public enum ScriptType
     {
         None,
@@ -96,7 +99,7 @@ public partial class MixedLanguagePhonemizer
         internal ReadOnlyMemory<char>? PendingText = text;
         internal SentenceLanguageContext Context = new(Language.Unknown, string.Empty, 0);
         internal bool InsideQuote = insideQuote;
-        internal TextChunk? PreviousTechnicalContext;
+        internal TextChunk? PreviousSpeechContext;
     }
 
     private readonly LanguageDetector? _detector;
@@ -838,7 +841,7 @@ public partial class MixedLanguagePhonemizer
         string? forcedLanguage = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return [];
-        if (_detector == null || !string.IsNullOrWhiteSpace(forcedLanguage))
+        if (!string.IsNullOrWhiteSpace(forcedLanguage))
             return ProcessTextToLanguageTokens(text, forcedLanguage, null);
 
         int end = FindSentenceEnd(text, 0, out _);
@@ -951,22 +954,13 @@ public partial class MixedLanguagePhonemizer
             }
             else if (technicalParts is { Count: > 0 })
             {
-                decision = ResolveTechnicalContext(technicalParts[0].Text, currentScript);
+                decision = hasSpeakableContent && currentScript == ScriptType.None
+                    ? ResolveNumericContext(phrase)
+                    : ResolveTechnicalContext(technicalParts[0].Text, currentScript);
             }
             else if (hasSpeakableContent)
             {
-                // Digits are language-neutral for detection but still need a language for pronunciation.
-                // Standalone numeric content therefore bypasses Lingua and inherits the forced language
-                // when present, otherwise the loaded model's native eSpeak language.
-                decision = new TextChunk
-                {
-                    Text = phrase,
-                    DetectedLanguage = resolvedForcedCode ?? _modelEspeakCode,
-                    Probability = 1.0,
-                    IsReliable = true,
-                    IsPunctuationOrSpace = false,
-                    Script = "None"
-                };
+                decision = ResolveNumericContext(phrase);
             }
             else
             {
@@ -997,7 +991,7 @@ public partial class MixedLanguagePhonemizer
                         Text = part.Text,
                         IsTechnical = true,
                         IsPunctuationOrSpace = false,
-                        RawTop5 = TechnicalContextDiagnostic
+                        RawTop5 = hasLetters ? TechnicalContextDiagnostic : decision.RawTop5
                     });
 
                     LogTechnicalContext(part.Text, decision.DetectedLanguage);
@@ -1147,6 +1141,12 @@ public partial class MixedLanguagePhonemizer
                 return;
             }
 
+            if (runScript == ScriptType.None)
+            {
+                AnalyzeSpeakableContent(run, out _, out bool hasDigits);
+                hasSpeakableContent |= hasDigits;
+            }
+
             if (runScript != ScriptType.None)
             {
                 if (currentScript != ScriptType.None &&
@@ -1175,10 +1175,56 @@ public partial class MixedLanguagePhonemizer
             }
         }
 
+        // Numeric text contributes no language evidence. Reuse the selected pronunciation of
+        // the nearest permitted neighbor, then reliable sentence context, then the model.
+        TextChunk ResolveNumericContext(string run, bool isTechnical = false)
+        {
+            string code = _modelEspeakCode;
+            double probability = 0;
+            bool reliable = false;
+            IReadOnlyList<string> diagnostic = ModelLanguageFallbackDiagnostic;
+
+            if (resolvedForcedCode != null)
+            {
+                code = resolvedForcedCode;
+                probability = 1;
+                reliable = true;
+                diagnostic = ForcedLanguageDiagnostic;
+            }
+            else if (GetPreviousSpeechContext() is { } previous && HasPronunciationLanguage(previous))
+            {
+                code = previous.DetectedLanguage;
+                probability = previous.Probability;
+                reliable = previous.IsReliable;
+                diagnostic = NumericContextDiagnostic;
+            }
+            else if (!insideQuote && GetSentenceContext(sentenceAnalysis) is { } context &&
+                context.Confidence >= _overrideThreshold)
+            {
+                code = context.EspeakCode;
+                probability = context.Confidence;
+                reliable = true;
+                diagnostic = NumericContextDiagnostic;
+            }
+
+            return new TextChunk
+            {
+                Text = run, DetectedLanguage = code, Probability = probability, IsReliable = reliable,
+                IsPunctuationOrSpace = false, Script = "None", RawTop5 = diagnostic, IsTechnical = isTechnical
+            };
+        }
+
         // A phrase containing only technical syntax has no lexical evidence for Lingua.
         // Reuse sentence/neighbor context or the existing script/model fallback in that case.
         TextChunk ResolveTechnicalContext(string run, ScriptType runScript)
         {
+            // Keep numeric exceptions such as times on the same routing path as plain digits.
+            if (runScript == ScriptType.None)
+            {
+                AnalyzeSpeakableContent(run.AsSpan(), out _, out bool hasDigits);
+                if (hasDigits) return ResolveNumericContext(run, isTechnical: true);
+            }
+
             string code;
             double probability;
             bool reliable;
@@ -1248,34 +1294,25 @@ public partial class MixedLanguagePhonemizer
             };
         }
 
-        // Finds reliable preceding context within the current analysis boundary and matching script.
-        bool TryGetPreviousTechnicalContext(ScriptType runScript, out TextChunk previous)
+        // The most recent spoken part is a boundary even when its language is uncertain.
+        // Quotes, raw phonemes and semantic sentence changes clear the saved neighbor.
+        TextChunk? GetPreviousSpeechContext()
         {
-            string scriptName = GetScriptName(runScript);
-
             for (int i = result.Count - 1; i >= analysisBoundaryIndex; i--)
             {
-                TextChunk candidate = result[i];
-
-                if (candidate.IsPunctuationOrSpace)
-                {
-                    continue;
-                }
-
-                if (CanSupplyTechnicalContext(candidate, scriptName))
-                {
-                    previous = candidate;
-                    return true;
-                }
-
-                previous = null!;
-                return false;
+                if (result[i].IsPunctuationOrSpace) continue;
+                return result[i];
             }
+            return sentenceAnalysis?.PreviousSpeechContext;
+        }
 
-            if (sentenceAnalysis?.PreviousTechnicalContext is { } saved &&
-                CanSupplyTechnicalContext(saved, scriptName))
+        // Technical inheritance retains its reliable same-script requirement.
+        bool TryGetPreviousTechnicalContext(ScriptType runScript, out TextChunk previous)
+        {
+            if (GetPreviousSpeechContext() is { } candidate &&
+                CanSupplyTechnicalContext(candidate, GetScriptName(runScript)))
             {
-                previous = saved;
+                previous = candidate;
                 return true;
             }
             previous = null!;
@@ -1360,7 +1397,7 @@ public partial class MixedLanguagePhonemizer
 
             analysisBoundaryIndex = result.Count;
             insideQuote = !insideQuote;
-            if (sentenceAnalysis != null) sentenceAnalysis.PreviousTechnicalContext = null;
+            if (sentenceAnalysis != null) sentenceAnalysis.PreviousSpeechContext = null;
         }
 
         // Punctuation is a SOFT language-boundary candidate: it ends the current detection phrase
@@ -1565,7 +1602,7 @@ public partial class MixedLanguagePhonemizer
             for (int i = result.Count - 1; i >= analysisBoundaryIndex; i--)
             {
                 if (result[i].IsPunctuationOrSpace) continue;
-                sentenceAnalysis.PreviousTechnicalContext = result[i];
+                sentenceAnalysis.PreviousSpeechContext = result[i];
                 break;
             }
         }
@@ -1574,7 +1611,11 @@ public partial class MixedLanguagePhonemizer
 
     /// <summary>Requires a reliable same-script neighbor without crossing raw phoneme boundaries.</summary>
     private static bool CanSupplyTechnicalContext(TextChunk candidate, string script) =>
-        !candidate.IsRawPhonemes && candidate.IsReliable && candidate.Script == script &&
+        candidate.IsReliable && candidate.Script == script && HasPronunciationLanguage(candidate);
+
+    /// <summary>Accepts an existing pronunciation choice without promoting its confidence.</summary>
+    private static bool HasPronunciationLanguage(TextChunk candidate) =>
+        !candidate.IsRawPhonemes &&
         !candidate.DetectedLanguage.Equals("universal", StringComparison.OrdinalIgnoreCase) &&
         !candidate.DetectedLanguage.Equals("raw", StringComparison.OrdinalIgnoreCase);
 

@@ -169,6 +169,7 @@ foreach (var (Name, Check) in SharedRulesChecks.Cases().Concat(TechnicalSpeechCh
     .Concat(TechnicalLanguageChecks.Cases()).Concat(LanguageDetectionSettingsChecks.Cases())
     .Concat(ScriptFallbackChecks.Cases())
     .Concat(SentenceContextChecks.Cases())
+    .Concat(NumericContextChecks.Cases())
     .Concat(ScriptOnlyLanguageChecks.Cases()).Concat(EmojiChecks.Cases()).Concat(SingleBracketPhonemeChecks.Cases()).Concat(LongPhonemeChecks.Cases()).Concat(ModelInventoryChecks.Cases())
     .Concat(PhonemeAdaptationChecks.Cases()).Concat(PhonemeArchitectureChecks.Cases()))
 {

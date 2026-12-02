@@ -1034,6 +1034,8 @@ The margin is an absolute difference: `0.53 - 0.44 = 0.09` passes the default fl
 
 Sentence overrides require phrases shorter than `BonusMaxLetterCount` and compatible scripts. Quoted phrases use independent local evidence. Technical-only phrases can inherit reliable same-script context within the current allowed boundary. Statistical tuning has no effect when Lingua is absent; ordinary model/script fallbacks do not report statistical confidence.
 
+Numbers do not cast independent language-detection votes. A separate numeric fragment uses the request's explicit `language` first, then the nearest preceding pronunciation within the permitted boundary, then confident sentence context, and finally the Piper model's language. It copies the neighboring choice without increasing its confidence, including script-based choices made without Lingua. Early and emergency audio cuts preserve this context; real sentence and quote boundaries limit inheritance. Leading numbers can use confident sentence context when available. An isolated number uses the model language without inventing statistical confidence. Native numeric syntax and model-language technical symbol names retain their existing reading rules.
+
 ##### Tuning by symptom
 
 | Observed behavior | Adjustment | Trade-off |
