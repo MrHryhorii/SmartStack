@@ -154,6 +154,7 @@ foreach (var (Text, Language) in automaticFixtures)
 }
 
 SymbolPronunciationChecks.Run(bridge, config, detector, adapter, Check);
+DirectSentencePronunciationChecks.Run(bridge, config, detector, adapter, Check);
 EmojiPronunciationChecks.Run(bridge, config, detector, adapter, Check);
 
 // The declared English model language keeps these routing fixtures independent of the

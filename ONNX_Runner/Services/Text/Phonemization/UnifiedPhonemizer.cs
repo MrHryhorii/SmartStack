@@ -20,6 +20,7 @@ public partial class UnifiedPhonemizer
     private readonly DynamicPunctuationMapper _punctuationMapper;
     private readonly PiperConfig _piperConfig;
     private readonly MixedLanguagePhonemizer? _mixedPhonemizer;
+    private readonly TextChunker? _fallbackSentenceChunker;
     private readonly PhonemeFallbackMapper? _fallbackMapper;
     private readonly ConcurrentDictionary<char, PhonemeSequence> _technicalCharacterCache = new();
 
@@ -43,6 +44,9 @@ public partial class UnifiedPhonemizer
         _mixedPhonemizer = mixedPhonemizer;
         _fallbackMapper = fallbackMapper;
         _readEmojis = settings?.ReadEmojis ?? true;
+        _fallbackSentenceChunker = mixedPhonemizer == null
+            ? new TextChunker(new ChunkerSettings(), punctuationMapper.Rules, piperConfig.PhonemeIdMap, fallbackMapper?.Adapter)
+            : null;
 
         _modelEspeakVoice = _piperConfig.Espeak.Voice ?? EspeakConfig.DefaultVoice;
         _modelEspeakCode = _modelEspeakVoice
@@ -111,11 +115,13 @@ public partial class UnifiedPhonemizer
     private PhonemeSequence ProcessRequest(string text, string? forcedLanguage, bool captureAdaptations)
     {
         if (string.IsNullOrWhiteSpace(text)) return new(string.Empty);
-        if (_mixedPhonemizer == null || !string.IsNullOrWhiteSpace(forcedLanguage))
-            return ProcessText(text, forcedLanguage, captureAdaptations);
-
         return CreateSession(text, forcedLanguage).ProcessRequest(captureAdaptations);
     }
+
+    /// <summary>Keeps semantic boundaries available without enabling language detection or audio length cuts.</summary>
+    private int FindSentenceEnd(string text, int start, out bool finished) => _mixedPhonemizer != null
+        ? _mixedPhonemizer.FindSentenceEnd(text, start, out finished)
+        : _fallbackSentenceChunker!.FindSentenceEnd(text.AsSpan(), start, out finished);
 
     private PhonemeSequence ProcessText(string text, string? forcedLanguage, bool captureAdaptations,
         MixedLanguagePhonemizer.SentenceAnalysis? sentenceAnalysis = null)

@@ -32,11 +32,10 @@ public partial class UnifiedPhonemizer
         /// <summary>Keeps direct phonemization on the same semantic boundaries without adding audio-size cuts.</summary>
         internal PhonemeSequence ProcessRequest(bool captureAdaptations)
         {
-            var detector = owner._mixedPhonemizer!;
-            int end = detector.FindSentenceEnd(input, 0, out _);
+            int end = owner.FindSentenceEnd(input, 0, out _);
             if (end == input.Length)
                 return owner.ProcessText(input, forcedLanguage, captureAdaptations,
-                    new MixedLanguagePhonemizer.SentenceAnalysis(input.AsMemory()));
+                    _automatic ? new MixedLanguagePhonemizer.SentenceAnalysis(input.AsMemory()) : null);
 
             var output = new PhonemeOutput(Math.Max(64, input.Length * 2), captureAdaptations);
             try
@@ -51,12 +50,14 @@ public partial class UnifiedPhonemizer
                     }
                     else
                     {
-                        var analysis = new MixedLanguagePhonemizer.SentenceAnalysis(source, _insideQuote);
+                        var analysis = _automatic
+                            ? new MixedLanguagePhonemizer.SentenceAnalysis(source, _insideQuote)
+                            : null;
                         output.Append(owner.ProcessText(source.ToString(), forcedLanguage, captureAdaptations, analysis));
-                        _insideQuote = analysis.InsideQuote;
+                        if (analysis != null) _insideQuote = analysis.InsideQuote;
                     }
                     start = end;
-                    if (start < input.Length) end = detector.FindSentenceEnd(input, start, out _);
+                    if (start < input.Length) end = owner.FindSentenceEnd(input, start, out _);
                 }
                 return output.Build();
             }
