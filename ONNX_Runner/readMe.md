@@ -1,4 +1,4 @@
-# Tsubaki TTS Engine v1.0.11
+# Tsubaki TTS Engine v1.0.12
 
 Production-grade local Text-to-Speech engine for AI agents, companions, VTubers, and OpenAI-compatible applications.
 
@@ -60,7 +60,7 @@ Dashboard features:
 
 ## Download
 
-**[Tsubaki TTS Engine packaged builds (GitHub Releases)](https://github.com/MrHryhorii/SmartStack/releases/tag/tsubakitts-v1.0.11)**
+**[Tsubaki TTS Engine packaged builds (GitHub Releases)](https://github.com/MrHryhorii/SmartStack/releases)**
 
 Direct Plug-and-Play binary downloads for Windows and Linux. Includes pre-configured base models and cloneable voices.
 
@@ -126,7 +126,7 @@ Tsubaki is designed for:
 
 Download the build for your OS from:
 
-[GitHub Releases](https://github.com/MrHryhorii/SmartStack/releases/tag/tsubakitts-v1.0.11)
+[GitHub Releases](https://github.com/MrHryhorii/SmartStack/releases)
 
 Extract the complete ZIP. For a first run, the CPU build is the simplest choice.
 
@@ -1224,6 +1224,8 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 ---
 
 ### Audio & DSP
+
+- **`ApiSettings > DefaultResponseFormat`** — Sets the default response format for both speech endpoints (default: `mp3`), useful for clients that omit `response_format`. The server validates it at startup and falls back to WAV if the configured format is invalid or unavailable, such as MP3 without LAME. A valid `response_format` supplied in a request takes precedence; unavailable requested formats still return an error.
 
 - **`EffectsSettings`** — Server-wide default equalizer profiles, character effect, and spatial environment, automatically applied to every request unless overridden by a custom client. See *Server-Side DSP Defaults* above for why this matters specifically for OpenAI-compatible clients.
 
