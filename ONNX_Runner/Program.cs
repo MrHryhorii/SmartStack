@@ -129,6 +129,7 @@ else
         Console.WriteLine($"[WARNING] Unsupported phoneme_type: {unsupportedType}. Supported phoneme_type: espeak. Server startup stopped.");
         Console.ResetColor();
         Environment.ExitCode = 1;
+        StartupFailurePause.WaitForKey();
         return;
     }
 

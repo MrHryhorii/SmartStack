@@ -196,6 +196,10 @@ if (args.Length > 0)
                 "Unsupported fallback bypassed the startup guard. " + result.Output);
         });
 
+        File.WriteAllBytes(primaryPath, [0]);
+        File.WriteAllText(primaryConfigPath, """{"phoneme_type":"text"}""");
+        StartupPauseChecks.Run(serverPath, dotnetHost, fixtureRoot, Check);
+
         (int ExitCode, string Output) RunServer()
         {
             var start = new ProcessStartInfo(dotnetHost)
@@ -225,6 +229,8 @@ if (args.Length > 0)
             Require(output.StartsWith("Tsubaki TTS Engine v", StringComparison.Ordinal),
                 "Application identity was not the first output. " + output + errors);
             Require(!output.Contains('\u001b'), "Redirected startup output contains ANSI color escapes.");
+            Require(!output.Contains("Press any key to exit...", StringComparison.Ordinal),
+                "Redirected startup requested a key press instead of returning its failure status.");
             return (process.ExitCode, output + errors);
         }
     }
