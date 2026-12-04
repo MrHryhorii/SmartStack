@@ -19,10 +19,16 @@ public enum AudioFormat
 /// <summary>Parses named wire formats without accepting numeric or composite enum values.</summary>
 internal static class AudioFormatParser
 {
-    /// <summary>Parses a named audio format, defaulting null to MP3 and rejecting numeric or composite enum values.</summary>
+    internal const AudioFormat DefaultFormat = AudioFormat.Mp3;
+
+    internal static string GetName(AudioFormat format) => format == AudioFormat.B64Json
+        ? "b64_json"
+        : format.ToString().ToLowerInvariant();
+
+    /// <summary>Parses an explicit named format without supplying a request default.</summary>
     public static bool TryParse(string? value, out AudioFormat format)
     {
-        ReadOnlySpan<char> candidate = value is null ? "mp3" : value.AsSpan().Trim();
+        ReadOnlySpan<char> candidate = value.AsSpan().Trim();
         if (candidate.Equals("b64_json".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             format = AudioFormat.B64Json;

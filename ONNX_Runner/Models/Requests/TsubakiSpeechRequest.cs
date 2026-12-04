@@ -34,10 +34,11 @@ public class TsubakiSpeechRequest
     public string Voice { get; set; } = "piper_base";
     /// <summary>
     /// The format of the returned audio.
-    /// Supported formats: "wav", "mp3", "opus", "aac", "flac", "pcm", "b64_json". Defaults to "mp3".
+    /// Supported formats: "wav", "mp3", "opus", "aac", "flac", "pcm", "b64_json".
+    /// Omission inherits the server default.
     /// </summary>
     [JsonPropertyName("response_format")]
-    public string ResponseFormat { get; set; } = "mp3";
+    public string? ResponseFormat { get; set; }
     private int? _sampleRate;
     /// <summary>
     /// Optional integer output sample rate in Hz. The HTTP reader also accepts integer strings.

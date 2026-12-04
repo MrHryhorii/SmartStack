@@ -41,7 +41,7 @@ internal static class SpeechRequestJson
             {
                 case "input": request.Input = Input(value); break;
                 case "voice": request.Voice = Text(value) ?? "piper_base"; break;
-                case "response_format": request.ResponseFormat = Text(value) ?? "mp3"; break;
+                case "response_format": request.ResponseFormat = Text(value); break;
                 case "stream_format": request.StreamFormat = Text(value); break;
                 case "speed": request.Speed = Single(value) ?? 1; break;
                 case "stream": request.Stream = Boolean(value); break;
@@ -76,7 +76,7 @@ internal static class SpeechRequestJson
             {
                 case "input": request.Input = Input(value); break;
                 case "voice": request.Voice = new OpenAiVoice(Voice(value) ?? "piper_base"); break;
-                case "response_format": request.ResponseFormat = Text(value) ?? "mp3"; break;
+                case "response_format": request.ResponseFormat = Text(value); break;
                 case "stream_format": request.StreamFormat = Text(value); break;
                 case "speed": request.Speed = Single(value) ?? 1; break;
                 case "stream": request.Stream = Boolean(value); break;

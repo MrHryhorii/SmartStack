@@ -162,20 +162,19 @@ else
     Console.WriteLine("[ERROR] eSpeak NG was not found. TTS cannot initialize until the system library is installed.");
     Console.ResetColor();
 }
-if (nativeAudioDependencies.Mp3Available)
-{
-    Console.WriteLine($"[SYSTEM] MP3 encoding enabled: {nativeAudioDependencies.LameLoadedFrom}");
-}
-else
+Console.WriteLine(nativeAudioDependencies.Mp3Available
+    ? $"[SYSTEM] MP3 encoding enabled: {nativeAudioDependencies.LameLoadedFrom}"
+    : "[SYSTEM] LAME was not found. MP3 and b64_json are disabled.");
+// Read configuration sections from appsettings.json
+var apiConfig = builder.Configuration.GetSection("ApiSettings").Get<ApiSettings>() ?? new ApiSettings();
+var responseFormatDefaults = new ResponseFormatDefaults(apiConfig, nativeAudioDependencies);
+if (responseFormatDefaults.Warning != null)
 {
     Console.ForegroundColor = ConsoleColor.Yellow;
-    Console.WriteLine("[WARNING] LAME was not found. MP3 and b64_json are disabled; WAV, Opus, AAC, FLAC, and PCM remain available.");
-    Console.WriteLine("[WARNING] Install your distribution's libmp3lame runtime package or set TSUBAKI_LAME_LIBRARY.");
+    Console.WriteLine($"[WARNING] {responseFormatDefaults.Warning}");
     Console.ResetColor();
 }
 Console.WriteLine();
-// Read configuration sections from appsettings.json
-var apiConfig = builder.Configuration.GetSection("ApiSettings").Get<ApiSettings>() ?? new ApiSettings();
 var startupConfig = builder.Configuration.GetSection("StartupSettings").Get<StartupSettings>() ?? new StartupSettings();
 var corsConfig = builder.Configuration.GetSection("CorsSettings").Get<CorsSettings>() ?? new CorsSettings();
 var phonemizerConfig = builder.Configuration.GetSection("PhonemizerSettings").Get<PhonemizerSettings>() ?? new PhonemizerSettings();
@@ -198,6 +197,7 @@ ServerConfigurationValidator.Validate(dspConfig, streamConfig, effectsConfig, cl
 // =================================================================
 // Registering settings as Singletons so they can be injected into any service or endpoint.
 builder.Services.AddSingleton(apiConfig);
+builder.Services.AddSingleton(responseFormatDefaults);
 builder.Services.AddSingleton(streamConfig);
 builder.Services.AddSingleton(onnxConfig);
 builder.Services.AddSingleton(effectsConfig);

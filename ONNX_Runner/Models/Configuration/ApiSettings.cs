@@ -1,3 +1,5 @@
+using ONNX_Runner.Models.Audio;
+
 namespace ONNX_Runner.Models.Configuration;
 
 /// <summary>
@@ -5,6 +7,12 @@ namespace ONNX_Runner.Models.Configuration;
 /// </summary>
 public class ApiSettings
 {
+    /// <summary>
+    /// Response format inherited by requests without a usable explicit format.
+    /// Resolved once at startup; invalid or unavailable selections fall back to WAV.
+    /// </summary>
+    public string? DefaultResponseFormat { get; set; } = AudioFormatParser.GetName(AudioFormatParser.DefaultFormat);
+
     /// <summary>
     /// The maximum allowed number of characters for incoming text requests.
     /// A value of 0 means unlimited (ideal for local/personal use).

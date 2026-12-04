@@ -34,10 +34,10 @@ public class OpenAiSpeechRequest
     /// <summary>
     /// The requested response representation.
     /// Tsubaki supports "wav", "mp3", "opus", "aac", "flac", "pcm", and the optional
-    /// Tsubaki extension "b64_json".
+    /// Tsubaki extension "b64_json". Omission inherits the server default.
     /// </summary>
     [JsonPropertyName("response_format")]
-    public string ResponseFormat { get; set; } = "mp3";
+    public string? ResponseFormat { get; set; }
     /// <summary>
     /// Optional OpenAI model instruction for speaking style.
     /// Accepted for request compatibility but intentionally ignored because Piper/OpenVoice

@@ -10,9 +10,10 @@ namespace ONNX_Runner.Endpoints;
 public static class TsubakiRequestAdapter
 {
     /// <summary>Resolves optional wire controls and preserves inherited defaults for unusable selections.</summary>
-    public static (SynthesisRequest? Request, string? ValidationError) ToSynthesisRequest(TsubakiSpeechRequest dto)
+    public static (SynthesisRequest? Request, string? ValidationError) ToSynthesisRequest(
+        TsubakiSpeechRequest dto, AudioFormat defaultFormat = AudioFormatParser.DefaultFormat)
     {
-        if (!AudioFormatParser.TryParse(dto.ResponseFormat, out AudioFormat format)) format = AudioFormat.Mp3;
+        if (!AudioFormatParser.TryParse(dto.ResponseFormat, out AudioFormat format)) format = defaultFormat;
         if (!SpeechStreamFormatParser.TryParse(dto.StreamFormat, out SpeechStreamFormat streamFormat)) streamFormat = SpeechStreamFormat.Audio;
 
         // dto.Instructions is intentionally accepted but ignored.

@@ -11,9 +11,9 @@ public static class OpenAiRequestAdapter
 {
     /// <summary>Resolves optional OpenAI controls while leaving engine extensions at server defaults.</summary>
     public static (SynthesisRequest? Request, string? ValidationError) ToSynthesisRequest(
-        OpenAiSpeechRequest dto)
+        OpenAiSpeechRequest dto, AudioFormat defaultFormat = AudioFormatParser.DefaultFormat)
     {
-        if (!AudioFormatParser.TryParse(dto.ResponseFormat, out AudioFormat format)) format = AudioFormat.Mp3;
+        if (!AudioFormatParser.TryParse(dto.ResponseFormat, out AudioFormat format)) format = defaultFormat;
         if (!SpeechStreamFormatParser.TryParse(dto.StreamFormat, out SpeechStreamFormat streamFormat)) streamFormat = SpeechStreamFormat.Audio;
 
         string voice = string.IsNullOrWhiteSpace(dto.Voice?.Id)

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services;
+using ONNX_Runner.Services.Infrastructure;
 
 namespace ONNX_Runner.Endpoints;
 /// <summary>
@@ -15,18 +16,20 @@ public static class SpeechEndpoint
 {
     /// <summary>Reads optional OpenAI controls tolerantly while requiring a usable input body.</summary>
     public static async Task<IResult> HandleOpenAiHttpRequest(HttpContext context,
-        SpeechSynthesisService synthesisService, CancellationToken cancellationToken)
+        SpeechSynthesisService synthesisService, ResponseFormatDefaults responseFormats,
+        CancellationToken cancellationToken)
     {
         var (request, error) = await SpeechRequestJson.ReadAsync<OpenAiSpeechRequest>(context.Request, cancellationToken);
-        return error ?? await HandleOpenAiRequest(context, request!, synthesisService, cancellationToken);
+        return error ?? await HandleOpenAiRequest(context, request!, synthesisService, responseFormats, cancellationToken);
     }
 
     /// <summary>Reads optional Tsubaki controls tolerantly without discarding other valid fields.</summary>
     public static async Task<IResult> HandleTsubakiHttpRequest(HttpContext context,
-        SpeechSynthesisService synthesisService, CancellationToken cancellationToken)
+        SpeechSynthesisService synthesisService, ResponseFormatDefaults responseFormats,
+        CancellationToken cancellationToken)
     {
         var (request, error) = await SpeechRequestJson.ReadAsync<TsubakiSpeechRequest>(context.Request, cancellationToken);
-        return error ?? await HandleTsubakiRequest(context, request!, synthesisService, cancellationToken);
+        return error ?? await HandleTsubakiRequest(context, request!, synthesisService, responseFormats, cancellationToken);
     }
 
     /// <summary>Validates an OpenAI speech request and delegates synthesis with the client cancellation token.</summary>
@@ -34,6 +37,7 @@ public static class SpeechEndpoint
         HttpContext httpContext,
         [FromBody] OpenAiSpeechRequest request,
         [FromServices] SpeechSynthesisService synthesisService,
+        [FromServices] ResponseFormatDefaults responseFormats,
         CancellationToken cancellationToken)
     {
         // =================================================================
@@ -42,7 +46,7 @@ public static class SpeechEndpoint
         if (string.IsNullOrWhiteSpace(request.Input))
             return Results.BadRequest(new { error = "Input text cannot be empty." });
         var (synthesisRequest, validationError) =
-            OpenAiRequestAdapter.ToSynthesisRequest(request);
+            OpenAiRequestAdapter.ToSynthesisRequest(request, responseFormats.Format);
 
         if (validationError != null)
             return Results.BadRequest(new { error = validationError });
@@ -57,6 +61,7 @@ public static class SpeechEndpoint
         HttpContext httpContext,
         [FromBody] TsubakiSpeechRequest request,
         [FromServices] SpeechSynthesisService synthesisService,
+        [FromServices] ResponseFormatDefaults responseFormats,
         CancellationToken cancellationToken)
     {
         // =================================================================
@@ -65,7 +70,7 @@ public static class SpeechEndpoint
         if (string.IsNullOrWhiteSpace(request.Input))
             return Results.BadRequest(new { error = "Input text cannot be empty." });
         var (synthesisRequest, validationError) =
-            TsubakiRequestAdapter.ToSynthesisRequest(request);
+            TsubakiRequestAdapter.ToSynthesisRequest(request, responseFormats.Format);
 
         if (validationError != null)
             return Results.BadRequest(new { error = validationError });
