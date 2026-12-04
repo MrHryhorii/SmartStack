@@ -16,12 +16,12 @@ public partial class EspeakWrapper
             phonemes = string.Empty;
             if (!TrySelectVoiceLocked(voice)) return false;
 
-            // Presentation selectors are visual. Separate skin-tone annotations from the base
-            // ZWJ sequence to avoid eSpeak truncating adjacent multiword dictionary descriptions.
+            // Tone annotations are read separately after resolving the complete base name.
+            // Keep presentation selectors until lookup: keycap dictionary entries need them.
             StringBuilder? baseText = null;
             foreach (Rune rune in emoji.EnumerateRunes())
             {
-                if (rune.Value is 0xFE0E or 0xFE0F || UnicodeEmojiData.IsSkinToneModifier(rune.Value))
+                if (UnicodeEmojiData.IsSkinToneModifier(rune.Value))
                 {
                     baseText ??= new StringBuilder(emoji.Length);
                     break;
@@ -31,16 +31,20 @@ public partial class EspeakWrapper
             Span<char> buffer = stackalloc char[2];
             if (baseText != null)
                 foreach (Rune rune in emoji.EnumerateRunes())
-                    if (rune.Value is not (0xFE0E or 0xFE0F) && !UnicodeEmojiData.IsSkinToneModifier(rune.Value))
+                    if (!UnicodeEmojiData.IsSkinToneModifier(rune.Value))
                         baseText.Append(buffer[..rune.EncodeToUtf16(buffer)]);
 
             string text = baseText?.ToString() ?? emoji;
             if (text.Length == 0) return true;
-            phonemes = RemoveCharacterLanguageLabels(GetIpaPhonemes(text));
-            if (text.Contains('\u200D') && IsComponentNameFallback(text, phonemes))
+            if (!TryGetWholeEmojiPhonemesLocked(text, out phonemes))
             {
-                phonemes = string.Empty;
-                return true;
+                string normalized = NormalizeEmojiDictionaryKey(text);
+                if (normalized == text || !TryGetWholeEmojiPhonemesLocked(normalized, out phonemes))
+                    // Numeric keycaps use eSpeak's ordinary number reader rather than an
+                    // emoji dictionary entry. Hash and star must resolve their whole name.
+                    phonemes = IsNumericKeycap(text)
+                        ? RemoveCharacterLanguageLabels(GetIpaPhonemes(text[..1]))
+                        : string.Empty;
             }
             if (phonemes.Length == 0 || baseText == null) return true;
 
@@ -56,29 +60,21 @@ public partial class EspeakWrapper
         }
     }
 
-    // Older dictionaries can spell an unknown ZWJ sequence as concatenated first words of
-    // component names. That is an incomplete description, not support for the whole emoji.
-    private bool IsComponentNameFallback(string emoji, string phonemes)
-    {
-        if (phonemes.Length == 0) return false;
-        var components = new StringBuilder(phonemes.Length);
-        foreach (Rune rune in emoji.EnumerateRunes())
-        {
-            if (!UnicodeEmojiData.Contains(rune.Value)) continue;
-            string name = RemoveCharacterLanguageLabels(GetIpaPhonemes(rune.ToString()));
-            int end = 0;
-            while (end < name.Length && !char.IsWhiteSpace(name[end])) end++;
-            AppendSpokenContent(components, name.AsSpan(0, end));
-        }
-        var spoken = new StringBuilder(phonemes.Length);
-        AppendSpokenContent(spoken, phonemes);
-        return components.Length > 0 && components.Equals(spoken);
-    }
+    private static bool IsNumericKeycap(string text) =>
+        text.Length is 2 or 3 && text[0] is >= '0' and <= '9' && text[^1] == '\u20E3' &&
+        (text.Length == 2 || text[1] is '\uFE0E' or '\uFE0F');
 
-    /// <summary>Appends spoken content without whitespace or stress marks for component-fallback comparison.</summary>
-    private static void AppendSpokenContent(StringBuilder output, ReadOnlySpan<char> text)
+    // Older dictionaries omit selectors on ZWJ entries but require one on keycaps.
+    private static string NormalizeEmojiDictionaryKey(string text)
     {
+        if (text.Length is 2 or 3 && text[0] is '#' or '*' or >= '0' and <= '9' && text[^1] == '\u20E3' &&
+            (text.Length == 2 || text[1] is '\uFE0E' or '\uFE0F'))
+            return string.Concat(text.AsSpan(0, 1), "\uFE0F\u20E3");
+
+        if (text.IndexOfAny(['\uFE0E', '\uFE0F']) < 0) return text;
+        var output = new StringBuilder(text.Length);
         foreach (char character in text)
-            if (!char.IsWhiteSpace(character) && character is not ('\u02C8' or '\u02CC')) output.Append(character);
+            if (character is not ('\uFE0E' or '\uFE0F')) output.Append(character);
+        return output.ToString();
     }
 }

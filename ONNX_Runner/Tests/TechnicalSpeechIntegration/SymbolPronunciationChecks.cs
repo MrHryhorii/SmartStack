@@ -31,6 +31,7 @@ internal static class SymbolPronunciationChecks
         ('®', ["registered", "registered sign"]),
         ('°', ["degrees", "degree"])
     ];
+    internal static readonly string[] sourceArray = new[] { "ˈ", "ˌ" };
 
     /// <summary>Checks full symbol names, localized/native state, phoneme adaptation, and technical language routing.</summary>
     internal static void Run(
@@ -131,8 +132,7 @@ internal static class SymbolPronunciationChecks
 
         var englishConfig = new PiperConfig { Espeak = new() { Voice = "en-us" }, PhonemeIdMap = config.PhonemeIdMap };
         var tensorMapper = new PiperPhonemizer(englishConfig, NullLogger<PiperPhonemizer>.Instance);
-        var stressIds = new HashSet<long>(new[] { "ˈ", "ˌ" }
-            .Where(config.PhonemeIdMap.ContainsKey).SelectMany(mark => config.PhonemeIdMap[mark]).Select(id => (long)id));
+        var stressIds = new HashSet<long>(sourceArray.Where(config.PhonemeIdMap.ContainsKey).SelectMany(mark => config.PhonemeIdMap[mark]).Select(id => (long)id));
         foreach (bool useDetector in new[] { true, false })
         {
             var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(englishConfig), englishConfig,

@@ -29,13 +29,25 @@ internal static class EmojiPronunciationChecks
         ("\U0001F1FA\U0001F1E6", "Ukraine"),
         ("\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", "family man woman girl boy"),
         ("1\uFE0F\u20E3", "one"),
+        ("\U0001F468\u200D\U0001F3A8", "man artist"),
+        ("\U0001F469\u200D\U0001F3A8", "woman artist"),
+        ("#\uFE0F\u20E3", "keycap hash"),
+        ("#\u20E3", "keycap hash"),
+        ("*\uFE0F\u20E3", "keycap star"),
+        ("*\u20E3", "keycap star"),
+        ("\U0001F3F3\uFE0F\u200D\U0001F308", "rainbow flag"),
+        ("\U0001F3F3\u200D\U0001F308", "rainbow flag"),
+        ("\u24C2\uFE0F", "circled m"),
         .. Squares
     ];
+    internal static readonly string[] arg2 = new[] { "en-us", "en", "en-gb-x-rp" };
+
 
     /// <summary>Checks real eSpeak emoji names, unsupported sequences, model dialects, adaptation, and cached concurrent reading.</summary>
     internal static void Run(EspeakWrapper bridge, PiperConfig config, MixedLanguagePhonemizer detector,
         PhonemeFallbackMapper adapter, Action<string, Action> check)
     {
+        EmojiDictionaryChecks.Run(check);
         // These declared spoken references require an English model voice, regardless of the supplied inventory.
         var englishConfig = new PiperConfig { Espeak = new() { Voice = "en-us" }, PhonemeIdMap = config.PhonemeIdMap };
         // The bundled eSpeak data identifies its default British dialect as "en".
@@ -50,6 +62,50 @@ internal static class EmojiPronunciationChecks
                         $"Expected complete name: {expected}; actual: {actual}");
                 });
             }
+
+        foreach (string voice in new[] { "en-us", "en", "en-gb-x-rp" })
+            foreach (var person in new[] { ("\U0001F468", "man"), ("\U0001F469", "woman") })
+                foreach (var tone in new[]
+                {
+            ("", ""), ("\U0001F3FB", " light skin tone"), ("\U0001F3FC", " medium light skin tone"),
+            ("\U0001F3FD", " medium skin tone"), ("\U0001F3FE", " medium dark skin tone"),
+            ("\U0001F3FF", " dark skin tone")
+        })
+                {
+                    check($"Whole artist name with skin tone ({voice}): {person.Item2}{tone.Item2}", () =>
+                    {
+                        string emoji = person.Item1 + tone.Item1 + "\u200D\U0001F3A8";
+                        Require(bridge.TryGetIpaPhonemes(person.Item2 + " artist" + tone.Item2, voice, out string expected),
+                            "Reference voice is unavailable.");
+                        Require(bridge.TryGetEmojiPhonemes(emoji, voice, out string actual) && Spoken(actual) == Spoken(expected),
+                            $"A complete artist name was lost or truncated. Expected: {expected}; actual: {actual}");
+                    });
+                    check($"Unknown curly-hair sequence stays silent or complete ({voice}): {person.Item2}{tone.Item2}", () =>
+                    {
+                        string emoji = person.Item1 + tone.Item1 + "\u200D\U0001F9B1";
+                        Require(bridge.TryGetEmojiPhonemes(emoji, voice, out string actual), "Model voice unavailable.");
+                        if (actual.Length == 0) return;
+                        Require(bridge.TryGetIpaPhonemes(person.Item2 + " curly hair" + tone.Item2, voice, out string expected) &&
+                            Spoken(actual) == Spoken(expected),
+                            $"Component first words were accepted as a whole emoji name: {actual}");
+                    });
+                }
+
+        foreach (var digit in new[]
+        {
+            ('0', "zero"), ('1', "one"), ('2', "two"), ('3', "three"), ('4', "four"),
+            ('5', "five"), ('6', "six"), ('7', "seven"), ('8', "eight"), ('9', "nine")
+        })
+            foreach (string selector in new[] { "", "\uFE0F" })
+                check($"Numeric keycaps keep number pronunciation: {digit.Item1}; selector={selector.Length > 0}", () =>
+                {
+                    foreach (string voice in arg2)
+                    {
+                        Require(bridge.TryGetIpaPhonemes(digit.Item2, voice, out string expected), "Reference voice unavailable.");
+                        Require(bridge.TryGetEmojiPhonemes(digit.Item1 + selector + "\u20E3", voice, out string actual) &&
+                            Spoken(actual) == Spoken(expected), $"A numeric keycap lost its name: {actual}");
+                    }
+                });
 
         foreach (bool useDetector in new[] { false, true })
         {
@@ -128,29 +184,29 @@ internal static class EmojiPronunciationChecks
                 }
 
                 foreach (string emoji in new[] { "\u203C\uFE0F", "\u2049\uFE0F" })
-                foreach (bool early in new[] { false, true })
-                    check($"Emoji synthesis boundaries ({useDetector}, {read}): U+{(int)emoji[0]:X4}; early={early}", () =>
-                    {
-                        var tensor = new PiperPhonemizer(englishConfig,
-                            Microsoft.Extensions.Logging.Abstractions.NullLogger<PiperPhonemizer>.Instance);
-                        foreach (var fixture in new[]
+                    foreach (bool early in new[] { false, true })
+                        check($"Emoji synthesis boundaries ({useDetector}, {read}): U+{(int)emoji[0]:X4}; early={early}", () =>
                         {
+                            var tensor = new PiperPhonemizer(englishConfig,
+                                Microsoft.Extensions.Logging.Abstractions.NullLogger<PiperPhonemizer>.Instance);
+                            foreach (var fixture in new[]
+                            {
                             ("Hello " + emoji + " world.", "Hello world."),
                             ("\"Hello" + emoji + "\" she continued.", "\"Hello\" she continued.")
-                        })
-                        {
-                            var chunks = new ONNX_Runner.Services.Text.TextChunker(new ChunkerSettings { MaxChunkLength = 1000 })
-                                .Split(fixture.Item1, early);
-                            Require(chunks.Count == 1 && chunks[0].IsSentenceFinished,
-                                "An emoji introduced an extra synthesis boundary or sentence pause.");
-                            var session = pipeline.CreateSession(fixture.Item1, "en-us");
-                            var actual = session.GetSequence(chunks[0]);
-                            var expected = reference.GetSequence(read ? fixture.Item1 : fixture.Item2, "en-us");
-                            Require(actual.Text == expected.Text &&
-                                tensor.PhonemesToIds(actual).SequenceEqual(tensor.PhonemesToIds(expected)),
-                                "Emoji synthesis changed native phonemes or their tensor encoding.");
-                        }
-                    });
+                            })
+                            {
+                                var chunks = new ONNX_Runner.Services.Text.TextChunker(new ChunkerSettings { MaxChunkLength = 1000 })
+                                    .Split(fixture.Item1, early);
+                                Require(chunks.Count == 1 && chunks[0].IsSentenceFinished,
+                                    "An emoji introduced an extra synthesis boundary or sentence pause.");
+                                var session = pipeline.CreateSession(fixture.Item1, "en-us");
+                                var actual = session.GetSequence(chunks[0]);
+                                var expected = reference.GetSequence(read ? fixture.Item1 : fixture.Item2, "en-us");
+                                Require(actual.Text == expected.Text &&
+                                    tensor.PhonemesToIds(actual).SequenceEqual(tensor.PhonemesToIds(expected)),
+                                    "Emoji synthesis changed native phonemes or their tensor encoding.");
+                            }
+                        });
 
                 if (!read)
                     check($"Disabled emoji preserve whole-phrase pronunciation ({useDetector})", () =>
@@ -219,6 +275,9 @@ internal static class EmojiPronunciationChecks
                 ("\U0001F979", "face holding back tears"), ("\U0001FAE0", "melting face"),
                 ("\U0001F469\u200D\U0001F9B0", "woman red hair"),
                 ("\U0001F62E\u200D\U0001F4A8", "face exhaling"),
+                ("\U0001F9D1\u200D\U0001F692", "firefighter"),
+                ("\U0001F9D1\U0001F3FB\u200D\U0001F430\u200D\U0001F9D1\U0001F3FC",
+                    "people with bunny ears light skin tone medium light skin tone"),
                 ("\U0001F642\u200D\u2194\uFE0F", "head shaking horizontally")
             })
             {
