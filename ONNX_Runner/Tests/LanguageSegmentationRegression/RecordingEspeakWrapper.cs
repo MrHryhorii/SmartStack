@@ -31,7 +31,7 @@ public sealed class EspeakWrapper
     /// <summary>Records emoji-name requests and returns configured or default test phonemes.</summary>
     public bool TryGetEmojiPhonemes(string emoji, string voice, out string phonemes)
     {
-        EmojiCalls.Add((emoji, voice));
+        lock (EmojiCalls) EmojiCalls.Add((emoji, voice));
         phonemes = EmojiResults.TryGetValue(emoji, out string? result) ? result : "e";
         return true;
     }

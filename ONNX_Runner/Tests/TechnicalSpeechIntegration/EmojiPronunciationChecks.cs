@@ -13,6 +13,15 @@ internal static class EmojiPronunciationChecks
         ("\u25FE\uFE0F", "black medium small square")
     ];
 
+    private static readonly (string Emoji, string Name)[] SkinTones =
+    [
+        ("\U0001F3FB", "light skin tone"),
+        ("\U0001F3FC", "medium light skin tone"),
+        ("\U0001F3FD", "medium skin tone"),
+        ("\U0001F3FE", "medium dark skin tone"),
+        ("\U0001F3FF", "dark skin tone")
+    ];
+
     // Spoken references are declared independently of the native emoji result.
     private static readonly (string Emoji, string Name)[] English =
     [
@@ -38,6 +47,8 @@ internal static class EmojiPronunciationChecks
         ("\U0001F3F3\uFE0F\u200D\U0001F308", "rainbow flag"),
         ("\U0001F3F3\u200D\U0001F308", "rainbow flag"),
         ("\u24C2\uFE0F", "circled m"),
+        .. SkinTones,
+        .. SkinTones.Select(tone => (tone.Emoji + "\uFE0F", tone.Name)),
         .. Squares
     ];
     internal static readonly string[] arg2 = new[] { "en-us", "en", "en-gb-x-rp" };
@@ -48,6 +59,7 @@ internal static class EmojiPronunciationChecks
         PhonemeFallbackMapper adapter, Action<string, Action> check)
     {
         EmojiDictionaryChecks.Run(check);
+        SkinTonePronunciationChecks.Run(bridge, config, adapter, SkinTones, check);
         // These declared spoken references require an English model voice, regardless of the supplied inventory.
         var englishConfig = new PiperConfig { Espeak = new() { Voice = "en-us" }, PhonemeIdMap = config.PhonemeIdMap };
         // The bundled eSpeak data identifies its default British dialect as "en".

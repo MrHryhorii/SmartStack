@@ -35,7 +35,12 @@ public partial class EspeakWrapper
                         baseText.Append(buffer[..rune.EncodeToUtf16(buffer)]);
 
             string text = baseText?.ToString() ?? emoji;
-            if (text.Length == 0) return true;
+            // A standalone tone can have its own presentation selector but no base name.
+            if (text.AsSpan().IndexOfAnyExcept('\uFE0E', '\uFE0F') < 0)
+            {
+                phonemes = AppendSkinTonePhonemesLocked(emoji, string.Empty);
+                return true;
+            }
             if (!TryGetWholeEmojiPhonemesLocked(text, out phonemes))
             {
                 string normalized = NormalizeEmojiDictionaryKey(text);
@@ -46,18 +51,23 @@ public partial class EspeakWrapper
                         ? RemoveCharacterLanguageLabels(GetIpaPhonemes(text[..1]))
                         : string.Empty;
             }
+            // Unsupported bases stay silent rather than leaking only their tone annotation.
             if (phonemes.Length == 0 || baseText == null) return true;
-
-            var output = new StringBuilder(phonemes);
-            foreach (Rune rune in emoji.EnumerateRunes())
-            {
-                if (!UnicodeEmojiData.IsSkinToneModifier(rune.Value)) continue;
-                string annotation = RemoveCharacterLanguageLabels(GetIpaPhonemes(rune.ToString()));
-                EspeakPhonemePartJoiner.Append(output, annotation);
-            }
-            phonemes = output.ToString();
+            phonemes = AppendSkinTonePhonemesLocked(emoji, phonemes);
             return true;
         }
+    }
+
+    private string AppendSkinTonePhonemesLocked(string emoji, string basePhonemes)
+    {
+        var output = new StringBuilder(basePhonemes);
+        foreach (Rune rune in emoji.EnumerateRunes())
+        {
+            if (!UnicodeEmojiData.IsSkinToneModifier(rune.Value)) continue;
+            string annotation = RemoveCharacterLanguageLabels(GetIpaPhonemes(rune.ToString()));
+            EspeakPhonemePartJoiner.Append(output, annotation);
+        }
+        return output.ToString();
     }
 
     private static bool IsNumericKeycap(string text) =>

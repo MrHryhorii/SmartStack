@@ -8,8 +8,13 @@ namespace ONNX_Runner.Services.Text.Phonemization;
 
 public partial class UnifiedPhonemizer
 {
+    // Retention limits do not reject input or restrict supported emoji sequences.
+    private const int EmojiCacheCapacity = 4096;
+    private const int EmojiCacheKeyLengthLimit = 64;
     private readonly bool _readEmojis;
     private readonly ConcurrentDictionary<string, PhonemeSequence> _emojiCache = new(StringComparer.Ordinal);
+    private readonly Queue<string> _emojiCacheOrder = new();
+    private readonly Lock _emojiCacheLock = new();
 
     // Language analysis has already finished. Emoji spelling cannot cast a new language vote.
     private bool TryAppendEmojiChunk(TextChunk chunk, int tokenIndex, List<TextChunk> tokens,
@@ -77,13 +82,29 @@ public partial class UnifiedPhonemizer
     /// <summary>Caches and appends emoji-name phonemes in the model voice, preserving silence for unsupported names.</summary>
     private void AppendEmojiPhonemes(string emoji, ref PhonemeOutput output)
     {
-        if (!_emojiCache.TryGetValue(emoji, out PhonemeSequence phonemes))
+        if (emoji.Length > EmojiCacheKeyLengthLimit || !_emojiCache.TryGetValue(emoji, out PhonemeSequence phonemes))
         {
             if (!_espeakWrapper.TryGetEmojiPhonemes(emoji, _modelEspeakVoice, out string nativeIpa))
                 throw new InvalidOperationException($"Failed to select configured eSpeak voice '{_modelEspeakVoice}' for emoji.");
-            phonemes = _emojiCache.GetOrAdd(emoji, AdaptPhonemes(nativeIpa));
+            phonemes = CacheEmojiPhonemes(emoji, AdaptPhonemes(nativeIpa));
         }
         EspeakPhonemePartJoiner.Separate(output.Builder, phonemes.Text);
         output.Append(phonemes);
+    }
+
+    // Hits remain lock-free. Only insertion and FIFO eviction share this short lock;
+    // native transcription and model adaptation have already finished before entering it.
+    private PhonemeSequence CacheEmojiPhonemes(string emoji, PhonemeSequence phonemes)
+    {
+        if (emoji.Length > EmojiCacheKeyLengthLimit) return phonemes;
+        lock (_emojiCacheLock)
+        {
+            if (_emojiCache.TryGetValue(emoji, out PhonemeSequence existing)) return existing;
+            if (_emojiCacheOrder.Count >= EmojiCacheCapacity)
+                _emojiCache.TryRemove(_emojiCacheOrder.Dequeue(), out _);
+            _emojiCache[emoji] = phonemes;
+            _emojiCacheOrder.Enqueue(emoji);
+            return phonemes;
+        }
     }
 }

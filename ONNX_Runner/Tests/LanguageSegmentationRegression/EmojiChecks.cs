@@ -17,6 +17,8 @@ internal static class EmojiChecks
     /// <summary>Provides emoji recognition, language neutrality, and enabled/disabled pronunciation regression cases.</summary>
     internal static IEnumerable<(string Name, Action Check)> Cases()
     {
+        foreach (var check in EmojiCacheChecks.Cases()) yield return check;
+
         yield return ("Emoji settings: omitted and explicit JSON values", () =>
         {
             foreach (var fixture in new[] { ("{}", true), ("{\"UseLanguageDetector\":false}", true),
