@@ -5,6 +5,14 @@ using ONNX_Runner.Services;
 
 internal static class EmojiPronunciationChecks
 {
+    private static readonly (string Emoji, string Name)[] Squares =
+    [
+        ("\u25FD", "white medium small square"),
+        ("\u25FE", "black medium small square"),
+        ("\u25FD\uFE0F", "white medium small square"),
+        ("\u25FE\uFE0F", "black medium small square")
+    ];
+
     // Spoken references are declared independently of the native emoji result.
     private static readonly (string Emoji, string Name)[] English =
     [
@@ -20,7 +28,8 @@ internal static class EmojiPronunciationChecks
         ("\U0001F469\U0001F3FD\u200D\U0001F4BB", "woman technologist medium skin tone"),
         ("\U0001F1FA\U0001F1E6", "Ukraine"),
         ("\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", "family man woman girl boy"),
-        ("1\uFE0F\u20E3", "one")
+        ("1\uFE0F\u20E3", "one"),
+        .. Squares
     ];
 
     /// <summary>Checks real eSpeak emoji names, unsupported sequences, model dialects, adaptation, and cached concurrent reading.</summary>
@@ -95,6 +104,28 @@ internal static class EmojiPronunciationChecks
                         reference.GetPhonemes("world", "en-us") + ".";
                     Require(Spoken(actual) == Spoken(expected), $"Emoji removal damaged adjacent words: {actual}");
                 });
+
+                for (int index = 0; index < Squares.Length; index++)
+                {
+                    var (Emoji, Name) = Squares[index];
+                    check($"Square emoji between ordinary words ({useDetector}, {read}): fixture {index}", () =>
+                    {
+                        string actual = pipeline.GetPhonemes("Hello" + Emoji + "world.", "en-us");
+                        string expected = read
+                            ? reference.GetPhonemes("Hello", "en-us") + " " +
+                              reference.GetPhonemes(Name, englishConfig.Espeak.Voice) + " " + reference.GetPhonemes("world.", "en-us")
+                            : reference.GetPhonemes("Hello world.", "en-us");
+                        Require(Spoken(actual) == Spoken(expected), $"Square emoji changed ordinary word reading: {actual}");
+                    });
+                    check($"Square emoji inside technical text ({useDetector}, {read}): fixture {index}", () =>
+                    {
+                        string actual = pipeline.GetPhonemes("user_" + Emoji + "name", "en-us");
+                        string expected = reference.GetPhonemes("user_", "en-us") + " " +
+                            (read ? reference.GetPhonemes(Name, englishConfig.Espeak.Voice) + " " : "") +
+                            reference.GetPhonemes("name", "en-us");
+                        Require(Spoken(actual) == Spoken(expected), $"Square emoji bypassed technical-text settings: {actual}");
+                    });
+                }
 
                 if (!read)
                     check($"Disabled emoji preserve whole-phrase pronunciation ({useDetector})", () =>

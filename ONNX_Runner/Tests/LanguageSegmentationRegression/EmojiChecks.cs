@@ -32,7 +32,8 @@ internal static class EmojiChecks
 
         string[] emoji = [Face, Heart, "\u2764", Technologist, "\U0001F469\U0001F3FD\u200D\U0001F4BB",
             "\U0001F44D\U0001F3FD", "\U0001F1FA\U0001F1E6", "1\uFE0F\u20E3", "#\u20E3",
-            "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", "\u00A9\uFE0F", "\u203C\uFE0F"];
+            "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", "\u00A9\uFE0F", "\u203C\uFE0F",
+            "\u25FD", "\u25FE", "\u25FD\uFE0F", "\u25FE\uFE0F"];
         for (int index = 0; index < emoji.Length; index++)
         {
             string value = emoji[index];
@@ -43,7 +44,7 @@ internal static class EmojiChecks
 
         string[] ordinary = [".", "?", "#tag", "*args", "1", "1\uFE0F", "\u00A9", "\u00AE", "\u2122",
             "\u00B1", "\u2264", "\u221E", "\u266F", "\u2192", "\u203C", "\u2049", "\u2764\uFE0E",
-            "a\u0301", "\U00010400", "\U0001F02C", "\uD800", "\u200D", "\uFE0F"];
+            "\u25FD\uFE0E", "\u25FE\uFE0E", "a\u0301", "\U00010400", "\U0001F02C", "\uD800", "\u200D", "\uFE0F"];
         for (int index = 0; index < ordinary.Length; index++)
         {
             string value = ordinary[index];
@@ -55,7 +56,9 @@ internal static class EmojiChecks
         foreach (var fixture in new[]
         {
             ("is" + Face + Heart + "our", false), ("is1\uFE0F\u20E3our", false),
-            ("user_" + Heart + "name", true), ("config" + Heart + ".prod.json", true)
+            ("user_" + Heart + "name", true), ("config" + Heart + ".prod.json", true),
+            ("is\u25FDour", false), ("is\u25FEour", false),
+            ("user_\u25FDname", true), ("user_\u25FEname", true)
         })
             yield return ($"Technical evidence excludes emoji: {fixture.Item1}", () =>
             {
@@ -82,7 +85,16 @@ internal static class EmojiChecks
                     (Technologist + "?", "?", "e?", 1),
                     ("1\uFE0F\u20E3?", "?", "e?", 1),
                     (Face + Heart, "", "e e", 2),
-                    ("\u203C\uFE0F?", "?", "e?", 1)
+                    ("\u203C\uFE0F?", "?", "e?", 1),
+                    ("\u25FD?", "?", "e?", 1),
+                    ("\u25FE?", "?", "e?", 1),
+                    ("\u25FD\uFE0F?", "?", "e?", 1),
+                    ("\u25FE\uFE0F?", "?", "e?", 1),
+                    ("Hello\u25FDworld.", "Hello world.", "Hello e world.", 1),
+                    ("Hello\u25FEworld.", "Hello world.", "Hello e world.", 1),
+                    ("user_\u25FDname", "user s name", "user s e name", 1),
+                    ("user_\u25FEname", "user s name", "user s e name", 1),
+                    ("Hello\u25FD\u25FEworld.", "Hello world.", "Hello e e world.", 2)
                 };
                 for (int index = 0; index < fixtures.Length; index++)
                 {
@@ -115,6 +127,19 @@ internal static class EmojiChecks
                     string raw = "a" + Heart + "b";
                     Require(Create(bridge, detector, read).GetPhonemes("[[" + raw + "]]") == raw && bridge.EmojiCalls.Count == 0,
                         "Orthographic emoji handling rewrote explicit raw phonemes.");
+                }
+                );
+                yield return ($"Emoji pipeline ({detectorEnabled}, {read}): text-style squares retain their text route", () =>
+                {
+                    foreach (string square in new[] { "\u25FD\uFE0E", "\u25FE\uFE0E" })
+                    {
+                        var bridge = new EspeakWrapper();
+                        string input = "Hello" + square + "world.";
+                        string actual = Create(bridge, detector, read).GetPhonemes(input, "en-us");
+                        string expected = Create(new EspeakWrapper(), detector, false).GetPhonemes(input, "en-us");
+                        Require(actual == expected && bridge.EmojiCalls.Count == 0,
+                            "Explicit text presentation was redirected through emoji reading.");
+                    }
                 }
                 );
             }
@@ -162,11 +187,14 @@ internal static class EmojiChecks
             foreach (string modelVoice in new[] { "en-us", "en-gb", "pt-br" })
                 yield return ($"Emoji pipeline ({detectorEnabled}): exact model dialect {modelVoice}", () =>
                 {
-                    var bridge = new EspeakWrapper();
-                    Create(bridge, detector, true, modelVoice).GetPhonemes("Hello " + Face + " world " + Face, "uk");
-                    Require(bridge.EmojiCalls.Count == 1 && bridge.EmojiCalls[0].Voice == modelVoice,
-                        "Forced text language replaced the model dialect or cached names were requested again.");
-                    Require(bridge.Calls.All(c => c.Voice == "uk"), "Emoji model voice leaked into ordinary text pronunciation.");
+                    foreach (string value in new[] { Face, "\u25FD", "\u25FE", "\u25FD\uFE0F", "\u25FE\uFE0F" })
+                    {
+                        var bridge = new EspeakWrapper();
+                        Create(bridge, detector, true, modelVoice).GetPhonemes("Hello " + value + " world " + value, "uk");
+                        Require(bridge.EmojiCalls.Count == 1 && bridge.EmojiCalls[0].Voice == modelVoice,
+                            "Forced text language replaced the model dialect or cached names were requested again.");
+                        Require(bridge.Calls.All(c => c.Voice == "uk"), "Emoji model voice leaked into ordinary text pronunciation.");
+                    }
                 }
                 );
             if (detector != null)

@@ -25,9 +25,11 @@ internal static class EmojiTextRecognizer
         if (element.Contains('\uFE0E')) return false;
 
         // Plain punctuation, mathematical operators, and typographic marks retain their text role.
-        // Their explicit emoji presentation is handled as an emoji instead.
+        // The two medium-small squares are emoji by default despite their math-symbol category.
+        // Other text symbols require explicit emoji presentation.
         bool textSymbol = rune.Value is 0x00A9 or 0x00AE or 0x2122 || Rune.IsPunctuation(rune) ||
-            Rune.GetUnicodeCategory(rune) == UnicodeCategory.MathSymbol || rules.SemanticKinds.ContainsKey(rune);
+            (Rune.GetUnicodeCategory(rune) == UnicodeCategory.MathSymbol && rune.Value is not (0x25FD or 0x25FE)) ||
+            rules.SemanticKinds.ContainsKey(rune);
         if (textSymbol && !keycap && !element.Contains('\uFE0F')) return false;
 
         length = elementLength;
