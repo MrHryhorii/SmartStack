@@ -8,6 +8,7 @@ public partial class TextChunker
     /// <summary>
     /// Finds the next semantic sentence boundary. Characters in SentenceTerminators are candidates;
     /// ambiguous period-like marks, ellipses, and technical-token punctuation are validated in context.
+    /// Emoji presentation and raw phoneme blocks do not introduce semantic boundaries.
     /// </summary>
     internal int FindSentenceEnd(
         ReadOnlySpan<char> textSpan,
@@ -38,6 +39,11 @@ public partial class TextChunker
                     searchIndex = candidateIndex + 1;
                     continue;
                 }
+            }
+            if (EmojiTextRecognizer.TryGetSpanLength(textSpan[candidateIndex..], Rules, out int emojiLength))
+            {
+                searchIndex = candidateIndex + emojiLength;
+                continue;
             }
             if (!IsRealSentenceBoundary(textSpan, candidateIndex))
             {

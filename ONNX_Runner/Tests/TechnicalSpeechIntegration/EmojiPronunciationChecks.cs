@@ -127,6 +127,31 @@ internal static class EmojiPronunciationChecks
                     });
                 }
 
+                foreach (string emoji in new[] { "\u203C\uFE0F", "\u2049\uFE0F" })
+                foreach (bool early in new[] { false, true })
+                    check($"Emoji synthesis boundaries ({useDetector}, {read}): U+{(int)emoji[0]:X4}; early={early}", () =>
+                    {
+                        var tensor = new PiperPhonemizer(englishConfig,
+                            Microsoft.Extensions.Logging.Abstractions.NullLogger<PiperPhonemizer>.Instance);
+                        foreach (var fixture in new[]
+                        {
+                            ("Hello " + emoji + " world.", "Hello world."),
+                            ("\"Hello" + emoji + "\" she continued.", "\"Hello\" she continued.")
+                        })
+                        {
+                            var chunks = new ONNX_Runner.Services.Text.TextChunker(new ChunkerSettings { MaxChunkLength = 1000 })
+                                .Split(fixture.Item1, early);
+                            Require(chunks.Count == 1 && chunks[0].IsSentenceFinished,
+                                "An emoji introduced an extra synthesis boundary or sentence pause.");
+                            var session = pipeline.CreateSession(fixture.Item1, "en-us");
+                            var actual = session.GetSequence(chunks[0]);
+                            var expected = reference.GetSequence(read ? fixture.Item1 : fixture.Item2, "en-us");
+                            Require(actual.Text == expected.Text &&
+                                tensor.PhonemesToIds(actual).SequenceEqual(tensor.PhonemesToIds(expected)),
+                                "Emoji synthesis changed native phonemes or their tensor encoding.");
+                        }
+                    });
+
                 if (!read)
                     check($"Disabled emoji preserve whole-phrase pronunciation ({useDetector})", () =>
                     {

@@ -43,6 +43,30 @@ internal static class SentenceContextChecks
                 });
             }
 
+        foreach (string emoji in new[] { "\u203C\uFE0F", "\u2049\uFE0F" })
+        foreach (bool read in new[] { false, true })
+        {
+            string input = "Le rapport contient toutes les informations n\u00E9cessaires " + emoji + " Merci.";
+            yield return ($"Sentence context: direct emoji continuation; read={read}; {JsonEscape(emoji)}", () =>
+                RequireVoice(Direct(detector, input, read), "Merci", "fr", matchWord: true));
+            foreach (bool early in new[] { false, true })
+            foreach (int limit in new[] { 32, 48, 200 })
+                yield return ($"Sentence context: emoji continuation; read={read}; early={early}; limit={limit}; {JsonEscape(emoji)}", () =>
+                    RequireVoice(Render(detector, input, early, limit, read: read), "Merci", "fr", matchWord: true));
+        }
+
+        foreach (string textMark in new[] { "\u203C", "\u2049", "\u203C\uFE0E", "\u2049\uFE0E" })
+        foreach (bool read in new[] { false, true })
+        {
+            string input = "Le rapport contient toutes les informations n\u00E9cessaires" + textMark + " Merci.";
+            yield return ($"Sentence context: direct text-style terminal resets context; read={read}; {JsonEscape(textMark)}", () =>
+                RequireVoice(Direct(detector, input, read), "Merci", "es"));
+            foreach (bool early in new[] { false, true })
+            foreach (int limit in new[] { 32, 200 })
+                yield return ($"Sentence context: text-style terminal resets context; read={read}; early={early}; limit={limit}; {JsonEscape(textMark)}", () =>
+                    RequireVoice(Render(detector, input, early, limit, read: read), "Merci", "es"));
+        }
+
         var quotes = new[]
         {
             "Le rapport contient toutes les informations nécessaires, \"merci\" et nous allons continuer.",
@@ -255,11 +279,12 @@ internal static class SentenceContextChecks
 
     /// <summary>Uses synthesis chunk boundaries and records the selected native voice arguments.</summary>
     private static List<(string Text, string Voice)> Render(MixedLanguagePhonemizer detector, string input,
-        bool early, int limit, string? forced = null)
+        bool early, int limit, string? forced = null, bool read = true)
     {
         var bridge = new EspeakWrapper();
         var config = Config();
-        var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config, detector);
+        var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config, detector,
+            settings: new PhonemizerSettings { ReadEmojis = read });
         var chunker = new TextChunker(new ChunkerSettings { MaxChunkLength = limit });
         var session = phonemizer.CreateSession(input, forced);
         foreach (var chunk in chunker.Split(input, early)) session.GetSequence(chunk);
@@ -267,11 +292,12 @@ internal static class SentenceContextChecks
     }
 
     /// <summary>Records the diagnostic and direct-call phonemization path without audio chunking.</summary>
-    private static List<(string Text, string Voice)> Direct(MixedLanguagePhonemizer detector, string input)
+    private static List<(string Text, string Voice)> Direct(MixedLanguagePhonemizer detector, string input, bool read = true)
     {
         var bridge = new EspeakWrapper();
         var config = Config();
-        new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config, detector).GetPhonemes(input);
+        new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config, detector,
+            settings: new PhonemizerSettings { ReadEmojis = read }).GetPhonemes(input);
         return bridge.Calls;
     }
 
@@ -283,9 +309,10 @@ internal static class SentenceContextChecks
     };
 
     /// <summary>Checks a declared language anchor independently of detector confidence scores.</summary>
-    private static void RequireVoice(IEnumerable<(string Text, string Voice)> calls, string text, string expected)
+    private static void RequireVoice(IEnumerable<(string Text, string Voice)> calls, string text, string expected, bool matchWord = false)
     {
-        var matches = calls.Where(call => call.Text.Trim() == text).ToArray();
+        var matches = calls.Where(call => call.Text.Trim() == text ||
+            (matchWord && call.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains(text, StringComparer.Ordinal))).ToArray();
         Require(matches.Length > 0 && matches.All(call => call.Voice == expected),
             $"Expected '{text}' in '{expected}', received {string.Join(" | ", calls.Select(call => call.Voice + ":" + call.Text))}.");
     }
@@ -295,6 +322,8 @@ internal static class SentenceContextChecks
     {
         if (!condition) throw new InvalidOperationException(message);
     }
+
+    private static string JsonEscape(string value) => System.Text.Json.JsonSerializer.Serialize(value);
 
     private sealed class ContextLogger : ILogger<MixedLanguagePhonemizer>
     {

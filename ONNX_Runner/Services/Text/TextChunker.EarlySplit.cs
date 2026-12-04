@@ -8,6 +8,7 @@ public partial class TextChunker
     /// <summary>
     /// Finds the first valid one-time EarlySplit boundary inside the first semantic sentence.
     /// Quoted terminals before lowercase reporting may end early without finishing the sentence.
+    /// Emoji punctuation does not supply a clause or quoted-reporting boundary.
     /// ASCII clause marks (, ; :) require a real boundary after the complete attached punctuation
     /// cluster. Non-ASCII clause marks keep script-native behavior because many writing systems do
     /// not use spaces between clauses.
@@ -33,6 +34,11 @@ public partial class TextChunker
                 PhonemeBlockRecognizer.TryGetAt(text, candidateIndex, out var block))
             {
                 searchIndex = block.End;
+                continue;
+            }
+            if (EmojiTextRecognizer.TryGetSpanLength(text[candidateIndex..], Rules, out int emojiLength))
+            {
+                searchIndex = candidateIndex + emojiLength;
                 continue;
             }
 
