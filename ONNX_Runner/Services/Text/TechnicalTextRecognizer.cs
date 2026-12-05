@@ -23,7 +23,11 @@ public static class TechnicalTextRecognizer
         // A protected span starts at a lexical boundary, not in the middle of a token.
         if (start > 0)
         {
-            char previous = text[start - 1];
+            int boundary = start - 1;
+            while (boundary > 0 && char.GetUnicodeCategory(text[boundary]) is
+                UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)
+                boundary--;
+            char previous = text[boundary];
             if (!IsBoundary(previous, rules) && !rules.ClausePunctuation.Contains(previous) &&
                 !rules.SentenceTerminators.Contains(previous) && !rules.OpeningPunctuation.Contains(previous) &&
                 !rules.ClosingPunctuation.Contains(previous)) return false;

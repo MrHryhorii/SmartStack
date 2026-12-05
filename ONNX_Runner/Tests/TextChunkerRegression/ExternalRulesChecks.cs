@@ -75,8 +75,10 @@ internal static class ExternalRulesChecks
                 string input = string.Join(' ', Enumerable.Repeat("Read this section", 8)) + " " + token + " before ending⁖ Next.";
                 var rules = TextChunkerRules.LoadOrDefault(examplePath);
                 var chunks = new TextChunker(new ChunkerSettings { MaxChunkLength = 64 }, rules).Split(input, early);
-                Require(chunks.Count > 2 && chunks.Count(chunk => chunk.Text.Contains(token, StringComparison.Ordinal)) == 1,
-                    "External rules split or duplicated a protected technical token.");
+                var fragments = chunks.Where(chunk => chunk.Technical?.Source.ToString() == token).ToArray();
+                Require(chunks.Count > 2 && fragments.Length > 0 &&
+                    string.Concat(fragments.Select(chunk => chunk.Technical!.Source.Slice(chunk.Technical.Offset, chunk.Technical.Length).ToString())) == token,
+                    "External rules lost or duplicated a protected technical token's source context.");
                 // Emergency continuation glue is intentional and is not part of the source text.
                 string restored = string.Concat(chunks.Select(chunk => chunk.Text.EndsWith('-') ? chunk.Text[..^1] : chunk.Text));
                 Require(restored.Replace(" ", "") == input.Replace(" ", ""),

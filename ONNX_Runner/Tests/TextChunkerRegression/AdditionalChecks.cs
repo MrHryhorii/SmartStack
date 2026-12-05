@@ -169,9 +169,9 @@ internal static class AdditionalChecks
             Require(!ReferenceEquals(chunks[0].Text, input));
         }
         );
-        yield return ("Output allocation contracts", "Indivisible oversized input is reused and remains completed", () =>
+        yield return ("Output allocation contracts", "One indivisible technical reading unit is reused and remains completed", () =>
         {
-            string input = "https://example.com/" + new string('x', 100) + ".";
+            string input = new string('x', 100) + "_.";
             var chunks = new TextChunker(new ChunkerSettings { MaxChunkLength = 64 }).Split(input);
             Require(chunks.Count == 1 && ReferenceEquals(chunks[0].Text, input));
             Require(chunks[0].IsSentenceFinished);
@@ -299,6 +299,7 @@ internal static class AdditionalChecks
             if (requireValidUnicode) Require(IsValidUtf16(chunk.Text), "A valid input produced malformed UTF-16.");
 
             bool allowedOversize = protectedToken is not null && chunk.Text.Contains(protectedToken, StringComparison.Ordinal) ||
+                chunk.Technical is not null ||
                 StringInfo.ParseCombiningCharacters(core.ToString()).Length == 1;
             Require(new StringInfo(chunk.Text).LengthInTextElements <= limit + 1 || allowedOversize, "An ordinary chunk exceeded its size limit.");
             cursor += core.Length;
@@ -307,8 +308,13 @@ internal static class AdditionalChecks
         Require(cursor == input.Length, "The end of the source text was lost.");
         if (protectedToken is null) return;
 
-        Require(chunks.Count(c => c.Text.Contains(protectedToken, StringComparison.Ordinal)) == 1,
-            "A protected token was split or duplicated.");
+        var fragments = chunks.Where(c => c.Technical?.Source.ToString() == protectedToken).ToArray();
+        if (fragments.Length > 0)
+            Require(string.Concat(fragments.Select(c => c.Technical!.Source.Slice(c.Technical.Offset, c.Technical.Length).ToString())) == protectedToken,
+                "A protected token lost source context or was duplicated.");
+        else
+            Require(chunks.Count(c => c.Text.Contains(protectedToken, StringComparison.Ordinal)) == 1,
+                "A protected token was split without retaining technical context.");
         Require(!chunks.Any(c => c.Text.Contains(protectedToken + "-", StringComparison.Ordinal)),
             "A complete technical token gained an emergency hyphen.");
     }

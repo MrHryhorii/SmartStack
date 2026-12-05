@@ -662,6 +662,7 @@ var scalarInventory = "həˈloʊɪt\u0361sa˥˩n\u0329kʰe\u0303ːⁿdʼ‿ ,?!\
     .Select((value, index) => (Token: value.ToString(), Id: index + 10))
     .ToDictionary(pair => pair.Token, pair => new[] { pair.Id });
 var additionalCases = AdditionalChecks.Cases().Concat(QuoteBoundaryChecks.Cases())
+    .Concat(TechnicalBlockChecks.Cases())
     .Concat(EmojiBoundaryChecks.Cases())
     .Concat(GraphemeLengthChecks.Cases())
     .Concat(ExternalRulesChecks.Cases())
@@ -713,7 +714,7 @@ foreach (var (Category, Name, Input, Expected, Finished) in selectedCases)
 }
 
 // An emergency cut may occur on punctuation, whitespace, or a hard size limit,
-// but a URL/address/path must appear wholly within a single resulting chunk.
+// while a divided URL/address/path must retain its complete technical source context.
 if (selectedEmergencyCases)
 {
     const string category = "Long technical boundaries";
@@ -723,8 +724,12 @@ if (selectedEmergencyCases)
     foreach (var (Name, Input, Protected, EarlySplit) in emergencyCases)
     {
         var chunks = boundedChunker.Split(Input, earlySplit: EarlySplit);
+        var technical = chunks.Where(chunk => chunk.Technical?.Source.ToString() == Protected).ToArray();
+        bool preserved = technical.Length > 0
+            ? string.Concat(technical.Select(chunk => chunk.Technical!.Source.Slice(chunk.Technical.Offset, chunk.Technical.Length).ToString())) == Protected
+            : chunks.Count(chunk => chunk.Text.Contains(Protected, StringComparison.Ordinal)) == 1;
         bool passed = chunks.Count > 1 &&
-                      chunks.Count(chunk => chunk.Text.Contains(Protected, StringComparison.Ordinal)) == 1 &&
+                      preserved &&
                       !chunks.Any(chunk => chunk.Text.Contains(Protected + "-", StringComparison.Ordinal));
         if (passed)
         {

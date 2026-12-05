@@ -23,7 +23,13 @@ public partial class TextChunker(ChunkerSettings settings, TextChunkerRules? rul
     /// <summary>
     /// One text chunk plus the boundary information already known by the chunker.
     /// </summary>
-    public readonly record struct TextChunk(string Text, bool IsSentenceFinished);
+    public readonly record struct TextChunk(string Text, bool IsSentenceFinished)
+    {
+        internal TechnicalFragment? Technical { get; init; }
+    }
+
+    // Source context stays internal; no control symbols are added to user text or IPA.
+    internal sealed record TechnicalFragment(ReadOnlyMemory<char> Source, int Offset, int Length, int PrefixLength);
 
     /// <summary>
     /// Chunks text while respecting semantic sentence boundaries. When EarlySplit is enabled,

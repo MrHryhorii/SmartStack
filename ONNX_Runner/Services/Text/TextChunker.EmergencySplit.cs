@@ -20,6 +20,7 @@ public partial class TextChunker
         originalText.AsSpan().Overlaps(sentenceSpan, out int sourceOffset);
         ReadOnlySpan<char> boundaryContext = originalText.AsSpan(0, sourceOffset + sentenceSpan.Length);
         if (TrySplitOversizedPhonemeBlocks(originalText, sourceOffset, sentenceSpan.Length, isSentenceFinished, result)) return;
+        if (TrySplitOversizedTechnicalBlocks(originalText, sourceOffset, sentenceSpan.Length, isSentenceFinished, result)) return;
 
         while (currentIndex < sentenceSpan.Length)
         {
@@ -263,8 +264,7 @@ public partial class TextChunker
 
         // Technical boundaries use visible syntax, not specific domains or languages.
         // Preserve URL schemes, paths, query strings, emails, and dotted identifiers.
-        return token.IndexOfAny(Rules.TechnicalMarkers) >= 0 &&
-            TechnicalTextRecognizer.TryGetSpanLength(token, 0, Rules, out _);
+        return TechnicalTextRecognizer.TryGetSpanLength(token, 0, Rules, out _);
     }
 
     /// <summary>Checks whether a proposed whitespace cut follows a complete protected token.</summary>

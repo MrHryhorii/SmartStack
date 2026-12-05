@@ -219,6 +219,23 @@ internal static class SynthesisOverrideChecks
             }
             finally { api.MaxTextLength = 0; }
         });
+        foreach (string text in new[]
+        {
+            "https://example.com/" + string.Join('/', Enumerable.Repeat("component", 45)) + "?q=one&value=two.",
+            "C:\\Users\\" + string.Join('\\', Enumerable.Repeat("component", 45)) + "\\config.prod.json.",
+            string.Join('_', Enumerable.Repeat("identifier", 45)) + ".",
+            string.Join('+', Enumerable.Repeat("value", 70)) + "."
+        })
+            await run.CheckAsync("Synthesis preserves technical pronunciation across continuation chunks: " + text[..12], async () =>
+            {
+                mapper.Fragments.Clear();
+                byte[] wave = await Read(text: text);
+                Require(wave.Length > 44 && mapper.Fragments.Count > 1, "A long technical block did not pass through multiple native synthesis calls.");
+                Require(string.Concat(mapper.Fragments.Select(f => f.Text)) == phonemizer.GetPhonemes(text, "en"),
+                    "The full synthesis pipeline changed technical symbol names, pronunciation or word boundaries.");
+                Require(mapper.Fragments.Take(mapper.Fragments.Count - 1).All(f => !f.Finished) && mapper.Fragments[^1].Finished,
+                    "A technical continuation introduced a sentence pause or lost the real final boundary.");
+            });
         await run.CheckAsync("Forced pronunciation reaches the phonemizer and cannot alter stored defaults", async () =>
         {
             string before = JsonSerializer.Serialize(new { dsp, effects, cloner, chunker, api, stream, model.Inference });
@@ -239,9 +256,11 @@ internal static class SynthesisOverrideChecks
     private sealed class RecordingPhonemizer : IPhonemizer
     {
         internal string LastPhonemes { get; private set; } = "";
+        internal List<(string Text, bool Finished)> Fragments { get; } = [];
         public long[] PhonemesToIds(string phonemes, bool isContinuation = false, bool isFinished = true)
         {
             LastPhonemes = phonemes;
+            Fragments.Add((phonemes, isFinished));
             return [1, 2, 3];
         }
     }

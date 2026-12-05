@@ -187,27 +187,27 @@ public partial class UnifiedPhonemizer
                 AddFallbackTokens(segmentText, ResolveFallbackLanguage(forcedLanguage), tokens);
             }
 
-            bool previousTechnicalSpeech = false;
-            for (int tokenIndex = 0; tokenIndex < tokens.Count; tokenIndex++)
-            {
-                TextChunk chunk = tokens[tokenIndex];
-
-                if (chunk.IsRawPhonemes)
-                {
-                    // Green channel: bypass eSpeak entirely for pre-written IPA, but still validate
-                    // it against the current model so unsupported foreign sounds are adapted safely.
-                    AppendValidatedPhonemes(chunk.Text, ref finalPhonemes);
-                    previousTechnicalSpeech = false;
-                    continue;
-                }
-
-                if (TryAppendEmojiChunk(chunk, tokenIndex, tokens, ref finalPhonemes, ref previousTechnicalSpeech)) continue;
-                AppendTextChunk(chunk, tokenIndex, tokens, ref finalPhonemes, ref previousTechnicalSpeech);
-            }
-
+            AppendTokens(tokens, ref finalPhonemes);
             return finalPhonemes.Build();
         }
         finally { finalPhonemes.Dispose(); }
+    }
+
+    private void AppendTokens(List<TextChunk> tokens, ref PhonemeOutput output)
+    {
+        bool previousTechnicalSpeech = false;
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            TextChunk chunk = tokens[index];
+            if (chunk.IsRawPhonemes)
+            {
+                AppendValidatedPhonemes(chunk.Text, ref output);
+                previousTechnicalSpeech = false;
+                continue;
+            }
+            if (TryAppendEmojiChunk(chunk, index, tokens, ref output, ref previousTechnicalSpeech)) continue;
+            AppendTextChunk(chunk, index, tokens, ref output, ref previousTechnicalSpeech);
+        }
     }
 
     /// <summary>Appends a chunk using technical named reading or ordinary punctuation-aware phonemization.</summary>

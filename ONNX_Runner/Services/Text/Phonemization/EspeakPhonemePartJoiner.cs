@@ -24,11 +24,12 @@ internal static class EspeakPhonemePartJoiner
     /// <summary>Adds a space only when the output and incoming fragment meet at a word-like boundary.</summary>
     internal static void Separate(StringBuilder output, ReadOnlySpan<char> part)
     {
-        if (!part.IsEmpty && output.Length > 0 &&
-            !char.IsWhiteSpace(output[output.Length - 1]) && !char.IsWhiteSpace(part[0]) &&
-            CanStartWord(part[0]) && CanEndWordOrClause(output[output.Length - 1]))
+        if (!part.IsEmpty && output.Length > 0 && NeedsSeparator(output[output.Length - 1], part[0]))
             output.Append(' ');
     }
+
+    internal static bool NeedsSeparator(char previous, char next) =>
+        !char.IsWhiteSpace(previous) && !char.IsWhiteSpace(next) && CanStartWord(next) && CanEndWordOrClause(previous);
 
     /// <summary>Checks whether a character can begin a phoneme word, including combining marks.</summary>
     private static bool CanStartWord(char value)
