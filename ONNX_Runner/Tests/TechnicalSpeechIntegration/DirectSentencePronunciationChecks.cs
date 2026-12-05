@@ -23,25 +23,25 @@ internal static class DirectSentencePronunciationChecks
         };
 
         foreach (bool detect in new[] { false, true })
-        foreach (bool read in new[] { false, true })
-        foreach (string? forced in new string?[] { null, "en-us", "fr" })
-        {
-            var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config,
-                detect ? detector : null, adapter, new PhonemizerSettings { ReadEmojis = read });
-            for (int index = 0; index < fixtures.Length; index++)
-            {
-                var fixture = fixtures[index];
-                check($"Native direct sentences: detector={detect}; read={read}; language={forced ?? "auto"}; fixture={index}", () =>
+            foreach (bool read in new[] { false, true })
+                foreach (string? forced in new string?[] { null, "en-us", "fr" })
                 {
-                    string expected = string.Concat(fixture.Sentences.Select(sentence => phonemizer.GetPhonemes(sentence, forced)));
-                    string actual = phonemizer.GetPhonemes(fixture.Input, forced);
-                    Require(Compact(actual) == Compact(expected),
-                        $"Sentence punctuation or pronunciation changed. Expected: {expected}; actual: {actual}");
-                    Require(phonemizer.GetSequence(fixture.Input, forced).Text == actual,
-                        "The prepared synthesis sequence differs from direct phonemization.");
-                });
-            }
-        }
+                    var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config,
+                        detect ? detector : null, adapter, new PhonemizerSettings { ReadEmojis = read });
+                    for (int index = 0; index < fixtures.Length; index++)
+                    {
+                        var (Input, Sentences) = fixtures[index];
+                        check($"Native direct sentences: detector={detect}; read={read}; language={forced ?? "auto"}; fixture={index}", () =>
+                        {
+                            string expected = string.Concat(Sentences.Select(sentence => phonemizer.GetPhonemes(sentence, forced)));
+                            string actual = phonemizer.GetPhonemes(Input, forced);
+                            Require(Compact(actual) == Compact(expected),
+                                $"Sentence punctuation or pronunciation changed. Expected: {expected}; actual: {actual}");
+                            Require(phonemizer.GetSequence(Input, forced).Text == actual,
+                                "The prepared synthesis sequence differs from direct phonemization.");
+                        });
+                    }
+                }
 
         check("Native direct sentences preserve punctuation in model tensor IDs without detection", () =>
         {

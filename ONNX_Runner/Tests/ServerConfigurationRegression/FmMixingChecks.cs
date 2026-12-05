@@ -18,9 +18,9 @@ internal static class FmMixingChecks
 
     internal static void Run(Action<string, Action> check)
     {
-        foreach (var point in Rates)
+        foreach (var (Rate, Delay) in Rates)
         {
-            int rate = point.Rate, delay = point.Delay;
+            int rate = Rate, delay = Delay;
             check($"FM mixes aligned fixed endpoints and restores their measured power at {rate} Hz", () =>
             {
                 float[] source = Signal(rate, rate / 5 + delay), full = (float[])source.Clone();
@@ -65,26 +65,26 @@ internal static class FmMixingChecks
             });
             check($"FM completion matches a continuous padded stream at {rate} Hz", () =>
             {
-                foreach(float amount in new[]{.05f,.5f,1f})
-                foreach(int capacity in new[]{1,31,rate/50})
-                {
-                    float[] source=Signal(rate,rate/20+3);source[^1]=.3f;
-                    float[] padded=source.Concat(new float[rate/4]).ToArray(),full=(float[])padded.Clone();
-                    Engine(rate).ApplyEffect(full,VoiceEffectType.FmRadio,1);
-                    float[] dry=Delayed(padded,new Queue<float>(Enumerable.Repeat(0f,delay)));
-                    float[] expected=Mix(dry,full,amount,rate);
-                    var engine=Engine(rate);float[] first=(float[])source.Clone();engine.ApplyEffect(first,VoiceEffectType.FmRadio,amount);
-                    Completion drain=Complete(engine);Require(drain(Span<float>.Empty)==0,"Empty completion consumed time.");
-                    var output=new List<float>(first);var block=new float[capacity];int count;
-                    while((count=drain(block))>0)
+                foreach (float amount in new[] { .05f, .5f, 1f })
+                    foreach (int capacity in new[] { 1, 31, rate / 50 })
                     {
-                        output.AddRange(block.AsSpan(0,count).ToArray());
-                        Require(output.Count-source.Length<rate/4,"Completion did not terminate.");
+                        float[] source = Signal(rate, rate / 20 + 3); source[^1] = .3f;
+                        float[] padded = source.Concat(new float[rate / 4]).ToArray(), full = (float[])padded.Clone();
+                        Engine(rate).ApplyEffect(full, VoiceEffectType.FmRadio, 1);
+                        float[] dry = Delayed(padded, new Queue<float>(Enumerable.Repeat(0f, delay)));
+                        float[] expected = Mix(dry, full, amount, rate);
+                        var engine = Engine(rate); float[] first = (float[])source.Clone(); engine.ApplyEffect(first, VoiceEffectType.FmRadio, amount);
+                        Completion drain = Complete(engine); Require(drain(Span<float>.Empty) == 0, "Empty completion consumed time.");
+                        var output = new List<float>(first); var block = new float[capacity]; int count;
+                        while ((count = drain(block)) > 0)
+                        {
+                            output.AddRange(block.AsSpan(0, count).ToArray());
+                            Require(output.Count - source.Length < rate / 4, "Completion did not terminate.");
+                        }
+                        Require(Same(output.ToArray(), expected.AsSpan(0, output.Count)), "Completion changed the continuous mixer clock.");
+                        Require(expected.AsSpan(output.Count).ToArray().All(x => Math.Abs(x) < 1.001e-7f), "Completion omitted an audible residual.");
+                        Require(output.Count - source.Length >= 2 * delay && drain(block) == 0, "Completion lost retained input or was not idempotent.");
                     }
-                    Require(Same(output.ToArray(),expected.AsSpan(0,output.Count)),"Completion changed the continuous mixer clock.");
-                    Require(expected.AsSpan(output.Count).ToArray().All(x=>Math.Abs(x)<1.001e-7f),"Completion omitted an audible residual.");
-                    Require(output.Count-source.Length>=2*delay && drain(block)==0,"Completion lost retained input or was not idempotent.");
-                }
             });
             check($"FM reset and silence preserve finite reproducible PCM at {rate} Hz", () =>
             {
@@ -154,7 +154,7 @@ internal static class FmMixingChecks
 
     private static float[] Mix(ReadOnlySpan<float> dry, ReadOnlySpan<float> full, float amount, int rate)
     {
-        float[] output=full.ToArray();new StreamingPowerMatchedMixer(rate).Mix(dry,output,amount);return output;
+        float[] output = full.ToArray(); new StreamingPowerMatchedMixer(rate).Mix(dry, output, amount); return output;
     }
     private static float[] Delayed(ReadOnlySpan<float> source, Queue<float> history)
     {

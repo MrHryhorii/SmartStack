@@ -32,15 +32,16 @@ internal static class ScriptFallbackChecks
         };
 
         foreach (var (mode, detector) in new[] { ("script-only", scriptOnly), ("Latin candidates", latinCandidates) })
-            foreach (var fixture in fixtures)
+            foreach (var (Name, Text, Language) in fixtures)
             {
-                yield return ($"Script fallback ({mode}): {fixture.Name}", () =>
+                yield return ($"Script fallback ({mode}): {Name}", () =>
                 {
-                    var speech = Read(detector, fixture.Text, fixture.Language);
+                    var speech = Read(detector, Text, Language);
                     Require(speech.All(token => token.Script == "Cyrillic" &&
                         token.Probability == 0 && !token.IsReliable),
                         "Script fallback changed the script or invented statistical confidence.");
-                });
+                }
+                );
             }
 
         foreach (var (model, nativeText) in new[]
@@ -61,7 +62,8 @@ internal static class ScriptFallbackChecks
                 {
                     Require(!detector.UsesStatisticalDetection, "The script-only fixture unexpectedly loaded Lingua.");
                     Read(detector, text, expected);
-                });
+                }
+                );
             }
 
             yield return ($"Model script ({model}): mixed scripts retain source and language boundaries", () =>
@@ -73,25 +75,29 @@ internal static class ScriptFallbackChecks
                     token.DetectedLanguage == model), "Native text lost the configured model language.");
                 Require(tokens.Any(token => token.Text.Contains("Hello", StringComparison.Ordinal) &&
                     token.DetectedLanguage == "en"), "Latin text was absorbed by the non-Latin model.");
-            });
+            }
+            );
 
             yield return ($"Model script ({model}): a forced dialect remains authoritative", () =>
             {
                 var speech = Read(detector, nativeText + " user_name Hello.", "fr-ca", "FR-CA");
                 Require(speech.All(token => token.IsReliable && token.Probability == 1),
                     "Script routing weakened a forced language decision.");
-            });
+            }
+            );
         }
 
         yield return ("Script fallback: a compatible model keeps priority without Lingua", () =>
         {
             Read(Create("ru"), "Јован їде додому", "ru");
-        });
+        }
+        );
 
         yield return ("Script fallback: forced language wins over distinctive letters", () =>
         {
             Read(latinCandidates, "Јас ќе дојдам утре.", "en-us", "en");
-        });
+        }
+        );
 
         yield return ("Script fallback: Macedonian selection reaches the eSpeak boundary", () =>
         {
@@ -101,7 +107,8 @@ internal static class ScriptFallbackChecks
             phonemizer.GetPhonemes("Јас ќе дојдам утре.");
             Require(bridge.Calls.Count > 0 && bridge.Calls.All(call => call.Voice == "mk"),
                 "The corrected Macedonian route did not reach eSpeak.");
-        });
+        }
+        );
 
         yield return ("Model script: Sinhala and Latin voice selections reach the eSpeak boundary", () =>
         {
@@ -113,18 +120,20 @@ internal static class ScriptFallbackChecks
                 "Sinhala and Latin text did not retain separate native voice selections.");
             Require(bridge.CharacterCalls.Any(call => call.Character == '_' && call.Voice == "si"),
                 "The script correction changed model-language technical symbol names.");
-        });
+        }
+        );
 
         yield return ("Script fallback: concurrent requests keep independent language decisions", () =>
         {
             bool passed = Enumerable.Range(0, 128).AsParallel().All(index =>
             {
-                var fixture = fixtures[index % fixtures.Length];
-                var speech = Read(latinCandidates, fixture.Text, fixture.Language);
+                var (Name, Text, Language) = fixtures[index % fixtures.Length];
+                var speech = Read(latinCandidates, Text, Language);
                 return speech.All(token => token.Probability == 0 && !token.IsReliable);
             });
             Require(passed, "Concurrent script fallback changed language or confidence.");
-        });
+        }
+        );
     }
 
     /// <summary>Constructs the production detector with the requested model and candidate list.</summary>

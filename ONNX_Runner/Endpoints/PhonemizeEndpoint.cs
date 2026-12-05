@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services;
+using ONNX_Runner.Services.Text;
 
 namespace ONNX_Runner.Endpoints;
 
@@ -17,7 +18,8 @@ public static class PhonemizeEndpoint
     public static async Task<IResult> HandlePhonemizeRequest(
         [FromBody] PhonemizeRequest request,
         [FromServices] UnifiedPhonemizer unifiedPhonemizer,
-        [FromServices] ApiSettings apiSettings)
+        [FromServices] ApiSettings apiSettings,
+        [FromServices] TextChunker textChunker)
     {
         // =================================================================
         // REQUEST VALIDATION
@@ -29,10 +31,9 @@ public static class PhonemizeEndpoint
         // TEXT LENGTH LIMITATION (RESOURCE PROTECTION)
         // =================================================================
         // Apply the configured input length limit before language analysis and phonemization.
-        if (apiSettings.MaxTextLength > 0 && request.Input.Length > apiSettings.MaxTextLength)
-        {
-            request.Input = request.Input[..apiSettings.MaxTextLength];
-        }
+        request.Input = textChunker.TruncateInput(request.Input, apiSettings.MaxTextLength);
+        if (string.IsNullOrWhiteSpace(request.Input))
+            return Results.BadRequest(new { error = "Input text is empty after applying MaxTextLength." });
 
         try
         {

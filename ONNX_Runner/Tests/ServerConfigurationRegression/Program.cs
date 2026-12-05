@@ -115,7 +115,8 @@ if (!synthesisOnly)
     {
         using var metadataOnly = new ServiceCollection().AddSingleton(new PiperConfig
         {
-            Espeak = new() { Voice = "en-us" }, Audio = new() { SampleRate = 22050 }
+            Espeak = new() { Voice = "en-us" },
+            Audio = new() { SampleRate = 22050 }
         }).BuildServiceProvider();
         JsonElement status = Status(metadataOnly);
         Require(status.GetProperty("model").ValueKind == JsonValueKind.Object &&
@@ -213,7 +214,7 @@ if (!synthesisOnly)
         });
     }
 
-    foreach (var fixture in new (string Name, string Model, string[] Codes, bool Statistical, string[] Expected)[]
+    foreach (var (Name, Model, Codes, Statistical, Expected) in new (string Name, string Model, string[] Codes, bool Statistical, string[] Expected)[]
     {
         ("Empty candidates", "en-us", [], false, ["en-us"]),
         ("Model dialect duplicates", "en-us", ["en", "en-gb", "en_US"], false, ["en-us"]),
@@ -223,12 +224,12 @@ if (!synthesisOnly)
         ("Statistical dialect candidates", "en-us", ["fr-ca", "fr"], true, ["en-us", "fr-ca"])
     })
     {
-        Check($"Runtime detector metadata: {fixture.Name}", () =>
+        Check($"Runtime detector metadata: {Name}", () =>
         {
-            var detector = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [.. fixture.Codes] },
-                fixture.Model, NullLogger<MixedLanguagePhonemizer>.Instance);
-            Require(detector.UsesStatisticalDetection == fixture.Statistical &&
-                detector.DetectionLanguages.Order().SequenceEqual(fixture.Expected.Order()), "Runtime candidates or mode are incorrect.");
+            var detector = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [.. Codes] },
+                Model, NullLogger<MixedLanguagePhonemizer>.Instance);
+            Require(detector.UsesStatisticalDetection == Statistical &&
+                detector.DetectionLanguages.Order().SequenceEqual(Expected.Order()), "Runtime candidates or mode are incorrect.");
             Require(detector.DetectionLanguages is ICollection<string> { IsReadOnly: true }, "Runtime candidates expose mutable state.");
         });
     }

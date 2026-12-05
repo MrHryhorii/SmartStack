@@ -38,25 +38,27 @@ internal static class NumericContextChecks
             ("Numeric expression", "bonjour, 123+456.", "fr", ["123", "456"])
         };
 
-        foreach (var fixture in fixtures)
+        foreach (var (Name, Text, Language, Numbers) in fixtures)
             foreach (var mode in modes)
             {
-                yield return ($"Numeric context ({mode.Name}): {fixture.Name}", () =>
+                yield return ($"Numeric context ({mode.Name}): {Name}", () =>
                 {
-                    var bridge = Render(statistical, fixture.Text, mode.Early, mode.Limit);
-                    foreach (string number in fixture.Numbers) RequireVoice(bridge, number, fixture.Language);
-                });
+                    var bridge = Render(statistical, Text, mode.Early, mode.Limit);
+                    foreach (string number in Numbers) RequireVoice(bridge, number, Language);
+                }
+                );
             }
 
-        foreach (var fixture in fixtures.Where(fixture => fixture.Language is "uk" or "ru"))
+        foreach (var (Name, Text, Language, Numbers) in fixtures.Where(fixture => fixture.Language is "uk" or "ru"))
             foreach (var mode in modes)
             {
-                yield return ($"Numeric script-only context ({mode.Name}): {fixture.Name}", () =>
+                yield return ($"Numeric script-only context ({mode.Name}): {Name}", () =>
                 {
                     Require(!scriptOnly.UsesStatisticalDetection, "The script-only fixture loaded Lingua.");
-                    foreach (string number in fixture.Numbers)
-                        RequireVoice(Render(scriptOnly, fixture.Text, mode.Early, mode.Limit), number, fixture.Language);
-                });
+                    foreach (string number in Numbers)
+                        RequireVoice(Render(scriptOnly, Text, mode.Early, mode.Limit), number, Language);
+                }
+                );
             }
 
         foreach (var (text, number, language) in new[]
@@ -70,20 +72,22 @@ internal static class NumericContextChecks
             ("Bonjour!\n\n123.", "123", "en-us"),
             ("[[bonjour]] 123.", "123", "en-us")
         })
-            foreach (var mode in modes)
+            foreach (var (Name, Early, Limit) in modes)
             {
-                yield return ($"Numeric context boundaries ({mode.Name}): {text}", () =>
+                yield return ($"Numeric context boundaries ({Name}): {text}", () =>
                 {
-                    RequireVoice(Render(statistical, text, mode.Early, mode.Limit), number, language);
-                });
+                    RequireVoice(Render(statistical, text, Early, Limit), number, language);
+                }
+                );
             }
 
-        foreach (var mode in modes)
+        foreach (var (Name, Early, Limit) in modes)
         {
-            yield return ($"Numeric script-only context resets at a real sentence boundary ({mode.Name})", () =>
+            yield return ($"Numeric script-only context resets at a real sentence boundary ({Name})", () =>
             {
-                RequireVoice(Render(scriptOnly, "Їжак! 123.", mode.Early, mode.Limit), "123", "en-us");
-            });
+                RequireVoice(Render(scriptOnly, "Їжак! 123.", Early, Limit), "123", "en-us");
+            }
+            );
         }
 
         foreach (var (model, forced, expected) in new[]
@@ -92,12 +96,13 @@ internal static class NumericContextChecks
         })
         {
             var detector = Create(["en", "fr"], model);
-            foreach (var mode in modes)
+            foreach (var (Name, Early, Limit) in modes)
             {
-                yield return ($"Numeric forced language ({mode.Name}): {model}; {forced}", () =>
+                yield return ($"Numeric forced language ({Name}): {model}; {forced}", () =>
                 {
-                    RequireVoice(Render(detector, fixtures[0].Text, mode.Early, mode.Limit, forced, model), "12345", expected);
-                });
+                    RequireVoice(Render(detector, fixtures[0].Text, Early, Limit, forced, model), "12345", expected);
+                }
+                );
             }
         }
 
@@ -110,7 +115,8 @@ internal static class NumericContextChecks
                     Require(speech.All(token => token.DetectedLanguage == "en-us" && token.Probability == 0 && !token.IsReliable &&
                         token.RawTop5.SequenceEqual(["model language fallback"])),
                         "A context-free number changed the model language or invented statistical confidence.");
-                });
+                }
+                );
             }
 
         yield return ("Numeric metadata: script fallback confidence is copied without promotion", () =>
@@ -120,14 +126,17 @@ internal static class NumericContextChecks
             Require(number.DetectedLanguage == "uk" && number.Probability == 0 && !number.IsReliable &&
                 number.RawTop5.SequenceEqual(["numeric context"]),
                 "A script-routed number invented certainty or lost its neighboring language.");
-        });
+        }
+        );
 
         yield return ("Numeric metadata: an ambiguous neighbor keeps its selected pronunciation and uncertainty", () =>
         {
             var detector = new MixedLanguagePhonemizer(new PhonemizerSettings
             {
-                SupportedLanguages = ["en", "fr"], LocalWinnerProbabilityFloor = 1.01,
-                LocalWinnerMarginFloor = 1.01, ReliabilityProbabilityThreshold = 1.01,
+                SupportedLanguages = ["en", "fr"],
+                LocalWinnerProbabilityFloor = 1.01,
+                LocalWinnerMarginFloor = 1.01,
+                ReliabilityProbabilityThreshold = 1.01,
                 MixedLanguageOverrideThreshold = 1.01
             }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance);
             var speech = Read(detector, "bonjour, 123.");
@@ -137,7 +146,8 @@ internal static class NumericContextChecks
             Require(number.DetectedLanguage == word.DetectedLanguage && number.Probability == word.Probability &&
                 number.IsReliable == word.IsReliable && number.RawTop5.SequenceEqual(["numeric context"]),
                 "Numeric inheritance changed the neighbor's confidence or selected language.");
-        });
+        }
+        );
 
         foreach (string text in new[] { "12345", "8:30" })
         {
@@ -146,7 +156,8 @@ internal static class NumericContextChecks
                 var number = Read(statistical, text, "FR-CA").Single();
                 Require(number.DetectedLanguage == "fr-ca" && number.Probability == 1 && number.IsReliable &&
                     number.RawTop5.SequenceEqual(["Forced by API"]), "Numeric routing weakened the explicit API language.");
-            });
+            }
+            );
         }
 
         yield return ("Numeric context: technical symbol names keep the model voice", () =>
@@ -155,12 +166,14 @@ internal static class NumericContextChecks
             RequireVoice(bridge, "12345", "fr");
             Require(bridge.CharacterCalls.Any(call => call.Character == '%' && call.Voice == "en-us"),
                 "Numeric language inheritance changed model-language technical symbol names.");
-        });
+        }
+        );
 
         yield return ("Numeric context: disabling automatic routing keeps the model voice", () =>
         {
             RequireVoice(Render(null, fixtures[0].Text, true, 32), "12345", "en-us");
-        });
+        }
+        );
 
         foreach (var (model, text, expected) in new[]
         {
@@ -172,7 +185,8 @@ internal static class NumericContextChecks
             yield return ($"Numeric script-only model dialect: {model}", () =>
             {
                 RequireVoice(Render(Create([], model), text, true, 32, model: model), "12345", expected);
-            });
+            }
+            );
         }
 
         yield return ("Numeric context: parallel requests keep independent language decisions", () =>
@@ -186,23 +200,26 @@ internal static class NumericContextChecks
                 return calls.Length > 0 && calls.All(call => call.Voice == (ukrainian ? "uk" : "fr"));
             });
             Require(passed, "Parallel requests mixed numeric pronunciation languages.");
-        });
+        }
+        );
 
         yield return ("Numeric context: the configured sentence threshold controls leading-number inheritance", () =>
         {
             var strict = new MixedLanguagePhonemizer(new PhonemizerSettings
-                { SupportedLanguages = ["en", "es", "fr"], MixedLanguageOverrideThreshold = 1.01 },
+            { SupportedLanguages = ["en", "es", "fr"], MixedLanguageOverrideThreshold = 1.01 },
                 "en-us", NullLogger<MixedLanguagePhonemizer>.Instance);
             RequireVoice(Render(strict, fixtures[6].Text, true, 32), "12345", "en-us");
-        });
+        }
+        );
 
-        foreach (var mode in modes)
+        foreach (var (Name, Early, Limit) in modes)
         {
-            yield return ($"Numeric script-only quote boundary ({mode.Name})", () =>
+            yield return ($"Numeric script-only quote boundary ({Name})", () =>
             {
-                RequireVoice(Render(scriptOnly, "Ми підготували остаточний результат перевірки \"123\".", mode.Early, mode.Limit),
+                RequireVoice(Render(scriptOnly, "Ми підготували остаточний результат перевірки \"123\".", Early, Limit),
                     "123", "en-us");
-            });
+            }
+            );
         }
 
         foreach (var detector in new[] { statistical, scriptOnly })
@@ -226,7 +243,8 @@ internal static class NumericContextChecks
                 }
                 RequireVoice(bridge, "123", "uk");
                 RequireVoice(bridge, "456", "en-us");
-            });
+            }
+            );
         }
 
         foreach (string model in new[] { "fr-ca", "nb" })
@@ -236,7 +254,8 @@ internal static class NumericContextChecks
                 var number = Read(Create([], model), "12345").Single();
                 Require(number.DetectedLanguage == model && number.Probability == 0 && !number.IsReliable,
                     "A context-free number changed the configured model dialect or invented confidence.");
-            });
+            }
+            );
         }
     }
 

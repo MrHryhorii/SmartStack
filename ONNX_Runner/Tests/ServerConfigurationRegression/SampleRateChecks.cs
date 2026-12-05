@@ -44,8 +44,14 @@ internal static class SampleRateChecks
                 var (request, error) = TsubakiRequestAdapter.ToSynthesisRequest(dto);
                 Require(error == null && dto.SampleRate == expected && request?.SampleRate == expected,
                     "The wire value was not clamped and forwarded correctly.");
-                Require(new SynthesisRequest { Input = "Test.", Voice = "piper_base", Speed = 1,
-                    Format = AudioFormat.Pcm, SampleRate = value }.SampleRate == expected,
+                Require(new SynthesisRequest
+                {
+                    Input = "Test.",
+                    Voice = "piper_base",
+                    Speed = 1,
+                    Format = AudioFormat.Pcm,
+                    SampleRate = value
+                }.SampleRate == expected,
                     "Direct synthesis requests bypassed the sample-rate limits.");
             });
         }
@@ -99,29 +105,29 @@ internal static class SampleRateChecks
         });
 
         foreach (int sourceRate in new[] { 8000, 16000, 22050, 24000, 48000 })
-        foreach (int targetRate in new[] { 8000, 11025, 12345, 16000, 22050, 24000, 44100, 48000 })
-        {
-            check($"Incremental resampling preserves duration and chunk independence: {sourceRate}->{targetRate}", () =>
+            foreach (int targetRate in new[] { 8000, 11025, 12345, 16000, 22050, 24000, 44100, 48000 })
             {
-                float[] input = Tone(sourceRate + 37, sourceRate, 700);
-                float[] whole = Resample(input, sourceRate, targetRate, [input.Length]);
-                float[] split = Resample(input, sourceRate, targetRate, [1, 7, 97, 641]);
-                Require(whole.AsSpan().SequenceEqual(split), "Input partitions changed filter history or interpolation phase.");
-                double expected = input.Length * (double)targetRate / sourceRate;
-                Require(Math.Abs(split.Length - expected) <= 1, $"Duration drifted: {split.Length} output samples, expected {expected:F3}.");
-                Require(split.All(float.IsFinite), "Resampling produced non-finite samples.");
-                Require(split.Length > 0 && split.Max(MathF.Abs) > .1f, "Output audio disappeared.");
-                foreach (int length in new[] { 0, 1, 2, 7, 159, 160, 161, 219, 220, 221, 479, 480, 481 })
+                check($"Incremental resampling preserves duration and chunk independence: {sourceRate}->{targetRate}", () =>
                 {
-                    float[] shortInput = Tone(length, sourceRate, 700);
-                    float[] shortWhole = Resample(shortInput, sourceRate, targetRate, [Math.Max(1, length)]);
-                    float[] shortSplit = Resample(shortInput, sourceRate, targetRate, [1, 7, 37]);
-                    Require(shortWhole.AsSpan().SequenceEqual(shortSplit), "A short stream changed at an input boundary.");
-                    Require(Math.Abs(shortSplit.Length - length * (double)targetRate / sourceRate) <= 1,
-                        $"Finalizing {length} input samples changed their duration.");
-                }
-            });
-        }
+                    float[] input = Tone(sourceRate + 37, sourceRate, 700);
+                    float[] whole = Resample(input, sourceRate, targetRate, [input.Length]);
+                    float[] split = Resample(input, sourceRate, targetRate, [1, 7, 97, 641]);
+                    Require(whole.AsSpan().SequenceEqual(split), "Input partitions changed filter history or interpolation phase.");
+                    double expected = input.Length * (double)targetRate / sourceRate;
+                    Require(Math.Abs(split.Length - expected) <= 1, $"Duration drifted: {split.Length} output samples, expected {expected:F3}.");
+                    Require(split.All(float.IsFinite), "Resampling produced non-finite samples.");
+                    Require(split.Length > 0 && split.Max(MathF.Abs) > .1f, "Output audio disappeared.");
+                    foreach (int length in new[] { 0, 1, 2, 7, 159, 160, 161, 219, 220, 221, 479, 480, 481 })
+                    {
+                        float[] shortInput = Tone(length, sourceRate, 700);
+                        float[] shortWhole = Resample(shortInput, sourceRate, targetRate, [Math.Max(1, length)]);
+                        float[] shortSplit = Resample(shortInput, sourceRate, targetRate, [1, 7, 37]);
+                        Require(shortWhole.AsSpan().SequenceEqual(shortSplit), "A short stream changed at an input boundary.");
+                        Require(Math.Abs(shortSplit.Length - length * (double)targetRate / sourceRate) <= 1,
+                            $"Finalizing {length} input samples changed their duration.");
+                    }
+                });
+            }
         check("Downsampling preserves speech-band pitch and suppresses aliases", () =>
         {
             float[] low = Resample(Tone(22050, 22050, 1000), 22050, 8000, [37, 503]);
@@ -159,28 +165,28 @@ internal static class SampleRateChecks
         });
 
         foreach (AudioFormat format in Enum.GetValues<AudioFormat>())
-        foreach (int requested in new[] { 8000, 12345, 16000, 44100, 48000 })
-        {
-            if (format is AudioFormat.Mp3 or AudioFormat.B64Json && !native.Mp3Available) continue;
-            check($"Encoded {format} declares the effective requested rate for {requested} Hz", () =>
+            foreach (int requested in new[] { 8000, 12345, 16000, 44100, 48000 })
             {
-                int rate = AudioSampleRate.Resolve(requested, format);
-                using var stream = new MemoryStream();
-                using (var manager = new AudioStreamManager(format, rate, stream, enforceSampleRate: true))
-                using (var resampler = new AudioOutputResampler(22050, rate))
+                if (format is AudioFormat.Mp3 or AudioFormat.B64Json && !native.Mp3Available) continue;
+                check($"Encoded {format} declares the effective requested rate for {requested} Hz", () =>
                 {
-                    resampler.Write(Tone(2205, 22050, 700), manager, null);
-                    resampler.Complete(manager);
-                    Require(Math.Abs(manager.SamplesWritten - rate / 10.0) <= 1, "Encoder received the wrong PCM duration.");
-                }
-                byte[] data = stream.ToArray();
-                bool correctRate = format == AudioFormat.Pcm
-                    ? Math.Abs(data.Length / 2.0 - rate / 10.0) <= 1
-                    : ReadEncodedRate(data, format) == rate;
-                Require(data.Length > 0 && correctRate,
-                    "The encoded header does not match the effective rate.");
-            });
-        }
+                    int rate = AudioSampleRate.Resolve(requested, format);
+                    using var stream = new MemoryStream();
+                    using (var manager = new AudioStreamManager(format, rate, stream, enforceSampleRate: true))
+                    using (var resampler = new AudioOutputResampler(22050, rate))
+                    {
+                        resampler.Write(Tone(2205, 22050, 700), manager, null);
+                        resampler.Complete(manager);
+                        Require(Math.Abs(manager.SamplesWritten - rate / 10.0) <= 1, "Encoder received the wrong PCM duration.");
+                    }
+                    byte[] data = stream.ToArray();
+                    bool correctRate = format == AudioFormat.Pcm
+                        ? Math.Abs(data.Length / 2.0 - rate / 10.0) <= 1
+                        : ReadEncodedRate(data, format) == rate;
+                    Require(data.Length > 0 && correctRate,
+                        "The encoded header does not match the effective rate.");
+                });
+            }
     }
 
     /// <summary>Resamples a signal in varied input partitions and collects the fully drained output.</summary>
@@ -195,11 +201,11 @@ internal static class SampleRateChecks
             int remaining = Math.Min(partitions[partition++ % partitions.Length], input.Length - offset);
             while (remaining > 0)
             {
-                var block = resampler.Process(input.AsSpan(offset, remaining), output, output.Length);
-                Require(block.Consumed > 0, "Incremental resampling stopped consuming input.");
-                for (int i = 0; i < block.Written; i++) result.Add(output[i]);
-                offset += block.Consumed;
-                remaining -= block.Consumed;
+                var (Consumed, Written) = resampler.Process(input.AsSpan(offset, remaining), output, output.Length);
+                Require(Consumed > 0, "Incremental resampling stopped consuming input.");
+                for (int i = 0; i < Written; i++) result.Add(output[i]);
+                offset += Consumed;
+                remaining -= Consumed;
             }
         }
         int written, flushes = 0;

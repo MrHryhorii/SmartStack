@@ -300,7 +300,7 @@ internal static class AdditionalChecks
 
             bool allowedOversize = protectedToken is not null && chunk.Text.Contains(protectedToken, StringComparison.Ordinal) ||
                 StringInfo.ParseCombiningCharacters(core.ToString()).Length == 1;
-            Require(chunk.Text.Length <= limit + 1 || allowedOversize, "An ordinary chunk exceeded its size limit.");
+            Require(new StringInfo(chunk.Text).LengthInTextElements <= limit + 1 || allowedOversize, "An ordinary chunk exceeded its size limit.");
             cursor += core.Length;
         }
         while (cursor < input.Length && char.IsWhiteSpace(input[cursor])) cursor++;

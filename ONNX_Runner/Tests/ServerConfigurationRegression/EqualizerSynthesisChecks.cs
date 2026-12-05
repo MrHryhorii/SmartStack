@@ -21,7 +21,7 @@ internal static class EqualizerSynthesisChecks
         var dsp = services.GetRequiredService<DspSettings>();
         var effects = services.GetRequiredService<EffectsSettings>();
         var chunker = services.GetRequiredService<ChunkerSettings>();
-        var savedDsp = (dsp.DefaultSampleRate, dsp.VolumeBoosterDb);
+        var (DefaultSampleRate, VolumeBoosterDb) = (dsp.DefaultSampleRate, dsp.VolumeBoosterDb);
         var savedEffects = effects.EnableGlobalEffects;
         var savedEqualizer = effects.DefaultEqualizer;
         float savedPause = chunker.SentencePauseSeconds;
@@ -38,10 +38,22 @@ internal static class EqualizerSynthesisChecks
             var request = new SynthesisRequest
             {
                 Input = "Please check the audio, and listen to the clear voice. The second sentence follows a short pause. The final sentence ends here.",
-                Voice = "piper_base", Speed = 1, Format = format, Stream = stream,
-                EarlySplit = true, Language = config.Espeak.Voice, NoiseScale = 0, NoiseW = 0,
-                Pitch = 1, Volume = 1, Equalizer = profiles, Effect = effect, EffectIntensity = .5f,
-                Environment = environment, EnvironmentIntensity = .25f, ExtendReverbTail = extendTail,
+                Voice = "piper_base",
+                Speed = 1,
+                Format = format,
+                Stream = stream,
+                EarlySplit = true,
+                Language = config.Espeak.Voice,
+                NoiseScale = 0,
+                NoiseW = 0,
+                Pitch = 1,
+                Volume = 1,
+                Equalizer = profiles,
+                Effect = effect,
+                EffectIntensity = .5f,
+                Environment = environment,
+                EnvironmentIntensity = .25f,
+                ExtendReverbTail = extendTail,
                 SampleRate = rate
             };
             using var body = new MemoryStream();
@@ -234,8 +246,8 @@ internal static class EqualizerSynthesisChecks
         }
         finally
         {
-            dsp.DefaultSampleRate = savedDsp.DefaultSampleRate;
-            dsp.VolumeBoosterDb = savedDsp.VolumeBoosterDb;
+            dsp.DefaultSampleRate = DefaultSampleRate;
+            dsp.VolumeBoosterDb = VolumeBoosterDb;
             effects.EnableGlobalEffects = savedEffects;
             effects.DefaultEqualizer = savedEqualizer;
             chunker.SentencePauseSeconds = savedPause;

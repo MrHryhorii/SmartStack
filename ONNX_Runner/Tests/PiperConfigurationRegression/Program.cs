@@ -168,32 +168,32 @@ if (args.Length > 0)
             Check($"Startup rejects unsupported phoneme_type ({type ?? "null"})", () =>
             {
                 File.WriteAllText(primaryConfigPath, JsonSerializer.Serialize(new { phoneme_type = type }));
-                var result = RunServer();
-                Require(result.ExitCode == 1 && result.Output.Contains("[WARNING] Unsupported phoneme_type:") &&
-                    result.Output.Contains("Supported phoneme_type: espeak") &&
-                    !result.Output.Contains("LOADED SUCCESSFULLY") && !result.Output.Contains("eSpeak NG") &&
-                    !result.Output.Contains("Primary Piper model unavailable"),
-                    "Unsupported primary model was initialized, replaced by fallback, or not rejected clearly. " + result.Output);
+                var (ExitCode, Output) = RunServer();
+                Require(ExitCode == 1 && Output.Contains("[WARNING] Unsupported phoneme_type:") &&
+                    Output.Contains("Supported phoneme_type: espeak") &&
+                    !Output.Contains("LOADED SUCCESSFULLY") && !Output.Contains("eSpeak NG") &&
+                    !Output.Contains("Primary Piper model unavailable"),
+                    "Unsupported primary model was initialized, replaced by fallback, or not rejected clearly. " + Output);
             });
 
         foreach (string? type in new string?[] { "espeak", "ESPEAK", "eSpEaK", " espeak ", null })
             Check($"Startup accepts supported or legacy phoneme_type ({type ?? "absent"})", () =>
             {
                 File.WriteAllText(primaryConfigPath, type is null ? "{}" : JsonSerializer.Serialize(new { phoneme_type = type }));
-                var result = RunServer();
-                Require(result.Output.Contains("MODEL LOADED SUCCESSFULLY") &&
-                    !result.Output.Contains("Unsupported phoneme_type:"), "Supported frontend was rejected. " + result.Output);
+                var (ExitCode, Output) = RunServer();
+                Require(Output.Contains("MODEL LOADED SUCCESSFULLY") &&
+                    !Output.Contains("Unsupported phoneme_type:"), "Supported frontend was rejected. " + Output);
             });
 
         Check("Startup rejects unsupported cached fallback before initialization", () =>
         {
             File.Delete(primaryPath);
             File.WriteAllText(Path.Combine(fallbackDirectory, "fallback.onnx.json"), """{"phoneme_type":"text"}""");
-            var result = RunServer();
-            Require(result.ExitCode == 1 && result.Output.Contains("Primary Piper model unavailable") &&
-                result.Output.Contains("Unsupported phoneme_type: 'text'") &&
-                !result.Output.Contains("LOADED SUCCESSFULLY") && !result.Output.Contains("eSpeak NG"),
-                "Unsupported fallback bypassed the startup guard. " + result.Output);
+            var (ExitCode, Output) = RunServer();
+            Require(ExitCode == 1 && Output.Contains("Primary Piper model unavailable") &&
+                Output.Contains("Unsupported phoneme_type: 'text'") &&
+                !Output.Contains("LOADED SUCCESSFULLY") && !Output.Contains("eSpeak NG"),
+                "Unsupported fallback bypassed the startup guard. " + Output);
         });
 
         File.WriteAllBytes(primaryPath, [0]);

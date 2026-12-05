@@ -38,58 +38,75 @@ internal static class HarmonizerBenchmark
         }
 
         foreach (string scope in new[] { "CompleteProcessor", "MixAndCorrectionOnly" })
-        foreach (int rate in new[] { 22050, 48000 })
-        foreach (float amount in new[] { .25f, .5f, 1f })
-        {
-            float[] source = Source(rate, rate * 16, speech, speechRate);
-            if (scope == "CompleteProcessor")
-            {
-                foreach (Version version in versions)
+            foreach (int rate in new[] { 22050, 48000 })
+                foreach (float amount in new[] { .25f, .5f, 1f })
                 {
-                    float[] pcm = Capture(version, source, rate, amount);
-                    quality.Add(new { Version = version.Name, Rate = rate, Amount = amount, Samples = pcm.Length,
-                        Sha256 = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pcm.AsSpan()))),
-                        Levels = LevelErrors(source, pcm, rate) });
+                    float[] source = Source(rate, rate * 16, speech, speechRate);
+                    if (scope == "CompleteProcessor")
+                    {
+                        foreach (Version version in versions)
+                        {
+                            float[] pcm = Capture(version, source, rate, amount);
+                            quality.Add(new
+                            {
+                                Version = version.Name,
+                                Rate = rate,
+                                Amount = amount,
+                                Samples = pcm.Length,
+                                Sha256 = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pcm.AsSpan()))),
+                                Levels = LevelErrors(source, pcm, rate)
+                            });
+                        }
+                    }
+                    var samples = versions.Select(_ => new List<double>()).ToArray();
+                    var allocations = versions.Select(_ => new List<long>()).ToArray();
+                    for (int round = -2; round < Rounds; round++)
+                        for (int index = 0; index < versions.Length; index++)
+                        {
+                            int version = (round + 2 + index) % versions.Length;
+                            var (Milliseconds, AllocatedBytes) = Trial(versions[version], source, rate, amount, scope);
+                            if (round < 0) continue;
+                            samples[version].Add(Milliseconds);
+                            allocations[version].Add(AllocatedBytes);
+                        }
+                    double baseline = Median(samples[0]);
+                    var measurements = versions.Select((version, i) => new
+                    {
+                        Version = version.Name,
+                        MedianMs = Median(samples[i]),
+                        P25Ms = Quantile(samples[i], .25),
+                        P75Ms = Quantile(samples[i], .75),
+                        TimeReductionPercent = 100 * (1 - Median(samples[i]) / baseline),
+                        MaximumManagedBytes = allocations[i].Max(),
+                        SamplesMs = samples[i]
+                    }).ToArray();
+                    results.Add(new
+                    {
+                        Scope = scope,
+                        Rate = rate,
+                        Amount = amount,
+                        AudioSeconds = scope == "CompleteProcessor" ? 16 : 128,
+                        Measurements = measurements
+                    });
+                    Console.WriteLine($"{scope}, {rate} Hz, {amount}: " + string.Join(", ",
+                        measurements.Select(x => $"{x.Version} {x.MedianMs:F3} ms ({x.TimeReductionPercent:+0.0;-0.0;0.0}%)")));
                 }
-            }
-            var samples = versions.Select(_ => new List<double>()).ToArray();
-            var allocations = versions.Select(_ => new List<long>()).ToArray();
-            for (int round = -2; round < Rounds; round++)
-            for (int index = 0; index < versions.Length; index++)
-            {
-                int version = (round + 2 + index) % versions.Length;
-                var timing = Trial(versions[version], source, rate, amount, scope);
-                if (round < 0) continue;
-                samples[version].Add(timing.Milliseconds);
-                allocations[version].Add(timing.AllocatedBytes);
-            }
-            double baseline = Median(samples[0]);
-            var measurements = versions.Select((version, i) => new
-            {
-                Version = version.Name,
-                MedianMs = Median(samples[i]),
-                P25Ms = Quantile(samples[i], .25),
-                P75Ms = Quantile(samples[i], .75),
-                TimeReductionPercent = 100 * (1 - Median(samples[i]) / baseline),
-                MaximumManagedBytes = allocations[i].Max(),
-                SamplesMs = samples[i]
-            }).ToArray();
-            results.Add(new { Scope = scope, Rate = rate, Amount = amount,
-                AudioSeconds = scope == "CompleteProcessor" ? 16 : 128, Measurements = measurements });
-            Console.WriteLine($"{scope}, {rate} Hz, {amount}: " + string.Join(", ",
-                measurements.Select(x => $"{x.Version} {x.MedianMs:F3} ms ({x.TimeReductionPercent:+0.0;-0.0;0.0}%)")));
-        }
         File.WriteAllText(output, JsonSerializer.Serialize(new
         {
-            Runtime = RuntimeInformation.FrameworkDescription, Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-            Rounds, WarmupRounds = 2, BlockSamples = Block,
+            Runtime = RuntimeInformation.FrameworkDescription,
+            Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
+            Rounds,
+            WarmupRounds = 2,
+            BlockSamples = Block,
             Input = inputWave == null ? "Deterministic voiced signal" : "Repeated mono speech WAV",
             InputSha256 = inputWave == null ? null : Hash(inputWave),
             TieredCompilation = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") ?? "Runtime default",
-            OriginalSha256 = Hash(original), PreviousSha256 = Hash(previous),
+            OriginalSha256 = Hash(original),
+            PreviousSha256 = Hash(previous),
             CurrentSha256 = Hash(typeof(AudioEffectsEngine).Assembly.Location),
             Method = "Isolated copies of the actual processors, rotated order, warmed code, construction excluded. CompleteProcessor includes native pitch shifting and completion. MixAndCorrectionOnly invokes the actual renderer with prepared harmony buffers; its inputs are synthetic. Timing and allocation samples exclude input preparation.",
-            Results = results, SpeechPcm = quality
+            Results = results,
+            SpeechPcm = quality
         }, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
@@ -135,9 +152,17 @@ internal static class HarmonizerBenchmark
         List<double> errors = powers.Where(x => x.Reference > floor && x.Output > 0)
             .Select(x => 10 * Math.Log10(x.Output / x.Reference)).ToList();
         if (errors.Count == 0) throw new InvalidOperationException("The benchmark source has no active speech windows.");
-        return new { WindowMs = 20, ReferenceFloorDbBelowPeakWindow = 20, ActiveWindows = errors.Count,
-            MeanAbsoluteDb = errors.Average(Math.Abs), P10Db = Quantile(errors, .1), P90Db = Quantile(errors, .9),
-            MinimumDb = errors.Min(), MaximumDb = errors.Max() };
+        return new
+        {
+            WindowMs = 20,
+            ReferenceFloorDbBelowPeakWindow = 20,
+            ActiveWindows = errors.Count,
+            MeanAbsoluteDb = errors.Average(Math.Abs),
+            P10Db = Quantile(errors, .1),
+            P90Db = Quantile(errors, .9),
+            MinimumDb = errors.Min(),
+            MaximumDb = errors.Max()
+        };
     }
 
     private static (double Milliseconds, long AllocatedBytes) Trial(Version version, float[] source, int rate, float amount, string scope)

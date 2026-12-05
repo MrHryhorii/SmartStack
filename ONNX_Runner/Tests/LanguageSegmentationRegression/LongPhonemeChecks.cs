@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
@@ -39,7 +40,7 @@ internal static class LongPhonemeChecks
                 Require(chunks.Count > 1 && actual == body, "Phoneme slicing lost content, spacing or raw semantics.");
                 Require(bridge.Calls.Count == 0 && bridge.CharacterCalls.Count == 0 && bridge.EmojiCalls.Count == 0,
                     "A split raw-phoneme fragment was sent through native phonemization.");
-                Require(chunks.All(c => c.Text.Length <= limit && !c.IsSentenceFinished), "A block exceeded its cap or completed a thought internally.");
+                Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit && !c.IsSentenceFinished), "A block exceeded its cap or completed a thought internally.");
             });
         }
 

@@ -1074,7 +1074,7 @@ Routing selects eSpeak pronunciation rules, while the Piper model retains its vo
 
 - **`CorsSettings`** — Controls which browser origins are allowed to call Tsubaki through CORS. `"AllowAnyOrigin": true` is convenient for a trusted local setup. Setting it to `false` restricts browser-origin requests to `"AllowedOrigins"`. CORS is not authentication or a firewall and does not prevent direct HTTP clients from reaching an exposed server.
 
-- **`ApiSettings > MaxTextLength`** — Imposes a hard character limit on text-to-speech requests. Setting this to `0` removes the limit entirely, which is perfectly fine for personal or home use.
+- **`ApiSettings > MaxTextLength`** — Limits input length for synthesis and phonemization, counting complete characters, including combined emoji. Longer input is safely truncated; `0` (default) means unlimited.
 
 ---
 
@@ -1090,7 +1090,7 @@ Routing selects eSpeak pronunciation rules, while the Piper model retains its vo
 }
 ```
 
-- **`MaxChunkLength`** — positive emergency cap for one already-detected sentence; `0` or a negative value uses the default `200`. Long sentences prefer a natural pause mark, then whitespace, then a safe Unicode text-element boundary. Protected URLs, email addresses, paths, and indivisible Unicode text elements remain intact and may exceed the cap.
+- **`MaxChunkLength`** — Emergency chunk size for unusually long sentences, counting complete characters, including combined emoji. Splits text without discarding it. Default: `200`; `0` or a negative value uses this default. Protected technical or phonetic units may exceed the limit.
 - **`EarlySplit`** — allows one conservative clause-level split before the first audio chunk to reduce time to first audio; normal sentence chunking resumes immediately afterward. This can slightly change the rhythm or intonation of the first sentence. It is mainly useful when low latency matters; for non-streaming output there is usually little benefit to enabling it. `/tsbk/audio/speech` can override it per request with `early_split`.
 - **`SentencePauseSeconds`** — pause added after completed sentence boundaries and explicit ordered-list markers. Early and emergency continuation chunks do not receive this artificial sentence pause.
 

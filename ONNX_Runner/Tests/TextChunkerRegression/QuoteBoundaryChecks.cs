@@ -178,7 +178,7 @@ internal static class QuoteBoundaryChecks
             if (!input.AsSpan(cursor).StartsWith(core, StringComparison.Ordinal) && core[^1] == '-') core = core[..^1];
             Require(input.AsSpan(cursor).StartsWith(core, StringComparison.Ordinal), "Source text changed during emergency splitting.");
             Require(boundaries.Contains(cursor) && boundaries.Contains(cursor + core.Length), "A grapheme was split.");
-            Require(allowOversize || chunk.Text.Length <= limit + 1, "A normal chunk exceeded its size cap.");
+            Require(allowOversize || new StringInfo(chunk.Text).LengthInTextElements <= limit + 1, "A normal chunk exceeded its size cap.");
             cursor += core.Length;
         }
         Require(cursor == input.Length, "Source text was lost.");

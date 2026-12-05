@@ -22,15 +22,16 @@ internal static class SentenceContextChecks
             ("Le rapport dans config.prod.json contient toutes les informations nécessaires, merci.", "merci")
         };
 
-        foreach (var fixture in french)
+        foreach (var (Text, Anchor) in french)
             foreach (bool early in new[] { false, true })
                 foreach (int limit in new[] { 200, 48 })
                 {
-                    yield return ($"Sentence context: French continuation; early={early}; limit={limit}; {fixture.Text}", () =>
+                    yield return ($"Sentence context: French continuation; early={early}; limit={limit}; {Text}", () =>
                     {
-                        var calls = Render(detector, fixture.Text, early, limit);
-                        RequireVoice(calls, fixture.Anchor, "fr");
-                    });
+                        var calls = Render(detector, Text, early, limit);
+                        RequireVoice(calls, Anchor, "fr");
+                    }
+                    );
                 }
 
         foreach (var (word, language) in new[] { ("bonjour", "fr"), ("d'accord", "fr"), ("gracias", "es") })
@@ -40,32 +41,33 @@ internal static class SentenceContextChecks
                 {
                     string input = $"The English report contains all the requested information, {word}, and everything is ready.";
                     RequireVoice(Render(detector, input, early, 200), word, language);
-                });
+                }
+                );
             }
 
         foreach (string emoji in new[] { "\u203C\uFE0F", "\u2049\uFE0F" })
-        foreach (bool read in new[] { false, true })
-        {
-            string input = "Le rapport contient toutes les informations n\u00E9cessaires " + emoji + " Merci.";
-            yield return ($"Sentence context: direct emoji continuation; read={read}; {JsonEscape(emoji)}", () =>
-                RequireVoice(Direct(detector, input, read), "Merci", "fr", matchWord: true));
-            foreach (bool early in new[] { false, true })
-            foreach (int limit in new[] { 32, 48, 200 })
-                yield return ($"Sentence context: emoji continuation; read={read}; early={early}; limit={limit}; {JsonEscape(emoji)}", () =>
-                    RequireVoice(Render(detector, input, early, limit, read: read), "Merci", "fr", matchWord: true));
-        }
+            foreach (bool read in new[] { false, true })
+            {
+                string input = "Le rapport contient toutes les informations n\u00E9cessaires " + emoji + " Merci.";
+                yield return ($"Sentence context: direct emoji continuation; read={read}; {JsonEscape(emoji)}", () =>
+                    RequireVoice(Direct(detector, input, read), "Merci", "fr", matchWord: true));
+                foreach (bool early in new[] { false, true })
+                    foreach (int limit in new[] { 32, 48, 200 })
+                        yield return ($"Sentence context: emoji continuation; read={read}; early={early}; limit={limit}; {JsonEscape(emoji)}", () =>
+                            RequireVoice(Render(detector, input, early, limit, read: read), "Merci", "fr", matchWord: true));
+            }
 
         foreach (string textMark in new[] { "\u203C", "\u2049", "\u203C\uFE0E", "\u2049\uFE0E" })
-        foreach (bool read in new[] { false, true })
-        {
-            string input = "Le rapport contient toutes les informations n\u00E9cessaires" + textMark + " Merci.";
-            yield return ($"Sentence context: direct text-style terminal resets context; read={read}; {JsonEscape(textMark)}", () =>
-                RequireVoice(Direct(detector, input, read), "Merci", "es"));
-            foreach (bool early in new[] { false, true })
-            foreach (int limit in new[] { 32, 200 })
-                yield return ($"Sentence context: text-style terminal resets context; read={read}; early={early}; limit={limit}; {JsonEscape(textMark)}", () =>
-                    RequireVoice(Render(detector, input, early, limit, read: read), "Merci", "es"));
-        }
+            foreach (bool read in new[] { false, true })
+            {
+                string input = "Le rapport contient toutes les informations n\u00E9cessaires" + textMark + " Merci.";
+                yield return ($"Sentence context: direct text-style terminal resets context; read={read}; {JsonEscape(textMark)}", () =>
+                    RequireVoice(Direct(detector, input, read), "Merci", "es"));
+                foreach (bool early in new[] { false, true })
+                    foreach (int limit in new[] { 32, 200 })
+                        yield return ($"Sentence context: text-style terminal resets context; read={read}; early={early}; limit={limit}; {JsonEscape(textMark)}", () =>
+                            RequireVoice(Render(detector, input, early, limit, read: read), "Merci", "es"));
+            }
 
         var quotes = new[]
         {
@@ -83,7 +85,8 @@ internal static class SentenceContextChecks
                         RequireVoice(Render(detector, input, early, limit), "merci", "es");
                         if (input.EndsWith("menu.", StringComparison.Ordinal))
                             RequireVoice(Render(detector, input, early, limit), "menu", "fr");
-                    });
+                    }
+                    );
                 }
 
         foreach (var (input, anchor, expected) in new[]
@@ -96,14 +99,16 @@ internal static class SentenceContextChecks
             yield return ($"Sentence context: direct phonemization resets at a real sentence boundary; {anchor}", () =>
             {
                 RequireVoice(Direct(detector, input), anchor, expected);
-            });
+            }
+            );
 
             foreach (bool early in new[] { false, true })
             {
                 yield return ($"Sentence context: synthesis resets at a real sentence boundary; early={early}; {anchor}", () =>
                 {
                     RequireVoice(Render(detector, input, early, 48), anchor, expected);
-                });
+                }
+                );
             }
         }
 
@@ -114,7 +119,8 @@ internal static class SentenceContextChecks
             Require(string.Concat(tokens.Select(token => token.Text)) == input, "Sentence splitting changed source text.");
             Require(tokens.Single(token => token.Text.Trim() == "No").DetectedLanguage == "en-us",
                 "The previous sentence supplied context to an independent sentence.");
-        });
+        }
+        );
 
         foreach (string forced in new[] { "en", "fr-ca" })
             foreach (bool early in new[] { false, true })
@@ -126,7 +132,8 @@ internal static class SentenceContextChecks
                     string expected = forced == "en" ? "en-us" : forced;
                     Require(calls.Count > 0 && calls.All(call => call.Voice == expected),
                         "Sentence context replaced the forced language or its inherited dialect.");
-                });
+                }
+                );
             }
 
         yield return ("Sentence context: script-only mode keeps its configured routing", () =>
@@ -134,14 +141,16 @@ internal static class SentenceContextChecks
             var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings(), "en-us",
                 NullLogger<MixedLanguagePhonemizer>.Instance);
             RequireVoice(Render(scriptOnly, french[0].Text, true, 48), "merci", "en-us");
-        });
+        }
+        );
 
         yield return ("Sentence context: raw blocks do not reach native text pronunciation", () =>
         {
             var calls = Render(detector, french[4].Text, true, 48);
             Require(calls.All(call => !call.Text.Contains("English", StringComparison.Ordinal)),
                 "Raw phoneme text was sent to eSpeak.");
-        });
+        }
+        );
 
         yield return ("Sentence context: concurrent independent requests do not share context", () =>
         {
@@ -153,7 +162,8 @@ internal static class SentenceContextChecks
                     call.Voice == (index % 2 == 0 ? "fr" : "en-us"));
             });
             Require(passed, "Independent requests changed one another's sentence context.");
-        });
+        }
+        );
 
         yield return ("Sentence context: interleaved sessions on one phonemizer remain isolated", () =>
         {
@@ -173,7 +183,8 @@ internal static class SentenceContextChecks
             }
             RequireVoice(bridge.Calls, "merci", "fr");
             RequireVoice(bridge.Calls, "No", "en-us");
-        });
+        }
+        );
 
         yield return ("Sentence context: abandoning a session does not affect the next request", () =>
         {
@@ -185,7 +196,8 @@ internal static class SentenceContextChecks
             bridge.Calls.Clear();
             phonemizer.CreateSession("No.").GetSequence(chunker.Split("No.")[0]);
             RequireVoice(bridge.Calls, "No", "en-us");
-        });
+        }
+        );
 
         foreach (int sentenceCount in new[] { 1, 2 })
         {
@@ -198,7 +210,8 @@ internal static class SentenceContextChecks
                 Render(logged, input, true, 32);
                 Require(logger.ContextAnalyses == sentenceCount,
                     $"Expected {sentenceCount} context evaluations, received {logger.ContextAnalyses}.");
-            });
+            }
+            );
         }
 
         yield return ("Sentence context: forced language does not evaluate statistical context", () =>
@@ -208,7 +221,8 @@ internal static class SentenceContextChecks
                 "en-us", logger);
             Render(logged, french[0].Text, true, 32, "en");
             Require(logger.ContextAnalyses == 0, "A forced request evaluated automatic sentence context.");
-        });
+        }
+        );
 
         yield return ("Sentence context: blank lines preserve source and reset language context", () =>
         {
@@ -217,7 +231,8 @@ internal static class SentenceContextChecks
             Require(string.Concat(tokens.Select(token => token.Text)) == input, "Blank-line boundaries changed source text.");
             RequireVoice(Direct(detector, input), "No", "en-us");
             RequireVoice(Render(detector, input, true, 48), "Merci", "es");
-        });
+        }
+        );
 
         yield return ("Sentence context: custom sentence boundaries use the configured shared rules", () =>
         {
@@ -235,15 +250,29 @@ internal static class SentenceContextChecks
                     "Language context ignored the configured semantic sentence boundary.");
             }
             finally { File.Delete(path); }
-        });
+        }
+        );
 
         yield return ("Sentence context: combining semantic sentences preserves prepared phoneme encodings", () =>
         {
             var config = new PiperConfig
             {
                 Espeak = new EspeakConfig { Voice = "en-us" },
-                PhonemeIdMap = new() { ["_"] = [0], ["^"] = [1], ["$"] = [2], [" "] = [3], ["."] = [4],
-                    ["k"] = [5], ["w"] = [6], ["h"] = [7], ["a"] = [8], ["ɪ"] = [9], ["n"] = [10], ["aɪ"] = [11, 12] }
+                PhonemeIdMap = new()
+                {
+                    ["_"] = [0],
+                    ["^"] = [1],
+                    ["$"] = [2],
+                    [" "] = [3],
+                    ["."] = [4],
+                    ["k"] = [5],
+                    ["w"] = [6],
+                    ["h"] = [7],
+                    ["a"] = [8],
+                    ["ɪ"] = [9],
+                    ["n"] = [10],
+                    ["aɪ"] = [11, 12]
+                }
             };
             var adapter = new PhonemeFallbackMapper("missing-sentence-context.csv", config);
             var mapper = new DynamicPunctuationMapper(config);
@@ -257,7 +286,8 @@ internal static class SentenceContextChecks
             Require(actual.Text == expected.Text && tensor.PhonemesToIds(actual, false, true)
                 .SequenceEqual(tensor.PhonemesToIds(expected, false, true)),
                 "Semantic sentence assembly changed adapted text or its tensor encoding.");
-        });
+        }
+        );
 
         foreach (string input in new[] { "Hello.  Next.", "Hello.\n\nNext.\n", "\"Hello!\" Next.\n\n" })
         {
@@ -268,7 +298,8 @@ internal static class SentenceContextChecks
                 var reference = new UnifiedPhonemizer(new EspeakWrapper(), new DynamicPunctuationMapper(config), config, detector);
                 Require(automatic.GetPhonemes(input) == reference.GetPhonemes(input, "en"),
                     "Semantic sentence assembly changed ordinary punctuation or spacing.");
-            });
+            }
+            );
         }
     }
 

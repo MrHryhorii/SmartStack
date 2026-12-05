@@ -14,22 +14,22 @@ internal static class FmVoicePathChecks
 
     internal static void Run(Action<string, Action> check)
     {
-        foreach (var point in Rates)
+        foreach (var (Rate, Delay) in Rates)
         {
-            int rate = point.Rate;
+            int rate = Rate;
             check($"FM retains its speech band and linear radio response at {rate} Hz", () =>
             {
-                var middle = Response(rate, 1000, .01f);
+                var (GainDb, ResidualDb) = Response(rate, 1000, .01f);
                 var bass = Response(rate, 80, .01f);
-                Require(bass.GainDb < middle.GainDb - 15, "FM lost its voice-band bass rejection.");
+                Require(bass.GainDb < GainDb - 15, "FM lost its voice-band bass rejection.");
                 var strongMiddle = Response(rate, 1000, .35f);
                 var high = Response(rate, 3000, .01f);
                 var strongHigh = Response(rate, 3000, .35f);
                 Require(Math.Abs(strongHigh.GainDb - high.GainDb) < .0001 &&
-                    Math.Abs(strongMiddle.GainDb - middle.GainDb) < .0001,
+                    Math.Abs(strongMiddle.GainDb - GainDb) < .0001,
                     "The fixed radio branch introduced level-dependent waveshaping.");
                 if (rate >= 16000)
-                    Require(Response(rate, 6000, .01f).GainDb < middle.GainDb - 45,
+                    Require(Response(rate, 6000, .01f).GainDb < GainDb - 45,
                         "FM lost its channel filtering.");
                 Require(Response(rate, 1000, .1f).ResidualDb < -60,
                     "Moderate speech-band peaks acquired excessive distortion.");
@@ -48,7 +48,7 @@ internal static class FmVoicePathChecks
             });
             check($"FM aligns its dry branch with the complete radio path at {rate} Hz", () =>
             {
-                var source = new float[4 * point.Delay + 129];
+                var source = new float[4 * Delay + 129];
                 source[17] = .0001f;
                 float[] full = (float[])source.Clone();
                 Engine(rate).ApplyEffect(full, VoiceEffectType.FmRadio, 1);
@@ -57,7 +57,7 @@ internal static class FmVoicePathChecks
                     float[] actual = (float[])source.Clone();
                     Engine(rate).ApplyEffect(actual, VoiceEffectType.FmRadio, amount);
                     float[] dry = new float[source.Length];
-                    for (int i = point.Delay; i < dry.Length; i++) dry[i] = source[i - point.Delay];
+                    for (int i = Delay; i < dry.Length; i++) dry[i] = source[i - Delay];
                     float[] expected = (float[])full.Clone();
                     new StreamingPowerMatchedMixer(rate).Mix(dry, expected, amount);
                     for (int i = 0; i < actual.Length; i++)

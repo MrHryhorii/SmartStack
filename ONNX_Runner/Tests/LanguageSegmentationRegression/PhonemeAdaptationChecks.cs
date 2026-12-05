@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
@@ -92,7 +93,7 @@ internal static class PhonemeAdaptationChecks
                     var sequence = pipeline.GetSequence(chunk.Text);
                     actual.AddRange(tensor.PhonemesToIds(sequence, true, false)[2..^1]);
                     Require(!chunk.IsSentenceFinished, "An internal IPA cut completed the thought.");
-                    Require(chunk.Text.Length <= limit || sequence.Text.Length <= unit.Length + 1,
+                    Require(new StringInfo(chunk.Text).LengthInTextElements <= limit || sequence.Text.Length <= unit.Length + 1,
                         "A feasible fragment cap was exceeded.");
                 }
                 Equal(actual, tensor.PhonemesToIds(fallback.Adapter.Adapt(body), true, false)[2..^1]);

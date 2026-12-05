@@ -19,9 +19,9 @@ internal static class RequestAdapterChecks
             check($"Both adapters accept named format {name}", () =>
             {
                 string json = JsonSerializer.Serialize(new { input = "The file is ready.", response_format = $" {name.ToUpperInvariant()} " });
-                var openAi = OpenAiRequestAdapter.ToSynthesisRequest(JsonSerializer.Deserialize<OpenAiSpeechRequest>(json)!);
+                var (Request, ValidationError) = OpenAiRequestAdapter.ToSynthesisRequest(JsonSerializer.Deserialize<OpenAiSpeechRequest>(json)!);
                 var tsubaki = TsubakiRequestAdapter.ToSynthesisRequest(JsonSerializer.Deserialize<TsubakiSpeechRequest>(json)!);
-                Require(openAi.ValidationError == null && openAi.Request?.Format == expected &&
+                Require(ValidationError == null && Request?.Format == expected &&
                     tsubaki.ValidationError == null && tsubaki.Request?.Format == expected, "Named format was rejected or misrouted.");
             });
         }
@@ -30,9 +30,9 @@ internal static class RequestAdapterChecks
         {
             check($"Both adapters retain MP3 for an unusable optional format '{format}'", () =>
             {
-                var openAi = OpenAiRequestAdapter.ToSynthesisRequest(new OpenAiSpeechRequest { Input = "Test.", ResponseFormat = format });
+                var (Request, ValidationError) = OpenAiRequestAdapter.ToSynthesisRequest(new OpenAiSpeechRequest { Input = "Test.", ResponseFormat = format });
                 var tsubaki = TsubakiRequestAdapter.ToSynthesisRequest(new TsubakiSpeechRequest { Input = "Test.", ResponseFormat = format });
-                Require(openAi.Request?.Format == AudioFormat.Mp3 && openAi.ValidationError == null &&
+                Require(Request?.Format == AudioFormat.Mp3 && ValidationError == null &&
                     tsubaki.Request?.Format == AudioFormat.Mp3 && tsubaki.ValidationError == null, "Unusable output format did not retain the wire default.");
             });
         }

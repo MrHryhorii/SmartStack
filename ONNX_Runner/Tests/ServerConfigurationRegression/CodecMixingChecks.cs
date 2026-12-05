@@ -23,87 +23,87 @@ internal static class CodecMixingChecks
     internal static void Run(Action<string, Action> check)
     {
         foreach (int rate in Rates)
-        foreach (VoiceEffectType effect in Effects)
-        {
-            check($"{effect} interpolates fixed endpoints and restores measured power at {rate} Hz", () =>
+            foreach (VoiceEffectType effect in Effects)
             {
-                float[] dry = Signal(rate, rate / 2), full = (float[])dry.Clone();
-                Engine(rate).ApplyEffect(full, effect, 1);
-                foreach (float amount in Amounts)
+                check($"{effect} interpolates fixed endpoints and restores measured power at {rate} Hz", () =>
                 {
-                    float[] actual = (float[])dry.Clone();
-                    Engine(rate).ApplyEffect(actual, effect, amount);
-                    if (amount <= .001f) { Require(Same(dry, actual), "Codec bypass changed PCM."); continue; }
-                    if (amount == 1) { Require(Same(full, actual), "The full codec endpoint changed."); continue; }
-                    Require(Same(Expected(dry, full, amount, rate), actual),
-                        "Codec intensity changed the fixed wet character or the shared mixing law.");
-                }
-            });
-            check($"{effect} retains fixed wet state while intensity changes at {rate} Hz", () =>
-            {
-                var actual = Engine(rate); var full = Engine(rate);
-                float[] amounts = [.2f, .8f, .001f, .5f, 1, .05f, .95f, 1];
-                for (int step = 0; step < amounts.Length; step++)
+                    float[] dry = Signal(rate, rate / 2), full = (float[])dry.Clone();
+                    Engine(rate).ApplyEffect(full, effect, 1);
+                    foreach (float amount in Amounts)
+                    {
+                        float[] actual = (float[])dry.Clone();
+                        Engine(rate).ApplyEffect(actual, effect, amount);
+                        if (amount <= .001f) { Require(Same(dry, actual), "Codec bypass changed PCM."); continue; }
+                        if (amount == 1) { Require(Same(full, actual), "The full codec endpoint changed."); continue; }
+                        Require(Same(Expected(dry, full, amount, rate), actual),
+                            "Codec intensity changed the fixed wet character or the shared mixing law.");
+                    }
+                });
+                check($"{effect} retains fixed wet state while intensity changes at {rate} Hz", () =>
                 {
-                    float amount = amounts[step];
-                    float[] input = Signal(rate, 257, step * 257), a = (float[])input.Clone(), b = (float[])input.Clone();
-                    if (amount > .001f) full.ApplyEffect(b, effect, 1);
-                    actual.ApplyEffect(a, effect, amount);
-                    float[] expected = amount <= .001f ? input : amount == 1 ? b : Expected(input, b, amount, rate);
-                    Require(Same(expected, a), "Intensity changed codec/filter/noise state instead of only mixing.");
-                }
-            });
-            check($"{effect} retains one mixer clock and its wet stream state at {rate} Hz", () =>
-            {
-                var actual = Engine(rate); var full = Engine(rate);
-                var mixer = new StreamingPowerMatchedMixer(rate);
-                float[] source = Signal(rate, rate / 3);
-                for (int offset = 0; offset < source.Length; offset += 257)
+                    var actual = Engine(rate); var full = Engine(rate);
+                    float[] amounts = [.2f, .8f, .001f, .5f, 1, .05f, .95f, 1];
+                    for (int step = 0; step < amounts.Length; step++)
+                    {
+                        float amount = amounts[step];
+                        float[] input = Signal(rate, 257, step * 257), a = (float[])input.Clone(), b = (float[])input.Clone();
+                        if (amount > .001f) full.ApplyEffect(b, effect, 1);
+                        actual.ApplyEffect(a, effect, amount);
+                        float[] expected = amount <= .001f ? input : amount == 1 ? b : Expected(input, b, amount, rate);
+                        Require(Same(expected, a), "Intensity changed codec/filter/noise state instead of only mixing.");
+                    }
+                });
+                check($"{effect} retains one mixer clock and its wet stream state at {rate} Hz", () =>
                 {
-                    float[] dry = source.AsSpan(offset, Math.Min(257, source.Length - offset)).ToArray();
-                    float[] a = (float[])dry.Clone(), b = (float[])dry.Clone();
-                    full.ApplyEffect(b, effect, 1);
-                    actual.ApplyEffect(a, effect, .5f);
-                    Require(Same(Expected(dry, b, .5f, rate, mixer), a), "The streaming mixer used incorrect codec state or power.");
-                }
-            });
-            check($"{effect} full processing is independent of partitions at {rate} Hz", () =>
-            {
-                float[] whole = Signal(rate, rate / 2), split = (float[])whole.Clone();
-                Engine(rate).ApplyEffect(whole, effect, 1);
-                var engine = Engine(rate);
-                for (int offset = 0; offset < split.Length; offset += 257)
-                    engine.ApplyEffect(split.AsSpan(offset, Math.Min(257, split.Length - offset)), effect, 1);
-                Require(Same(whole, split), "Codec wet state depends on buffer partitions.");
-            });
-            check($"{effect} reset reproduces mixed PCM at {rate} Hz", () =>
-            {
-                var engine = Engine(rate);
-                float[] source = Signal(rate, 4096), first = (float[])source.Clone(), replay = (float[])source.Clone();
-                engine.ApplyEffect(first, effect, .5f);
-                engine.Reset(123456);
-                engine.ApplyEffect(replay, effect, .5f);
-                Require(Same(first, replay), "Reset did not reproduce codec PCM.");
-            });
-            check($"{effect} warmed mixing allocates no managed bytes at {rate} Hz", () =>
-            {
-                var engine = Engine(rate);
-                float[] source = Signal(rate, 2048), buffer = new float[source.Length];
-                foreach (float amount in new[] { .1f, .5f, .9f, 1f })
+                    var actual = Engine(rate); var full = Engine(rate);
+                    var mixer = new StreamingPowerMatchedMixer(rate);
+                    float[] source = Signal(rate, rate / 3);
+                    for (int offset = 0; offset < source.Length; offset += 257)
+                    {
+                        float[] dry = source.AsSpan(offset, Math.Min(257, source.Length - offset)).ToArray();
+                        float[] a = (float[])dry.Clone(), b = (float[])dry.Clone();
+                        full.ApplyEffect(b, effect, 1);
+                        actual.ApplyEffect(a, effect, .5f);
+                        Require(Same(Expected(dry, b, .5f, rate, mixer), a), "The streaming mixer used incorrect codec state or power.");
+                    }
+                });
+                check($"{effect} full processing is independent of partitions at {rate} Hz", () =>
                 {
-                    for (int i = 0; i < 16; i++) { source.CopyTo(buffer, 0); engine.ApplyEffect(buffer, effect, amount); }
-                    long before = GC.GetAllocatedBytesForCurrentThread();
-                    for (int i = 0; i < 32; i++) { source.CopyTo(buffer, 0); engine.ApplyEffect(buffer, effect, amount); }
-                    Require(GC.GetAllocatedBytesForCurrentThread() == before, "Warmed codec processing allocated.");
-                }
-            });
-        }
-        foreach (var reference in References)
-            check($"{reference.Effect} retains its independent full-output reference at {reference.Rate} Hz", () =>
+                    float[] whole = Signal(rate, rate / 2), split = (float[])whole.Clone();
+                    Engine(rate).ApplyEffect(whole, effect, 1);
+                    var engine = Engine(rate);
+                    for (int offset = 0; offset < split.Length; offset += 257)
+                        engine.ApplyEffect(split.AsSpan(offset, Math.Min(257, split.Length - offset)), effect, 1);
+                    Require(Same(whole, split), "Codec wet state depends on buffer partitions.");
+                });
+                check($"{effect} reset reproduces mixed PCM at {rate} Hz", () =>
+                {
+                    var engine = Engine(rate);
+                    float[] source = Signal(rate, 4096), first = (float[])source.Clone(), replay = (float[])source.Clone();
+                    engine.ApplyEffect(first, effect, .5f);
+                    engine.Reset(123456);
+                    engine.ApplyEffect(replay, effect, .5f);
+                    Require(Same(first, replay), "Reset did not reproduce codec PCM.");
+                });
+                check($"{effect} warmed mixing allocates no managed bytes at {rate} Hz", () =>
+                {
+                    var engine = Engine(rate);
+                    float[] source = Signal(rate, 2048), buffer = new float[source.Length];
+                    foreach (float amount in new[] { .1f, .5f, .9f, 1f })
+                    {
+                        for (int i = 0; i < 16; i++) { source.CopyTo(buffer, 0); engine.ApplyEffect(buffer, effect, amount); }
+                        long before = GC.GetAllocatedBytesForCurrentThread();
+                        for (int i = 0; i < 32; i++) { source.CopyTo(buffer, 0); engine.ApplyEffect(buffer, effect, amount); }
+                        Require(GC.GetAllocatedBytesForCurrentThread() == before, "Warmed codec processing allocated.");
+                    }
+                });
+            }
+        foreach (var (Rate, Effect, Full) in References)
+            check($"{Effect} retains its independent full-output reference at {Rate} Hz", () =>
             {
-                float[] samples = Signal(reference.Rate, reference.Rate * 3);
-                Engine(reference.Rate).ApplyEffect(samples, reference.Effect, 1);
-                Require(Math.Abs(10 * Math.Log10(Power(samples)) - reference.Full) < .01,
+                float[] samples = Signal(Rate, Rate * 3);
+                Engine(Rate).ApplyEffect(samples, Effect, 1);
+                Require(Math.Abs(10 * Math.Log10(Power(samples)) - Full) < .01,
                     "The original full codec output level changed.");
             });
         foreach (VoiceEffectType effect in Effects)
@@ -164,10 +164,10 @@ internal static class CodecMixingChecks
     }
 
     private static float[] Expected(float[] dry, float[] full, float amount, int rate,
-        StreamingPowerMatchedMixer? mixer=null)
+        StreamingPowerMatchedMixer? mixer = null)
     {
-        float[] output=(float[])full.Clone();
-        (mixer??new StreamingPowerMatchedMixer(rate)).Mix(dry,output,amount);
+        float[] output = (float[])full.Clone();
+        (mixer ?? new StreamingPowerMatchedMixer(rate)).Mix(dry, output, amount);
         return output;
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Services.Text;
 
@@ -26,7 +27,7 @@ internal static class LongPhonemeChecks
                 var chunks = CreateChunker(limit).Split(input, early);
                 var payloads = chunks.Select(chunk => ExplicitPayload(chunk.Text)).ToArray();
                 Require(chunks.Count > 1 && string.Concat(payloads) == body, "Phonemes were lost, duplicated or left unwrapped.");
-                Require(chunks.All(c => c.Text.Length <= limit), "An ordinary IPA element bypassed the configured cap.");
+                Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit), "An ordinary IPA element bypassed the configured cap.");
                 Require(chunks.All(c => !c.IsSentenceFinished), "An internal syllable/line boundary completed the thought.");
                 Require(!payloads.Any(p => p.EndsWith('ˈ') || p.EndsWith('ˌ') || p.EndsWith('\u0361') || p.EndsWith('\u035C')),
                     "An attached phonetic mark was stranded at a cut.");
@@ -48,7 +49,7 @@ internal static class LongPhonemeChecks
                 {
                     string payload = ExplicitPayload(chunk.Text);
                     Require(boundaries.Contains(cursor) && boundaries.Contains(cursor + payload.Length), "A tied/stressed/modified phoneme was split.");
-                    Require(chunk.Text.Length <= limit || atoms.Contains(payload, StringComparer.Ordinal),
+                    Require(new StringInfo(chunk.Text).LengthInTextElements <= limit || atoms.Contains(payload, StringComparer.Ordinal),
                         "More than one indivisible phonetic atom exceeded a tiny cap.");
                     cursor += payload.Length;
                 }
@@ -68,7 +69,7 @@ internal static class LongPhonemeChecks
                 Require(chunks.Count(c => c.IsSentenceFinished) == 2 && chunks[^1].IsSentenceFinished, "Completion was lost or duplicated.");
                 Require(chunks.All(c => c.Text.Any(char.IsLetterOrDigit)), "A punctuation-only fragment was emitted.");
                 Require(chunks.Any(c => c.Text.EndsWith("]]" + suffix, StringComparison.Ordinal)), "The final phoneme fragment lost its terminal cluster.");
-                Require(chunks.All(c => c.Text.Length <= limit || c.Text == "[[a]]" + suffix),
+                Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit || c.Text == "[[a]]" + suffix),
                     "More than one final atom with its suffix exceeded a tiny cap.");
             });
         }
@@ -96,7 +97,7 @@ internal static class LongPhonemeChecks
                 string body = "ɪ" + new string('a', limit - Open.Length - Close.Length - 1);
                 var chunks = CreateChunker(limit)
                     .Split("(" + Open + body + Close + ")?! Next.", early);
-                Require(chunks.All(c => c.Text.Length <= limit), "A fitting raw block became oversized when its outside punctuation was attached.");
+                Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit), "A fitting raw block became oversized when its outside punctuation was attached.");
                 Require(chunks.Any(c => c.Text.EndsWith("]])?!", StringComparison.Ordinal)) && chunks.Count(c => c.IsSentenceFinished) == 2,
                     "Making room for the suffix lost its terminal cluster or completion flag.");
             });
@@ -113,7 +114,7 @@ internal static class LongPhonemeChecks
                 Require(chunks.Count(c => c.IsSentenceFinished) == 2 && chunks[^1].Text == "Next.", "Mixed prose lost its sentence boundaries.");
                 Require(chunks.Any(c => c.Text.Contains("Say", StringComparison.Ordinal)) && chunks.Any(c => c.Text.Contains("then", StringComparison.Ordinal)) &&
                     chunks.Any(c => c.Text.Contains("now", StringComparison.Ordinal)), "Intervening prose was lost.");
-                Require(chunks.All(c => c.Text.Length <= limit), "A mixed fragment exceeded its cap.");
+                Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit), "A mixed fragment exceeded its cap.");
             });
         }
     }

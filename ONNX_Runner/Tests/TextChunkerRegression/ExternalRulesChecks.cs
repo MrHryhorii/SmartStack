@@ -24,7 +24,8 @@ internal static class ExternalRulesChecks
                 rules.IntroductoryAbbreviations.Contains("scil"), "Example abbreviations were not merged.");
             Require(rules.KnownAbbreviations.Contains("dr") && !TextChunkerRules.Default.KnownAbbreviations.Contains("supt"),
                 "Example replaced or mutated the built-in rules.");
-        });
+        }
+        );
 
         var sentences = new (string Name, string Input, string[] Expected, bool[] Finished, bool Early)[]
         {
@@ -47,14 +48,15 @@ internal static class ExternalRulesChecks
             ("Raw phoneme blocks retain custom punctuation literally", "Read [[k︙a⁖t]]. Next.",
                 ["Read [[k︙a⁖t]].", "Next."], [true, true], false)
         };
-        foreach (var test in sentences)
-            yield return (category, test.Name, () =>
+        foreach (var (Name, Input, Expected, Finished, Early) in sentences)
+            yield return (category, Name, () =>
             {
                 var chunker = new TextChunker(new ChunkerSettings(), TextChunkerRules.LoadOrDefault(examplePath));
-                var chunks = chunker.Split(test.Input, test.Early);
-                Require(chunks.Select(chunk => chunk.Text).SequenceEqual(test.Expected), "Unexpected example boundaries.");
-                Require(chunks.Select(chunk => chunk.IsSentenceFinished).SequenceEqual(test.Finished), "Unexpected completion flags.");
-            });
+                var chunks = chunker.Split(Input, Early);
+                Require(chunks.Select(chunk => chunk.Text).SequenceEqual(Expected), "Unexpected example boundaries.");
+                Require(chunks.Select(chunk => chunk.IsSentenceFinished).SequenceEqual(Finished), "Unexpected completion flags.");
+            }
+            );
 
         yield return (category, "Example technical marker is shared with protected-token recognition", () =>
         {
@@ -64,7 +66,8 @@ internal static class ExternalRulesChecks
                 "Example technical marker did not protect the complete token.");
             Require(!TechnicalTextRecognizer.TryGetSpanLength(token, 0, TextChunkerRules.Default, out _),
                 "Fixture does not distinguish the example addition from built-in rules.");
-        });
+        }
+        );
         foreach (bool early in new[] { false, true })
             yield return (category, $"Example rules preserve protected tokens near chunk limits; early={early}", () =>
             {
@@ -80,17 +83,18 @@ internal static class ExternalRulesChecks
                     "Chunking with external rules lost source text.");
                 Require(chunks[^1].Text == "Next." && chunks[^1].IsSentenceFinished,
                     "Custom terminal behavior was lost during emergency chunking.");
-            });
+            }
+            );
 
         foreach (bool bom in new[] { false, true })
-        foreach (string newline in new[] { "\n", "\r\n" })
-            yield return (category, $"UTF-8 example loads with BOM={bom}, CRLF={newline.Length == 2}", () => WithDirectories((content, app) =>
-            {
-                string json = File.ReadAllText(examplePath).ReplaceLineEndings(newline);
-                File.WriteAllText(Path.Combine(app, "TextChunkerRules.json"), json, new UTF8Encoding(bom));
-                Require(TextChunkerRules.LoadForApplication(content, app).KnownAbbreviations.Contains("supt"),
-                    "Encoding or line endings prevented external rule loading.");
-            }));
+            foreach (string newline in new[] { "\n", "\r\n" })
+                yield return (category, $"UTF-8 example loads with BOM={bom}, CRLF={newline.Length == 2}", () => WithDirectories((content, app) =>
+                {
+                    string json = File.ReadAllText(examplePath).ReplaceLineEndings(newline);
+                    File.WriteAllText(Path.Combine(app, "TextChunkerRules.json"), json, new UTF8Encoding(bom));
+                    Require(TextChunkerRules.LoadForApplication(content, app).KnownAbbreviations.Contains("supt"),
+                        "Encoding or line endings prevented external rule loading.");
+                }));
 
         yield return (category, "Content root rules take precedence over application rules", () => WithDirectories((content, app) =>
         {

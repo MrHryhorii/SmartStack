@@ -191,6 +191,34 @@ internal static class SynthesisOverrideChecks
             Require(sent?.Input == "Hello." && limited.SequenceEqual(dry), "Configured text limit did not truncate the second sentence.");
             api.MaxTextLength = 0;
         });
+        foreach (string atom in new[] { "\U0001F600", "\U0001F469\U0001F3FD\u200D\U0001F4BB", "a\u0301", "\U0001F1FA\U0001F1E6" })
+            await run.CheckAsync("Synthesis input limit retains one complete text element: " + atom.Length, async () =>
+            {
+                api.MaxTextLength = 1;
+                try
+                {
+                    SynthesisRequest? sent = null;
+                    _ = await Read(request => { request.Input = atom + atom; sent = request; });
+                    string actual = mapper.LastPhonemes;
+                    Require(sent?.Input == atom && actual == phonemizer.GetPhonemes(atom, "en"),
+                        "Synthesis split a text element or changed its retained pronunciation.");
+                }
+                finally { api.MaxTextLength = 0; }
+            });
+        await run.CheckAsync("An empty limited raw block is rejected before acquiring the synthesis permit", async () =>
+        {
+            api.MaxTextLength = 1;
+            try
+            {
+                IResult result = await synthesis.SynthesizeAsync(new SynthesisRequest
+                {
+                    Input = "[[abc]]", Voice = "piper_base", Speed = 1, Format = AudioFormat.Wav
+                }, new DefaultHttpContext { RequestServices = services }, CancellationToken.None);
+                Require(result is IStatusCodeHttpResult { StatusCode: 400 } && gate.CurrentCount == 1,
+                    "An empty limited request entered synthesis or retained the permit.");
+            }
+            finally { api.MaxTextLength = 0; }
+        });
         await run.CheckAsync("Forced pronunciation reaches the phonemizer and cannot alter stored defaults", async () =>
         {
             string before = JsonSerializer.Serialize(new { dsp, effects, cloner, chunker, api, stream, model.Inference });

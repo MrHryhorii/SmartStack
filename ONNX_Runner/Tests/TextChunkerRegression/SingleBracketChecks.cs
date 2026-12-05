@@ -1,3 +1,4 @@
+using System.Globalization;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Text;
 using ONNX_Runner.Services.Text;
@@ -22,7 +23,7 @@ internal static class SingleBracketChecks
                 var blocks = ReadBlocks(chunks).ToArray();
                 Require(string.Concat(blocks.Select(b => b.Payload)) == body,
                     "Chunking lost or duplicated phonemes.");
-                Require(block.Length > limit || blocks.Length == 1,
+                Require(new StringInfo(block).LengthInTextElements > limit || blocks.Length == 1,
                     "A short phoneme block was split unnecessarily.");
                 Require(chunks.Count(c => c.IsSentenceFinished) == 2 && chunks[^1].IsSentenceFinished,
                     "Phonetic punctuation or a line break became a semantic sentence ending.");

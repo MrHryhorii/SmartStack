@@ -66,17 +66,17 @@ var punctuationCases = new (string Name, string Input, string Expected, DynamicP
 bool failuresOnly = args.Any(value => value.Equals("--failures-only", StringComparison.OrdinalIgnoreCase));
 int failed = 0;
 
-foreach (var test in punctuationCases)
+foreach (var (Name, Input, Expected, Mapper) in punctuationCases)
 {
-    string actual = test.Mapper.Normalize(test.Input);
-    if (actual == test.Expected)
+    string actual = Mapper.Normalize(Input);
+    if (actual == Expected)
     {
-        if (!failuresOnly) Console.WriteLine($"PASS {test.Name}");
+        if (!failuresOnly) Console.WriteLine($"PASS {Name}");
         continue;
     }
 
     failed++;
-    Console.Error.WriteLine($"FAIL {test.Name}: expected '{test.Expected}', actual '{actual}'");
+    Console.Error.WriteLine($"FAIL {Name}: expected '{Expected}', actual '{actual}'");
 }
 
 // Explicit Unicode inputs also verify the punctuation inventory independently of the catalog.
@@ -93,13 +93,13 @@ var terminalCases = new (char Mark, string Expected)[]
     ('\uFF61', "."), ('\uFE12', "."), ('\uFE15', "!"), ('\uFE16', "?"),
     ('\uFE57', "!"), ('\uFE56', "?")
 };
-foreach (var test in terminalCases)
+foreach (var (Mark, Expected) in terminalCases)
 {
-    string actual = mapper.Normalize(test.Mark.ToString());
-    if (actual == test.Expected) continue;
+    string actual = mapper.Normalize(Mark.ToString());
+    if (actual == Expected) continue;
 
     failed++;
-    Console.Error.WriteLine($"FAIL U+{(int)test.Mark:X4}: expected '{test.Expected}', actual '{actual}'");
+    Console.Error.WriteLine($"FAIL U+{(int)Mark:X4}: expected '{Expected}', actual '{actual}'");
 }
 
 var nativeConfig = new PiperConfig
@@ -146,14 +146,14 @@ var sparseCases = new (string Name, string[] Symbols, string Input, string Expec
     ("Model-native ellipsis wins", ["…", " "], "Wait...", "Wait…"),
     ("Missing period preserves an extended ellipsis pause", [";", " "], "Wait…", "Wait  ;")
 };
-foreach (var test in sparseCases)
+foreach (var (Name, Symbols, Input, Expected) in sparseCases)
 {
     var sparseMapper = new DynamicPunctuationMapper(new PiperConfig
     {
-        PhonemeIdMap = test.Symbols.ToDictionary(symbol => symbol, _ => new[] { 1 })
+        PhonemeIdMap = Symbols.ToDictionary(symbol => symbol, _ => new[] { 1 })
     });
-    string actual = sparseMapper.Normalize(test.Input);
-    Check(test.Name, actual == test.Expected && sparseMapper.Normalize(actual) == actual);
+    string actual = sparseMapper.Normalize(Input);
+    Check(Name, actual == Expected && sparseMapper.Normalize(actual) == actual);
 }
 
 var controlMapper = new DynamicPunctuationMapper(new PiperConfig

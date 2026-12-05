@@ -8,7 +8,8 @@ public class ChunkerSettings
     public const int DefaultMaxChunkLength = 200;
 
     /// <summary>
-    /// The maximum character length of a single text chunk before forcing an emergency split.
+    /// The maximum number of Unicode text elements in a chunk before an emergency split.
+    /// Protected technical tokens, phonetic groups, and attached suffixes may exceed the cap.
     /// Prevents GPU/CPU timeouts or memory overloads on extremely long, run-on sentences.
     /// </summary>
     public int MaxChunkLength { get; set; } = DefaultMaxChunkLength;

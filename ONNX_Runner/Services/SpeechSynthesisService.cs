@@ -5,6 +5,7 @@ using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
 using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services.Synthesis;
+using ONNX_Runner.Services.Text;
 
 namespace ONNX_Runner.Services;
 /// <summary>
@@ -79,21 +80,21 @@ public partial class SpeechSynthesisService(
         // If the client sends a massive block of text (like a whole book in one request),
         // we smoothly truncate it to the allowed limit rather than rejecting the entire request.
         var apiSettings = services.GetRequiredService<ApiSettings>();
-        if (apiSettings.MaxTextLength > 0 && request.Input.Length > apiSettings.MaxTextLength)
-        {
-            request.Input = request.Input[..apiSettings.MaxTextLength];
-            logger.LogWarning(
-                "Input truncated to {CharacterCount} characters by MaxTextLength",
-                request.Input.Length);
-        }
-        // Safely verify if the base TTS model was successfully loaded at startup.
-        // If not, we return a 500 Internal Server Error without crashing the server.
         var piperConfig = services.GetService<PiperConfig>();
         if (piperConfig == null)
         {
             logger.LogError("Request rejected because the Piper model is not loaded");
             return Results.Problem("Model is not loaded properly.", statusCode: 500);
         }
+        if (apiSettings.MaxTextLength > 0 && request.Input.Length > apiSettings.MaxTextLength)
+        {
+            string limited = services.GetRequiredService<TextChunker>().TruncateInput(request.Input, apiSettings.MaxTextLength);
+            if (limited.Length != request.Input.Length)
+                logger.LogWarning("Input truncated by MaxTextLength | limit={TextElementLimit}", apiSettings.MaxTextLength);
+            request.Input = limited;
+        }
+        if (string.IsNullOrWhiteSpace(request.Input))
+            return Results.BadRequest(new { error = "Input text is empty after applying MaxTextLength." });
         var streamConfig = services.GetRequiredService<StreamSettings>();
 
         ResponsePipeline.State response = default;

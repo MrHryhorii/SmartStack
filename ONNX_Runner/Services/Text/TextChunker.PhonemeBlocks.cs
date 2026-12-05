@@ -9,7 +9,8 @@ public partial class TextChunker
     private bool TrySplitOversizedPhonemeBlocks(string source, int start, int length, bool isSentenceFinished, List<TextChunk> result)
     {
         int limit = start + length;
-        if (length <= _maxLength || !TryFindOversizedPhonemeBlock(source.AsSpan(), start, limit, out var block)) return false;
+        if (TextElementPrefixLength(source.AsSpan(start, length), _maxLength) == length ||
+            !TryFindOversizedPhonemeBlock(source.AsSpan(), start, limit, out var block)) return false;
 
         int cursor = start;
         do
@@ -54,11 +55,12 @@ public partial class TextChunker
         while (PhonemeBlockRecognizer.TryFindNext(text, start, limit, out block))
         {
             if (block.End > limit) break;
-            if (block.Length > _maxLength) return true;
+            if (TextElementPrefixLength(text.Slice(block.Start, block.Length), _maxLength) < block.Length) return true;
             ReadOnlySpan<char> context = text[..limit];
             int end = PhonemeDelimiterEnd(context, block.End);
             end = ProtectEmergencyPunctuationSuffix(context, block.ContentStart, end, end, true);
-            if (end - FindPhonemePrefixStart(text, start, block.Start) > _maxLength) return true;
+            int prefixStart = FindPhonemePrefixStart(text, start, block.Start);
+            if (TextElementPrefixLength(text[prefixStart..end], _maxLength) < end - prefixStart) return true;
             start = block.End;
         }
         block = default;
@@ -82,11 +84,14 @@ public partial class TextChunker
         {
             int prefixLength = position == 0 ? block.Start - prefixStart : 0;
             int suffixLength = suffixEnd - block.End;
-            int capacity = Math.Max(1, _maxLength - 4 - prefixLength);
-            int preferredEnd = position + Math.Min(content.Length - position, capacity);
+            int prefixElements = TextElementCount(source.AsSpan(prefixStart, prefixLength));
+            int suffixElements = TextElementCount(source.AsSpan(block.End - 1, suffixLength + 1)) - 1;
+            int capacity = Math.Max(1, _maxLength - 4 - prefixElements);
+            int preferredEnd = position + TextElementPrefixLength(content[position..], capacity);
             int end = FindPhonemeFragmentEnd(content, position, preferredEnd);
             bool last = end == content.Length;
-            if (last && end - position + 4 + prefixLength + suffixLength > _maxLength && lastContentStart > position)
+            if (last && TextElementCount(content[position..end]) + 4 + prefixElements + suffixElements > _maxLength &&
+                lastContentStart > position)
             {
                 end = lastContentStart;
                 last = false;

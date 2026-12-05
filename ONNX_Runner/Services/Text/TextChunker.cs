@@ -59,7 +59,7 @@ public partial class TextChunker(ChunkerSettings settings, TextChunkerRules? rul
                 // validated contextually so punctuation embedded in technical text (https://,
                 // foo:bar, etc.) is not treated as a clause boundary merely because the symbol
                 // itself is present.
-                int earlySearchEnd = Math.Min(firstEndIndex, currentIndex + _maxLength);
+                int earlySearchEnd = currentIndex + TextElementPrefixLength(textSpan[currentIndex..firstEndIndex], _maxLength);
                 int earlyEndIndex = FindEarlySplitEnd(textSpan, currentIndex, earlySearchEnd, firstEndIndex);
 
                 if (earlyEndIndex >= 0)
@@ -104,7 +104,7 @@ public partial class TextChunker(ChunkerSettings settings, TextChunkerRules? rul
         sentenceSpan = TrimBoundaryWhitespace(sentenceSpan);
         if (sentenceSpan.IsEmpty) return;
 
-        if (sentenceSpan.Length <= _maxLength)
+        if (TextElementPrefixLength(sentenceSpan, _maxLength) == sentenceSpan.Length)
         {
             // A whole-input sentence is known to produce one result. Avoid the default
             // four-element backing array without guessing capacity for multi-chunk input.

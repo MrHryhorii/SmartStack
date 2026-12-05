@@ -44,18 +44,18 @@ internal static class EqualizerChecks
             check($"Equalizer bypasses inactive request {json}", () =>
             {
                 var dto = JsonSerializer.Deserialize<TsubakiSpeechRequest>(json)!;
-                var adapted = TsubakiRequestAdapter.ToSynthesisRequest(dto);
-                Require(adapted.ValidationError == null && adapted.Request != null &&
-                    AudioEqualizer.Create(adapted.Request.Equalizer, 24000) == null, "Inactive profile list changed the path.");
+                var (Request, ValidationError) = TsubakiRequestAdapter.ToSynthesisRequest(dto);
+                Require(ValidationError == null && Request != null &&
+                    AudioEqualizer.Create(Request.Equalizer, 24000) == null, "Inactive profile list changed the path.");
             });
         }
         check("Equalizer adapter preserves requested order, repetitions, and unknown entries", () =>
         {
             string?[] requested = [ExpectedIds[7], "unknown", ExpectedIds[0], ExpectedIds[7], null];
             var dto = JsonSerializer.Deserialize<TsubakiSpeechRequest>(JsonSerializer.Serialize(new
-                { input = "Ready.", equalizer = requested }))!;
-            var adapted = TsubakiRequestAdapter.ToSynthesisRequest(dto);
-            Require(adapted.ValidationError == null && adapted.Request!.Equalizer!.SequenceEqual(requested),
+            { input = "Ready.", equalizer = requested }))!;
+            var (Request, ValidationError) = TsubakiRequestAdapter.ToSynthesisRequest(dto);
+            Require(ValidationError == null && Request!.Equalizer!.SequenceEqual(requested),
                 "Adapter reordered, deduplicated, or rejected the requested profiles.");
         });
         check("OpenAI requests do not activate the Tsubaki equalizer extension", () =>
@@ -312,8 +312,8 @@ internal static class EqualizerChecks
             Require(dto.Equalizer!.Length == 16 && dto.Equalizer.SequenceEqual(original.Take(16)),
                 "The request did not retain its exact 16-entry prefix.");
             Require(profiles.SequenceEqual(original), "Truncation modified the caller's array.");
-            var adapted = TsubakiRequestAdapter.ToSynthesisRequest(dto);
-            Require(adapted.ValidationError == null && ReferenceEquals(adapted.Request!.Equalizer, dto.Equalizer),
+            var (Request, ValidationError) = TsubakiRequestAdapter.ToSynthesisRequest(dto);
+            Require(ValidationError == null && ReferenceEquals(Request!.Equalizer, dto.Equalizer),
                 "The adapter lost or recopied the accepted prefix.");
         });
 
@@ -323,10 +323,13 @@ internal static class EqualizerChecks
             {
                 string?[] profiles = Enumerable.Range(0, length).Select(i => (i % 4) switch
                 {
-                    0 => null, 1 => "unknown", 2 => " TELEPHONY-CLASS-APPLICATION ", _ => ExpectedIds[0]
+                    0 => null,
+                    1 => "unknown",
+                    2 => " TELEPHONY-CLASS-APPLICATION ",
+                    _ => ExpectedIds[0]
                 }).ToArray();
                 var dto = JsonSerializer.Deserialize<TsubakiSpeechRequest>(JsonSerializer.Serialize(new
-                    { input = "Ready.", equalizer = profiles }))!;
+                { input = "Ready.", equalizer = profiles }))!;
                 Require(dto.Equalizer!.Length == 16 && dto.Equalizer.SequenceEqual(profiles.Take(16)),
                     "JSON parsing rejected, reordered, deduplicated, or extended the accepted prefix.");
             });

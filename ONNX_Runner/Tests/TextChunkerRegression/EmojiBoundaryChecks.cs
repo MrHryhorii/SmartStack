@@ -30,9 +30,9 @@ internal static class EmojiBoundaryChecks
             };
             foreach (bool early in new[] { false, true })
             {
-                foreach (var fixture in fixtures)
-                    yield return ("Emoji sentence boundaries", $"{label}; {fixture.Name}; early={early}",
-                        () => CheckChunks(fixture.Input, early, fixture.Expected));
+                foreach (var (Name, Input, Expected) in fixtures)
+                    yield return ("Emoji sentence boundaries", $"{label}; {Name}; early={early}",
+                        () => CheckChunks(Input, early, Expected));
 
                 string clause = $"Alpha {emoji}, Beta continues.";
                 (string Text, bool Finished)[] expected = early
@@ -42,35 +42,36 @@ internal static class EmojiBoundaryChecks
                     () => CheckChunks(clause, early, expected));
 
                 foreach (int limit in new[] { 16, 32, 64 })
-                foreach (bool quoted in new[] { false, true })
-                {
-                    string body = string.Join(' ', Enumerable.Repeat("Alpha bravo", 18)) + " " + emoji + " " +
-                        string.Join(' ', Enumerable.Repeat("charlie delta", 18)) + ".";
-                    string input = quoted ? "\"" + body + "\"" : body;
-                    yield return ("Emoji emergency boundaries", $"{label}; limit={limit}; quoted={quoted}; early={early}", () =>
+                    foreach (bool quoted in new[] { false, true })
                     {
-                        var chunks = new TextChunker(new ChunkerSettings { MaxChunkLength = limit }).Split(input, early);
-                        Require(chunks.Count > 1 && chunks[^1].IsSentenceFinished && chunks.Count(chunk => chunk.IsSentenceFinished) == 1,
-                            "An emoji created a completed sentence inside emergency continuations: " + JsonSerializer.Serialize(chunks));
-                        Require(chunks.Any(chunk => chunk.Text.Contains(emoji, StringComparison.Ordinal)),
-                            "An emergency boundary split the emoji text element.");
-                    });
-                }
+                        string body = string.Join(' ', Enumerable.Repeat("Alpha bravo", 18)) + " " + emoji + " " +
+                            string.Join(' ', Enumerable.Repeat("charlie delta", 18)) + ".";
+                        string input = quoted ? "\"" + body + "\"" : body;
+                        yield return ("Emoji emergency boundaries", $"{label}; limit={limit}; quoted={quoted}; early={early}", () =>
+                        {
+                            var chunks = new TextChunker(new ChunkerSettings { MaxChunkLength = limit }).Split(input, early);
+                            Require(chunks.Count > 1 && chunks[^1].IsSentenceFinished && chunks.Count(chunk => chunk.IsSentenceFinished) == 1,
+                                "An emoji created a completed sentence inside emergency continuations: " + JsonSerializer.Serialize(chunks));
+                            Require(chunks.Any(chunk => chunk.Text.Contains(emoji, StringComparison.Ordinal)),
+                                "An emergency boundary split the emoji text element.");
+                        }
+                        );
+                    }
             }
         }
 
         foreach (string textMark in new[] { "\u203C", "\u2049", "\u203C\uFE0E", "\u2049\uFE0E" })
-        foreach (bool early in new[] { false, true })
-        {
-            yield return ("Emoji punctuation controls", $"Text-style terminal {JsonSerializer.Serialize(textMark)}; early={early}",
-                () => CheckChunks($"Alpha{textMark} Beta.", early, [($"Alpha{textMark}", true), ("Beta.", true)]));
-            string input = $"\"Alpha{textMark}\" she continued.";
-            (string Text, bool Finished)[] expected = early
-                ? [($"\"Alpha{textMark}\"", false), ("she continued.", true)]
-                : [(input, true)];
-            yield return ("Emoji punctuation controls", $"Text-style reporting {JsonSerializer.Serialize(textMark)}; early={early}",
-                () => CheckChunks(input, early, expected));
-        }
+            foreach (bool early in new[] { false, true })
+            {
+                yield return ("Emoji punctuation controls", $"Text-style terminal {JsonSerializer.Serialize(textMark)}; early={early}",
+                    () => CheckChunks($"Alpha{textMark} Beta.", early, [($"Alpha{textMark}", true), ("Beta.", true)]));
+                string input = $"\"Alpha{textMark}\" she continued.";
+                (string Text, bool Finished)[] expected = early
+                    ? [($"\"Alpha{textMark}\"", false), ("she continued.", true)]
+                    : [(input, true)];
+                yield return ("Emoji punctuation controls", $"Text-style reporting {JsonSerializer.Serialize(textMark)}; early={early}",
+                    () => CheckChunks(input, early, expected));
+            }
     }
 
     /// <summary>Compares complete source chunks and completion flags with independent expectations.</summary>

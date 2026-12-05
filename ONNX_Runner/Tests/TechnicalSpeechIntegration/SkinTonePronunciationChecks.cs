@@ -20,14 +20,14 @@ internal static class SkinTonePronunciationChecks
                 {
                     var pipeline = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(model), model,
                         fallbackMapper: adapter, settings: new PhonemizerSettings { ReadEmojis = read });
-                    foreach (var tone in tones)
+                    foreach (var (Emoji, Name) in tones)
                     {
-                        Require(bridge.TryGetIpaPhonemes(tone.Emoji, voice, out string native), "Model voice unavailable.");
+                        Require(bridge.TryGetIpaPhonemes(Emoji, voice, out string native), "Model voice unavailable.");
                         string spoken = PhonemeLanguageLabels.Remove(native);
                         var expected = reference.GetSequence(read && spoken.Length > 0 ? "[[" + spoken + "]]?" : "?", "en-us");
                         foreach (string selector in new[] { "", "\uFE0F" })
                         {
-                            string input = tone.Emoji + selector + "?";
+                            string input = Emoji + selector + "?";
                             var actual = pipeline.GetSequence(input, "en-us");
                             Require(actual.Text == expected.Text &&
                                 encoder.PhonemesToIds(actual).SequenceEqual(encoder.PhonemesToIds(expected)),

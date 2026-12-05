@@ -23,8 +23,8 @@ public partial class TextChunker
 
         while (currentIndex < sentenceSpan.Length)
         {
-            int remainingLength = sentenceSpan.Length - currentIndex;
-            if (remainingLength <= _maxLength)
+            int windowEnd = currentIndex + TextElementPrefixLength(sentenceSpan[currentIndex..], _maxLength);
+            if (windowEnd == sentenceSpan.Length)
             {
                 ReadOnlySpan<char> finalSpan = TrimBoundaryWhitespace(sentenceSpan[currentIndex..]);
                 if (!finalSpan.IsEmpty)
@@ -34,7 +34,6 @@ public partial class TextChunker
                 break;
             }
 
-            int windowEnd = currentIndex + _maxLength;
             int splitIndex = FindLastOccurrence(sentenceSpan, currentIndex, windowEnd, Rules.PauseMarks);
 
             // A pause mark inside a URL, email, or dotted technical token is not a safe
@@ -264,7 +263,8 @@ public partial class TextChunker
 
         // Technical boundaries use visible syntax, not specific domains or languages.
         // Preserve URL schemes, paths, query strings, emails, and dotted identifiers.
-        return token.IndexOfAny(Rules.TechnicalMarkers) >= 0;
+        return token.IndexOfAny(Rules.TechnicalMarkers) >= 0 &&
+            TechnicalTextRecognizer.TryGetSpanLength(token, 0, Rules, out _);
     }
 
     /// <summary>Checks whether a proposed whitespace cut follows a complete protected token.</summary>

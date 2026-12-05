@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
@@ -117,7 +118,7 @@ internal static class SingleBracketPhonemeChecks
                         var phonemizer = new UnifiedPhonemizer(bridge, mapper, config, useDetector ? detector : null);
                         var chunks = chunker.Split("Say " + block + " now. Next.", early);
                         string[] rendered = chunks.Select(c => phonemizer.GetPhonemes(c.Text, "en")).ToArray();
-                        Require(chunks.All(c => c.Text.Length <= limit), "A long phoneme block bypassed the size cap.");
+                        Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit), "A long phoneme block bypassed the size cap.");
                         Require(string.Concat(rendered).Contains(body, StringComparison.Ordinal) &&
                             bridge.Calls.All(c => !c.Text.Contains("həˈloʊ", StringComparison.Ordinal)),
                             "Chunking sent pre-written IPA to eSpeak.");

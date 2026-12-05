@@ -663,6 +663,7 @@ var scalarInventory = "həˈloʊɪt\u0361sa˥˩n\u0329kʰe\u0303ːⁿdʼ‿ ,?!\
     .ToDictionary(pair => pair.Token, pair => new[] { pair.Id });
 var additionalCases = AdditionalChecks.Cases().Concat(QuoteBoundaryChecks.Cases())
     .Concat(EmojiBoundaryChecks.Cases())
+    .Concat(GraphemeLengthChecks.Cases())
     .Concat(ExternalRulesChecks.Cases())
     .Concat(UnicodeBoundaryChecks.Cases()).Concat(SingleBracketChecks.Cases()).Concat(LongPhonemeChecks.Cases())
     .Concat(LongPhonemeChecks.Cases(scalarInventory).Select(test => (Category: "Model inventory phoneme blocks", test.Name, test.Check))).ToArray();

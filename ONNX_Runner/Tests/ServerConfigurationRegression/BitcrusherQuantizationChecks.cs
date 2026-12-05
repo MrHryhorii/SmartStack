@@ -14,31 +14,31 @@ internal static class BitcrusherQuantizationChecks
     /// <summary>Protects continuous depth, signed quantization, relative clocks and allocation budgets.</summary>
     internal static void Run(Action<string, Action> check)
     {
-        foreach (var point in new (float Amount, float Bits)[]
+        foreach (var (Amount, Bits) in new (float Amount, float Bits)[]
         {
             (.1f, 14.8f), (.25f, 13f), (.5f, 10f), (.75f, 7f),
             (.8f, 6.4f), (.9f, 5.2f), (.94f, 4.72f), (.99f, 4.12f), (1f, 4f)
         })
         {
-            check($"Bitcrusher prepares continuous depth {point.Bits:R} at request {point.Amount:R}", () =>
+            check($"Bitcrusher prepares continuous depth {Bits:R} at request {Amount:R}", () =>
             {
-                var engine = PreparedEngine(22050, point.Amount);
+                var engine = PreparedEngine(22050, Amount);
                 double actualBits = 1 + Math.Log2(Value<float>(engine, "Scale"));
-                Require(Math.Abs(actualBits - point.Bits) < 4e-6, "The continuous depth mapping changed.");
+                Require(Math.Abs(actualBits - Bits) < 4e-6, "The continuous depth mapping changed.");
             });
         }
         check("Bitcrusher preserves signed four-bit, seven-bit and ten-bit rounding over every PCM16 value", () =>
         {
-            foreach (var point in new[] { (Amount: .5f, Scale: 512), (Amount: .75f, Scale: 64), (Amount: 1f, Scale: 8) })
+            foreach (var (Amount, Scale) in new[] { (Amount: .5f, Scale: 512), (Amount: .75f, Scale: 64), (Amount: 1f, Scale: 8) })
             {
-                var engine = PreparedQuantizer(point.Amount);
+                var engine = PreparedQuantizer(Amount);
                 for (int pcm = short.MinValue; pcm <= short.MaxValue; pcm++)
                 {
                     float input = pcm / 32768f;
-                    float expected = Math.Clamp((int)MathF.Round(input * point.Scale), -point.Scale, point.Scale - 1)
-                        / (float)point.Scale;
+                    float expected = Math.Clamp((int)MathF.Round(input * Scale), -Scale, Scale - 1)
+                        / (float)Scale;
                     Require(Quantize(engine, input, 1f) == expected,
-                        $"Signed quantization changed at scale {point.Scale} and PCM16 {pcm}.");
+                        $"Signed quantization changed at scale {Scale} and PCM16 {pcm}.");
                 }
             }
         });
@@ -70,7 +70,7 @@ internal static class BitcrusherQuantizationChecks
                 "Quantization reached its four-bit endpoint early.");
             Require(Value<float>(a, "ClockStep") > Value<float>(b, "ClockStep"), "Sample holding stopped progressing.");
         });
-        foreach (var point in new (int Rate, float Amount, float Fraction)[]
+        foreach (var (Rate, Amount, Fraction) in new (int Rate, float Amount, float Fraction)[]
         {
             (22050, .25f, .738413073f), (22050, .5f, .594603558f), (22050, .75f, .522136891f),
             (16000, .5f, .756299758f), (16000, 1f, 11025f / 16000), (8000, 1f, 1f),
@@ -78,10 +78,10 @@ internal static class BitcrusherQuantizationChecks
             (96000, 1f, 11025f / 96000), (192000, 1f, 11025f / 192000)
         })
         {
-            check($"Bitcrusher sample holding reaches its logarithmic update rate at request {point.Amount:R} and {point.Rate} Hz", () =>
+            check($"Bitcrusher sample holding reaches its logarithmic update rate at request {Amount:R} and {Rate} Hz", () =>
             {
                 const int count = 4096;
-                var engine = PreparedEngine(point.Rate, point.Amount);
+                var engine = PreparedEngine(Rate, Amount);
                 object state = StateField.GetValue(engine)!;
                 // A fine grid makes every selected source sample distinct without changing the prepared clock.
                 state.GetType().GetField("Scale")!.SetValue(state, 65536f);
@@ -93,24 +93,24 @@ internal static class BitcrusherQuantizationChecks
                 float previous = -1f;
                 for (int i = 0; i < count; i++)
                 {
-                    float actual = Quantize(engine, (i + 1f) / (count + 2f), point.Amount);
+                    float actual = Quantize(engine, (i + 1f) / (count + 2f), Amount);
                     if (actual != previous) updates++;
                     previous = actual;
                 }
-                Require(Math.Abs(updates - count * point.Fraction) <= 2,
+                Require(Math.Abs(updates - count * Fraction) <= 2,
                     "The held waveform did not follow the source-relative update rate.");
             });
         }
-        foreach (var point in new (int Rate, float UpdateRate)[]
+        foreach (var (Rate, UpdateRate) in new (int Rate, float UpdateRate)[]
         {
             (8000, 8000), (11025, 11025), (16000, 11025), (22050, 11025), (24000, 11025),
             (44100, 11025), (48000, 11025), (96000, 11025), (192000, 11025)
         })
         {
-            check($"Bitcrusher full clock reaches {point.UpdateRate:R} Hz at input {point.Rate} Hz", () =>
+            check($"Bitcrusher full clock reaches {UpdateRate:R} Hz at input {Rate} Hz", () =>
             {
-                var engine = PreparedEngine(point.Rate, 1f);
-                Require(MathF.Abs(Value<float>(engine, "ClockStep") * point.Rate - point.UpdateRate) < .02f
+                var engine = PreparedEngine(Rate, 1f);
+                Require(MathF.Abs(Value<float>(engine, "ClockStep") * Rate - UpdateRate) < .02f
                     && Value<float>(engine, "ClockStep") <= 1f && Value<float>(engine, "Scale") == 8f,
                     "Full effect missed the source-safe target or changed the four-bit grid.");
             });

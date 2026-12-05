@@ -48,35 +48,35 @@ internal static class OutputVolumeRegressionProgram
         foreach (int rate in Rates)
         {
             foreach (int target in new[] { 8000, 22050, 48000 })
-            foreach (bool cleanup in new[] { false, true })
-            foreach (float gain in new[] { 1f, 2.5118864f })
-            foreach (int length in new[] { 0, 1, 17, rate / 3 + 19 })
-            {
-                float[] source = Enumerable.Range(0, length).Select(i => i % 313 < 17 ? 6f * MathF.Cos(i * .7f) : .3f * MathF.Sin(i * .13f)).ToArray();
-                if (source.Length > 0) source[^1] = 16;
-                float[] reference = Reference(source, rate, target, gain, cleanup);
-                Encoded whole = ActualNew(source, rate, target, gain, cleanup, [int.MaxValue]);
-                Encoded split = ActualNew(source, rate, target, gain, cleanup, Split);
-                Require(whole.Bytes.AsSpan().SequenceEqual(split.Bytes), "Output partitions changed the final PCM16.");
-                Require(whole.Bytes.AsSpan().SequenceEqual(Pcm(reference)), "The actual writer differs from filter -> resample -> gain/protection.");
-                Require(whole.Frames == reference.Length && whole.Frames == whole.Bytes.Length / 2, "Finalization lost or duplicated frames.");
-                Require(reference.All(x => float.IsFinite(x) && Math.Abs(x) <= .950002f), "A converted sample escaped protection.");
-                Require(Math.Abs(reference.Length - source.Length * (double)target / rate) <= 1, "Output conversion changed duration.");
-                _checks++;
-                evidence.Add(new { Rate = rate, Target = target, Cleanup = cleanup, Gain = gain, Length = length, OutputFrames = whole.Frames, Peak = Peak(reference) });
-            }
+                foreach (bool cleanup in new[] { false, true })
+                    foreach (float gain in new[] { 1f, 2.5118864f })
+                        foreach (int length in new[] { 0, 1, 17, rate / 3 + 19 })
+                        {
+                            float[] source = Enumerable.Range(0, length).Select(i => i % 313 < 17 ? 6f * MathF.Cos(i * .7f) : .3f * MathF.Sin(i * .13f)).ToArray();
+                            if (source.Length > 0) source[^1] = 16;
+                            float[] reference = Reference(source, rate, target, gain, cleanup);
+                            Encoded whole = ActualNew(source, rate, target, gain, cleanup, [int.MaxValue]);
+                            Encoded split = ActualNew(source, rate, target, gain, cleanup, Split);
+                            Require(whole.Bytes.AsSpan().SequenceEqual(split.Bytes), "Output partitions changed the final PCM16.");
+                            Require(whole.Bytes.AsSpan().SequenceEqual(Pcm(reference)), "The actual writer differs from filter -> resample -> gain/protection.");
+                            Require(whole.Frames == reference.Length && whole.Frames == whole.Bytes.Length / 2, "Finalization lost or duplicated frames.");
+                            Require(reference.All(x => float.IsFinite(x) && Math.Abs(x) <= .950002f), "A converted sample escaped protection.");
+                            Require(Math.Abs(reference.Length - source.Length * (double)target / rate) <= 1, "Output conversion changed duration.");
+                            _checks++;
+                            evidence.Add(new { Rate = rate, Target = target, Cleanup = cleanup, Gain = gain, Length = length, OutputFrames = whole.Frames, Peak = Peak(reference) });
+                        }
             foreach (int target in new[] { 8000, 22050, 48000 })
-            foreach (float amount in new[] { .25f, 1f })
-            {
-                float[] source = Enumerable.Range(0, rate / 5 + 7).Select(i => i > rate / 5 - rate / 200 ? .2f * MathF.Cos(i * .7f) : 0).ToArray();
-                float[] completed = EffectNew(source, rate, NewEffect.FmRadio, amount, true, Split);
-                Require(completed.Length > source.Length, "The finite radio response was not retained.");
-                Encoded actual = ActualNew(source, rate, target, 2.5118864f, true, Split, NewEffect.FmRadio, amount);
-                float[] reference = Reference(completed, rate, target, 2.5118864f, true);
-                Require(actual.Bytes.AsSpan().SequenceEqual(Pcm(reference)), "FM completion did not precede conversion and final protection.");
-                Require(actual.Frames == reference.Length, "FM completion or final protection lost frames.");
-                _checks++;
-            }
+                foreach (float amount in new[] { .25f, 1f })
+                {
+                    float[] source = Enumerable.Range(0, rate / 5 + 7).Select(i => i > rate / 5 - rate / 200 ? .2f * MathF.Cos(i * .7f) : 0).ToArray();
+                    float[] completed = EffectNew(source, rate, NewEffect.FmRadio, amount, true, Split);
+                    Require(completed.Length > source.Length, "The finite radio response was not retained.");
+                    Encoded actual = ActualNew(source, rate, target, 2.5118864f, true, Split, NewEffect.FmRadio, amount);
+                    float[] reference = Reference(completed, rate, target, 2.5118864f, true);
+                    Require(actual.Bytes.AsSpan().SequenceEqual(Pcm(reference)), "FM completion did not precede conversion and final protection.");
+                    Require(actual.Frames == reference.Length, "FM completion or final protection lost frames.");
+                    _checks++;
+                }
             var processor = new Volume(rate, 2.5118864f);
             float[] buffer = new float[1024];
             for (int i = 0; i < 8; i++) processor.Process(buffer);
@@ -115,8 +115,14 @@ internal static class OutputVolumeRegressionProgram
         Parallel.For(0, matches.Length, i => matches[i] = ActualNew(Tone(), 22050, 16000, 2.5118864f, true, Split, NewEffect.FmRadio, 1).Bytes.AsSpan().SequenceEqual(concurrentExpected));
         Require(matches.All(x => x), "Concurrent requests shared output state.");
         _checks++;
-        Save(report, new { Passed = _checks, HardwareAccelerated = Vector.IsHardwareAccelerated,
-            Scope = "Actual character-only output writer, same output with fragmented input, final resampler drain before limiter flush, PCM16 reference equality, finite sample peaks, FM completion with matching analysis buffers, linear quiet gain, cancellation and request isolation.", Residuals = residuals, Evidence = evidence });
+        Save(report, new
+        {
+            Passed = _checks,
+            HardwareAccelerated = Vector.IsHardwareAccelerated,
+            Scope = "Actual character-only output writer, same output with fragmented input, final resampler drain before limiter flush, PCM16 reference equality, finite sample peaks, FM completion with matching analysis buffers, linear quiet gain, cancellation and request isolation.",
+            Residuals = residuals,
+            Evidence = evidence
+        });
         Console.WriteLine($"Passed {_checks} character-output integration checks.");
     }
 
@@ -168,9 +174,9 @@ internal static class OutputVolumeRegressionProgram
         int offset = 0;
         while (offset < input.Length)
         {
-            var result = processor.Process(input.AsSpan(offset), block, block.Length);
-            offset += result.Consumed;
-            for (int i = 0; i < result.Written; i++) output.Add(block[i]);
+            var (Consumed, Written) = processor.Process(input.AsSpan(offset), block, block.Length);
+            offset += Consumed;
+            for (int i = 0; i < Written; i++) output.Add(block[i]);
         }
         int count;
         do
