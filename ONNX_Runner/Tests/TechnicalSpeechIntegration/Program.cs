@@ -132,6 +132,9 @@ var routingDetector = new MixedLanguagePhonemizer(new PhonemizerSettings { Suppo
 var automaticFixtures = new (string Text, string Language)[]
 {
     ("The variable user_name contains build_output.", "en"),
+    ("The story combines high-fantasy/sci-fi with ordinary adventures and interesting characters.", "en"),
+    ("La combinaison high-fantasy/sci-fi donne une histoire avec des personnages et des aventures extraordinaires.", "fr"),
+    ("La historia combina high-fantasy/sci-fi con personajes interesantes y aventuras extraordinarias.", "es"),
     ("The file config.prod.json contains the expected values in build_output.", "en"),
     ("La variable user_name contient une valeur valide dans build_output.", "fr"),
     ("La variable user_name contiene un valor válido en build_output.", "es"),
@@ -156,6 +159,7 @@ foreach (var (Text, Language) in automaticFixtures)
 SymbolPronunciationChecks.Run(bridge, config, detector, adapter, Check);
 DirectSentencePronunciationChecks.Run(bridge, config, detector, adapter, Check);
 TechnicalFragmentPronunciationChecks.Run(bridge, config, detector, adapter, Check);
+SlashWordPronunciationChecks.Run(bridge, config, detector, adapter, Check);
 EmojiPronunciationChecks.Run(bridge, config, detector, adapter, Check);
 
 // The declared English model language keeps these routing fixtures independent of the

@@ -1472,9 +1472,26 @@ public partial class MixedLanguagePhonemizer
 
             // PROTECTED TECHNICAL SPAN: preserve URL/email/path/query/code punctuation as one
             // structural token, but do not let code-like text cast an independent Lingua vote.
-            if (TechnicalTextRecognizer.TryGetSpanLength(input, index, _rules, out int technicalLength))
+            if (TechnicalTextRecognizer.TryGetProtectedSpanLength(input, index, _rules, out int technicalLength, out var tokenKind))
             {
-                AppendTechnicalSpan(input.Slice(index, technicalLength));
+                ReadOnlySpan<char> token = input.Slice(index, technicalLength);
+                if (tokenKind == TechnicalTextRecognizer.TokenKind.Technical)
+                    AppendTechnicalSpan(token);
+                else
+                {
+                    // Words keep their ordinary language evidence and lexical connectors;
+                    // only the separating slash uses the model's character-name voice.
+                    int start = 0;
+                    for (int slash = token.IndexOf('/'); slash >= 0;)
+                    {
+                        AppendWordToken(token[start..slash]);
+                        AppendTechnicalSpan(token.Slice(slash, 1));
+                        start = slash + 1;
+                        int next = token[start..].IndexOf('/');
+                        slash = next < 0 ? -1 : start + next;
+                    }
+                    AppendWordToken(token[start..]);
+                }
                 index += technicalLength;
                 continue;
             }

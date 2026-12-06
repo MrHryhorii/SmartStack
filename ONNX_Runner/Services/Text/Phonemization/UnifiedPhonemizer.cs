@@ -339,15 +339,25 @@ public partial class UnifiedPhonemizer
         int index = 0;
         while (index < text.Length)
         {
-            if (TechnicalTextRecognizer.TryGetSpanLength(text.AsSpan(), index,
-                _punctuationMapper.Rules, out int length))
+            if (TechnicalTextRecognizer.TryGetProtectedSpanLength(text.AsSpan(), index,
+                _punctuationMapper.Rules, out int length, out var kind))
             {
                 if (index > ordinaryStart) AddOrdinary(text[ordinaryStart..index]);
-                tokens.Add(new TextChunk
+                int end = index + length;
+                if (kind == TechnicalTextRecognizer.TokenKind.SlashWords)
                 {
-                    Text = text.Substring(index, length), DetectedLanguage = language, IsTechnical = true
-                });
-                index += length;
+                    int start = index;
+                    for (int slash = text.IndexOf('/', start, end - start); slash >= 0;)
+                    {
+                        AddOrdinary(text[start..slash]);
+                        AddTechnical("/");
+                        start = slash + 1;
+                        slash = text.IndexOf('/', start, end - start);
+                    }
+                    AddOrdinary(text[start..end]);
+                }
+                else AddTechnical(text.Substring(index, length));
+                index = end;
                 ordinaryStart = index;
                 continue;
             }
@@ -364,6 +374,10 @@ public partial class UnifiedPhonemizer
         void AddOrdinary(string value) => tokens.Add(new TextChunk
         {
             Text = value, DetectedLanguage = language, IsPunctuationOrSpace = false
+        });
+        void AddTechnical(string value) => tokens.Add(new TextChunk
+        {
+            Text = value, DetectedLanguage = language, IsTechnical = true
         });
     }
 

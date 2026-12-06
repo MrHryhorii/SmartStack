@@ -48,9 +48,13 @@ public partial class UnifiedPhonemizer
                 {
                     _technicalSource = fragment.Source;
                     string original = fragment.Source.ToString();
-                    _technicalTokens = owner._mixedPhonemizer != null
-                        ? owner._mixedPhonemizer.ProcessTextToLanguageTokens(original, forcedLanguage, _analysis)
-                        : [new LanguageToken { Text = original, DetectedLanguage = owner.ResolveFallbackLanguage(forcedLanguage), IsTechnical = true }];
+                    if (owner._mixedPhonemizer != null)
+                        _technicalTokens = owner._mixedPhonemizer.ProcessTextToLanguageTokens(original, forcedLanguage, _analysis);
+                    else
+                    {
+                        _technicalTokens = [];
+                        owner.AddFallbackTokens(original, owner.ResolveFallbackLanguage(forcedLanguage), _technicalTokens);
+                    }
                     _technicalPosition = _technicalTokenIndex = _technicalTokenOffset = 0;
                     _technicalLastPhoneme = null;
                 }
@@ -66,7 +70,7 @@ public partial class UnifiedPhonemizer
                     LanguageToken token = _technicalTokens[_technicalTokenIndex];
                     int take = Math.Min(remaining, token.Text.Length - _technicalTokenOffset);
                     if (take > 0)
-                        parts.Add(token with { Text = token.Text.Substring(_technicalTokenOffset, take), IsTechnical = true, IsPunctuationOrSpace = false });
+                        parts.Add(token with { Text = token.Text.Substring(_technicalTokenOffset, take) });
                     remaining -= take;
                     _technicalPosition += take;
                     _technicalTokenOffset += take;

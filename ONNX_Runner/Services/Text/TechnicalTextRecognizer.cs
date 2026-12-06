@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Text;
 using ONNX_Runner.Models.Text;
 
 namespace ONNX_Runner.Services.Text;
@@ -10,11 +11,24 @@ namespace ONNX_Runner.Services.Text;
 /// </summary>
 public static class TechnicalTextRecognizer
 {
+    internal enum TokenKind : byte { None, Technical, SlashWords }
+
     /// <summary>Finds a protected technical token at a lexical boundary, excluding trailing prose punctuation and wrappers.</summary>
     public static bool TryGetSpanLength(ReadOnlySpan<char> text, int start,
         TextChunkerRules rules, out int length)
     {
+        if (TryGetProtectedSpanLength(text, start, rules, out length, out var kind) && kind == TokenKind.Technical)
+            return true;
         length = 0;
+        return false;
+    }
+
+    /// <summary>Also retains lexical slash groups so size cuts cannot reclassify their fragments.</summary>
+    internal static bool TryGetProtectedSpanLength(ReadOnlySpan<char> text, int start,
+        TextChunkerRules rules, out int length, out TokenKind kind)
+    {
+        length = 0;
+        kind = TokenKind.None;
         if ((uint)start >= (uint)text.Length || IsBoundary(text[start], rules) ||
             char.GetUnicodeCategory(text[start]) is UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation)
             return false;
@@ -38,7 +52,7 @@ public static class TechnicalTextRecognizer
         {
             bool lexicalQuote = end > start && end + 1 < text.Length &&
                 rules.LexicalApostrophes.Contains(text[end]) &&
-                char.IsLetterOrDigit(text[end - 1]) && char.IsLetterOrDigit(text[end + 1]);
+                HasPreviousWordCore(text[..end]) && HasNextWordCore(text[(end + 1)..]);
             if (IsBoundary(text[end], rules) && !lexicalQuote) break;
             end++;
         }
@@ -66,7 +80,9 @@ public static class TechnicalTextRecognizer
             bracketBalance++;
         }
 
-        if (protectedLength == 0 || !IsTechnical(candidate[..protectedLength], rules)) return false;
+        if (protectedLength == 0) return false;
+        kind = Classify(candidate[..protectedLength], rules);
+        if (kind == TokenKind.None) return false;
         length = protectedLength;
         return true;
     }
@@ -89,10 +105,10 @@ public static class TechnicalTextRecognizer
     }
 
     /// <summary>Classifies the remaining syntax after removing neutral emoji from the candidate span.</summary>
-    private static bool IsTechnical(ReadOnlySpan<char> token, TextChunkerRules rules)
+    private static TokenKind Classify(ReadOnlySpan<char> token, TextChunkerRules rules)
     {
         int relative = EmojiTextRecognizer.FindNext(token, rules, out int emojiLength);
-        if (relative < 0) return IsTechnicalCore(token, rules);
+        if (relative < 0) return ClassifyCore(token, rules);
 
         // Emoji are neutral even when attached to letters. Classify the remaining syntax,
         // while preserving the original source span for downstream pronunciation.
@@ -112,7 +128,7 @@ public static class TechnicalTextRecognizer
             }
             token[start..].CopyTo(remaining[written..]);
             written += token.Length - start;
-            return IsTechnicalCore(remaining[..written], rules);
+            return ClassifyCore(remaining[..written], rules);
         }
         finally
         {
@@ -121,37 +137,81 @@ public static class TechnicalTextRecognizer
     }
 
     /// <summary>Recognizes technical structure from markers, dotted identifiers, attached syntax, and Unicode symbols.</summary>
-    private static bool IsTechnicalCore(ReadOnlySpan<char> token, TextChunkerRules rules)
+    private static TokenKind ClassifyCore(ReadOnlySpan<char> token, TextChunkerRules rules)
     {
+        if (token.Contains('/') && IsSlashWordGroup(token, rules)) return TokenKind.SlashWords;
+
         if (token.IndexOfAny(rules.TechnicalTokenMarkers) >= 0 ||
             token.StartsWith("www.".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
             token.IndexOf("?.".AsSpan(), StringComparison.Ordinal) >= 0 ||
             token.IndexOf("!.".AsSpan(), StringComparison.Ordinal) >= 0 ||
             token.IndexOf("::".AsSpan(), StringComparison.Ordinal) >= 0 ||
             (token.Length > 1 && token[0] == '.' && char.IsLetter(token[1])) ||
-            IsDottedIdentifier(token, rules)) return true;
+            IsDottedIdentifier(token, rules)) return TokenKind.Technical;
 
         int opening = token.IndexOfAny(rules.OpeningPunctuation);
         if (opening > 0 && char.IsLetterOrDigit(token[opening - 1]))
         {
             foreach (char value in token[(opening + 1)..])
-                if (char.GetUnicodeCategory(value) == UnicodeCategory.ClosePunctuation) return true;
+                if (char.GetUnicodeCategory(value) == UnicodeCategory.ClosePunctuation) return TokenKind.Technical;
         }
 
         // Preserve wrapped Markdown emphasis while recognizing pointers and file globs.
         if (token.IndexOf('*') >= 0 &&
-            !(token.Length > 1 && token[0] == '*' && token[^1] == '*' && token.IndexOf('.') < 0)) return true;
+            !(token.Length > 1 && token[0] == '*' && token[^1] == '*' && token.IndexOf('.') < 0)) return TokenKind.Technical;
 
         bool hasText = false;
         foreach (char value in token)
             if (char.IsLetterOrDigit(value)) { hasText = true; break; }
         foreach (char value in token)
-            if (rules.IsTechnicalSymbolMarker(value, hasText)) return true;
+            if (rules.IsTechnicalSymbolMarker(value, hasText)) return TokenKind.Technical;
 
         int colon = token.IndexOf(':');
         return colon > 0 && colon + 1 < token.Length &&
-            char.IsLetterOrDigit(token[colon - 1]) && char.IsLetterOrDigit(token[colon + 1]);
+            char.IsLetterOrDigit(token[colon - 1]) && char.IsLetterOrDigit(token[colon + 1])
+            ? TokenKind.Technical : TokenKind.None;
     }
+
+    /// <summary>Recognizes letters and combining marks joined by slashes and lexical connectors, in any script.</summary>
+    private static bool IsSlashWordGroup(ReadOnlySpan<char> token, TextChunkerRules rules)
+    {
+        bool needsLetter = true;
+        for (int index = 0; index < token.Length;)
+        {
+            char value = token[index];
+            if (value == '/' || rules.LexicalHyphens.Contains(value) || rules.LexicalApostrophes.Contains(value))
+            {
+                if (needsLetter) return false;
+                if (value != '/' && rules.TechnicalTokenMarkers.Contains(value)) return false;
+                needsLetter = true;
+                index++;
+                continue;
+            }
+            if (rules.TechnicalTokenMarkers.Contains(value)) return false;
+            if (Rune.DecodeFromUtf16(token[index..], out Rune rune, out int consumed) != OperationStatus.Done) return false;
+            UnicodeCategory category = Rune.GetUnicodeCategory(rune);
+            if (Rune.IsLetter(rune)) needsLetter = false;
+            else if (needsLetter || category is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark))
+                return false;
+            index += consumed;
+        }
+        return !needsLetter;
+    }
+
+    private static bool HasPreviousWordCore(ReadOnlySpan<char> text)
+    {
+        while (!text.IsEmpty)
+        {
+            if (Rune.DecodeLastFromUtf16(text, out Rune rune, out int consumed) != OperationStatus.Done) return false;
+            if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark))
+                return Rune.IsLetterOrDigit(rune);
+            text = text[..^consumed];
+        }
+        return false;
+    }
+
+    private static bool HasNextWordCore(ReadOnlySpan<char> text) =>
+        Rune.DecodeFromUtf16(text, out Rune rune, out _) == OperationStatus.Done && Rune.IsLetterOrDigit(rune);
 
     /// <summary>Recognizes dotted identifiers while preserving known abbreviations and dotted initial forms.</summary>
     private static bool IsDottedIdentifier(ReadOnlySpan<char> token, TextChunkerRules rules)

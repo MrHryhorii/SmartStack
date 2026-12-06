@@ -264,7 +264,7 @@ public partial class TextChunker
 
         // Technical boundaries use visible syntax, not specific domains or languages.
         // Preserve URL schemes, paths, query strings, emails, and dotted identifiers.
-        return TechnicalTextRecognizer.TryGetSpanLength(token, 0, Rules, out _);
+        return TechnicalTextRecognizer.TryGetProtectedSpanLength(token, 0, Rules, out _, out _);
     }
 
     /// <summary>Checks whether a proposed whitespace cut follows a complete protected token.</summary>

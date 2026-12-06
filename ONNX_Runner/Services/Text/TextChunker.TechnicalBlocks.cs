@@ -8,7 +8,7 @@ public partial class TextChunker
     private bool TrySplitOversizedTechnicalBlocks(string source, int start, int length, bool isSentenceFinished, List<TextChunk> result)
     {
         int limit = start + length;
-        if (!TryFindOversizedTechnicalBlock(source.AsSpan(), start, limit, out int opening, out int blockLength)) return false;
+        if (!TryFindOversizedTechnicalBlock(source.AsSpan(), start, limit, out int opening, out int blockLength, out var kind)) return false;
 
         int cursor = start;
         do
@@ -18,17 +18,18 @@ public partial class TextChunker
 
             int blockEnd = opening + blockLength;
             int suffixEnd = ProtectEmergencyPunctuationSuffix(source.AsSpan(0, limit), opening, blockEnd, blockEnd, true);
-            AddTechnicalFragments(source, opening, blockLength, prefixStart, suffixEnd,
+            AddTechnicalFragments(source, opening, blockLength, prefixStart, suffixEnd, kind,
                 suffixEnd == limit && isSentenceFinished, result);
             cursor = suffixEnd;
         }
-        while (TryFindOversizedTechnicalBlock(source.AsSpan(), cursor, limit, out opening, out blockLength));
+        while (TryFindOversizedTechnicalBlock(source.AsSpan(), cursor, limit, out opening, out blockLength, out kind));
 
         AddSentence(source, source.AsSpan(cursor, limit - cursor), isSentenceFinished, result);
         return true;
     }
 
-    private bool TryFindOversizedTechnicalBlock(ReadOnlySpan<char> text, int start, int limit, out int opening, out int length)
+    private bool TryFindOversizedTechnicalBlock(ReadOnlySpan<char> text, int start, int limit, out int opening, out int length,
+        out TechnicalTextRecognizer.TokenKind kind)
     {
         ReadOnlySpan<char> context = text[..limit];
         for (int index = start; index < limit;)
@@ -38,7 +39,7 @@ public partial class TextChunker
                 index = raw.End;
                 continue;
             }
-            if (!TechnicalTextRecognizer.TryGetSpanLength(context, index, Rules, out int spanLength))
+            if (!TechnicalTextRecognizer.TryGetProtectedSpanLength(context, index, Rules, out int spanLength, out var tokenKind))
             {
                 index += StringInfo.GetNextTextElementLength(context[index..]);
                 continue;
@@ -55,15 +56,18 @@ public partial class TextChunker
                 }
                 opening = index;
                 length = spanLength;
+                kind = tokenKind;
                 return true;
             }
             index += spanLength;
         }
         opening = length = 0;
+        kind = TechnicalTextRecognizer.TokenKind.None;
         return false;
     }
 
     private void AddTechnicalFragments(string source, int opening, int length, int prefixStart, int suffixEnd,
+        TechnicalTextRecognizer.TokenKind kind,
         bool isSentenceFinished, List<TextChunk> result)
     {
         ReadOnlyMemory<char> original = source.AsMemory(opening, length);
@@ -76,7 +80,8 @@ public partial class TextChunker
             int end = position, elements = 0;
             while (end < length)
             {
-                int next = NextTechnicalUnitEnd(text, end);
+                int next = kind == TechnicalTextRecognizer.TokenKind.SlashWords
+                    ? NextSlashWordEnd(text, end) : NextTechnicalUnitEnd(text, end);
                 int count = TextElementCount(text[end..next]);
                 if (end > position && elements + count > capacity) break;
                 end = next;
@@ -93,6 +98,13 @@ public partial class TextChunker
             });
             position = end;
         }
+    }
+
+    /// <summary>Retains compound words and apostrophes intact, cutting lexical groups only after a slash.</summary>
+    private static int NextSlashWordEnd(ReadOnlySpan<char> text, int start)
+    {
+        int slash = text[start..].IndexOf('/');
+        return slash < 0 ? text.Length : start + slash + 1;
     }
 
     /// <summary>Keeps each spoken word and its following symbol run intact, including schemes such as https://.</summary>

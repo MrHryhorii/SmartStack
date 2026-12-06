@@ -16,6 +16,11 @@ internal static class TechnicalFragmentChecks
             "first.last@example.com",
             "alpha_beta_gamma_delta_epsilon_zeta",
             "alpha+beta+gamma+delta+epsilon+zeta",
+            "High-fantasy/sci-fi/low-fantasy/space-opera",
+            "High-fantasy/sci-fi/veso-r/vas-y/space-opera",
+            "don't/can't/won't/shouldn't",
+            "cafe\u0301's/the\u0301/tea/coffee",
+            "veso-r/high-fantasy/veso-42/next-word",
             "first_\u0301second_third_fourth_fifth",
             "user_\U0001F469\u200D\U0001F4BB_name_config.json",
             "https://host/\u0442\u0435\u0441\u0442/alpha?name=\u0441\u043B\u043E\u0432\u043E&value=two"

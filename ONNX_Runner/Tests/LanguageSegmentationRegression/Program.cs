@@ -166,6 +166,7 @@ else if (!failuresOnly)
 
 int additionalTotal = 0;
 foreach (var (Name, Check) in SharedRulesChecks.Cases().Concat(TechnicalSpeechChecks.Cases())
+    .Concat(SlashWordChecks.Cases())
     .Concat(TechnicalFragmentChecks.Cases())
     .Concat(TechnicalLanguageChecks.Cases()).Concat(LanguageDetectionSettingsChecks.Cases())
     .Concat(ScriptFallbackChecks.Cases())

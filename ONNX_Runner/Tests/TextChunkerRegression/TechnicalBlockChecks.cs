@@ -65,6 +65,27 @@ internal static class TechnicalBlockChecks
             var chunks = Chunker(32).Split(input);
             Require(chunks.Select(c => c.Text).SequenceEqual(["https://host/", word + "/", "tail"]), "An indivisible word was changed or combined with avoidable neighbors.");
         });
+        foreach (int cap in new[] { 1, 4, 16, 32 })
+        foreach (bool early in new[] { false, true })
+        foreach (string text in new[]
+        {
+            "High-fantasy/sci-fi/low-fantasy/space-opera", "High-fantasy/sci-fi/veso-r/vas-y/space-opera", "don't/can't/won't/shouldn't",
+            "cafe\u0301's/the\u0301/tea/coffee", "\u6F22-\u5B57/\u8A5E/\u304B-\u306A/\u30AB-\u30CA"
+        })
+        {
+            yield return ("Slash word boundaries", $"Lexical connectors remain intact; cap={cap}; early={early}; {text}", () =>
+            {
+                var chunks = Chunker(cap).Split(text, early);
+                Require(string.Concat(chunks.Select(chunk => chunk.Text)) == text, "Slash words lost text or gained emergency glue.");
+                Require(chunks.Take(chunks.Count - 1).All(chunk => chunk.Text.EndsWith('/') && !chunk.IsSentenceFinished),
+                    "A cut split a compound word or invented sentence completion.");
+                if (new StringInfo(text).LengthInTextElements > cap)
+                    Require(chunks.All(chunk => chunk.Technical?.Source.ToString() == text), "Lexical slash source context was lost.");
+                foreach (var chunk in chunks)
+                    Require(new StringInfo(chunk.Text).LengthInTextElements <= cap || chunk.Text.TrimEnd('/').IndexOf('/') < 0,
+                        "A size overrun included avoidable neighboring slash words.");
+            });
+        }
         yield return ("Technical block boundaries", "Symbol-only runs remain bounded", () =>
         {
             string input = new('+', 33);
