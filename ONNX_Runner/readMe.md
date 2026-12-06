@@ -957,7 +957,7 @@ accent or lose distinctions the model cannot produce.
 Tsubaki can also accept phonemes directly inside normal input text.
 
 - **`[[...]]` is an explicit raw-phoneme block.** Its contents are always treated as phonemes and bypass normal text phonemization and language detection. The phonemes are still validated against the active Piper model, so sounds that the model does not support are adapted to the closest available alternatives.
-- **`[...]` and `/.../` are compatibility forms rather than strict commands.** Tsubaki treats them as phoneme input only when their contents actually contain recognizable IPA-style phonetic symbols. Otherwise they remain ordinary text.
+- **`[...]` and `/.../` are compatibility forms rather than strict commands.** They require clear IPA notation throughout the block and appropriate boundaries outside words or technical syntax. Letters shared with ordinary writing, such as `ø`, `æ`, or `ç`, are insufficient on their own. Use `[[...]]` for ambiguous phoneme input.
 
 For example:
 

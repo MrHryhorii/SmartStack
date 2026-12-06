@@ -1,5 +1,3 @@
-using System.Buffers;
-
 namespace ONNX_Runner.Services.Text;
 
 /// <summary>Shares raw-phoneme delimiters and classification between chunking and phonemization.</summary>
@@ -11,10 +9,6 @@ internal static class PhonemeBlockRecognizer
         internal int ContentStart => Start + DelimiterLength;
         internal int ContentEnd => End - DelimiterLength;
     }
-
-    // Slash notation retains its established symbol heuristic. Single brackets remain conservative.
-    private static readonly SearchValues<char> SlashIpaSignals = SearchValues.Create(
-        "ɑɐɒæɓʙβɔɕçɗɖðʤəɘɚɛɜɝɞɟʄɡɠɢʛɦɧħɥʜɨɪʝɭɬɫɮʟɱɯɰŋɳɲɴøɵɸθœɶʘɹɺɾɻʀʁɽʂʃʈʧʉʊʋⱱʌɣɤʍχʎʏʐʑʒʔʡʕʢǀǁǂǃˈˌːˑʼʴʰʲʷˠˤ");
 
     internal static bool TryGetAt(ReadOnlySpan<char> text, int start, out Block block)
     {
@@ -35,7 +29,8 @@ internal static class PhonemeBlockRecognizer
                 continue;
             }
             if (IsRecognized(text, block)) return true;
-            start = block.End;
+            // A rejected span can contain another opener, including an explicit override.
+            start = candidate + 1;
         }
         block = default;
         return false;
@@ -45,7 +40,8 @@ internal static class PhonemeBlockRecognizer
     {
         if (block.DelimiterLength == 2) return true;
         if (text[block.Start] == '/')
-            return text[block.ContentStart..block.ContentEnd].IndexOfAny(SlashIpaSignals) >= 0;
+            return SingleBracketPhonemeRecognizer.HasProseContext(text, block.Start, block.End) &&
+                SingleBracketPhonemeRecognizer.IsConfidentIpa(text[block.ContentStart..block.ContentEnd]);
         return SingleBracketPhonemeRecognizer.TryGetSpanLength(text, block.Start, out int length) && length == block.Length;
     }
 

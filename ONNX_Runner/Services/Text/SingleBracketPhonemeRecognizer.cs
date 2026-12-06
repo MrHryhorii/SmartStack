@@ -40,12 +40,13 @@ internal static class SingleBracketPhonemeRecognizer
         return true;
     }
 
-    private static bool HasProseContext(ReadOnlySpan<char> text, int start, int end)
+    /// <summary>Requires prose boundaries around optional brackets or slashes, preserving attached word and file syntax.</summary>
+    internal static bool HasProseContext(ReadOnlySpan<char> text, int start, int end)
     {
         if (start > 0)
         {
             char before = text[start - 1];
-            if (before is '\\' or '/' or '_' or '@' or '$' or '=' or '`' or '!' ||
+            if (before is '\\' or '/' or '.' or '_' or '@' or '$' or '=' or '`' or '!' ||
                 IsWordAt(text[..start], fromEnd: true)) return false;
         }
         if (end >= text.Length) return true;
@@ -53,7 +54,7 @@ internal static class SingleBracketPhonemeRecognizer
         char after = text[end];
         if (after is '\\' or '/' or '_' or '@' or '=' or '`' or '(' ||
             IsWordAt(text[end..], fromEnd: false)) return false;
-        return after != '.' || end + 1 >= text.Length || !IsWordAt(text[(end + 1)..], fromEnd: false);
+        return after is not ('.' or '?' or '#') || end + 1 >= text.Length || !IsWordAt(text[(end + 1)..], fromEnd: false);
     }
 
     private static bool IsWordAt(ReadOnlySpan<char> text, bool fromEnd)
@@ -66,7 +67,8 @@ internal static class SingleBracketPhonemeRecognizer
                 UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark);
     }
 
-    private static bool IsConfidentIpa(ReadOnlySpan<char> text)
+    /// <summary>Validates the complete implicit payload; shared orthographic letters alone are insufficient IPA evidence.</summary>
+    internal static bool IsConfidentIpa(ReadOnlySpan<char> text)
     {
         text = text.Trim();
         if (text.IsEmpty) return false;
