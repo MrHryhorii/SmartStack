@@ -245,6 +245,77 @@ internal static class SynthesisOverrideChecks
             Require(mapper.LastPhonemes != english, "Forced language did not reach the phonemizer.");
             Require(JsonSerializer.Serialize(new { dsp, effects, cloner, chunker, api, stream, model.Inference }) == before, "A request mutated server defaults.");
         });
+
+        foreach (var (text, flags) in new (string, (bool Continuation, bool Finished)[])[]
+        {
+            ("Hello.", [(false, true)]), ("hello.", [(true, true)]),
+            ("[[h\u0259\u02C8lo\u028A.]]", [(false, true)]),
+            ("[[h\u0259\u02C8lo\u028A]]", [(false, true)]),
+            ("Say [[h\u0259\u02C8lo\u028A.]] then continue", [(false, false)]),
+            ("[[h\u0259\u02C8lo\u028A.]] then continue", [(false, false)]),
+            ("First. [[h\u0259\u02C8lo\u028A.]]", [(false, true), (false, false)]),
+            ("First. [[h\u0259\u02C8lo\u028A.]]. Next.", [(false, true), (false, true), (false, true)]),
+            ("First, [[h\u0259\u02C8lo\u028A.]] continues.", [(false, true)])
+        })
+            await run.CheckAsync("Synthesis carries raw context into model flags: " + text, async () =>
+            {
+                mapper.Fragments.Clear();
+                _ = await Read(text: text);
+                Require(mapper.Fragments.Select(f => (f.Continuation, f.Finished)).SequenceEqual(flags),
+                    "The synthesis pipeline inferred prose case or sentence completion from internal phonemes.");
+            });
+
+        foreach (string text in new[]
+        {
+            "[[" + string.Join(' ', Enumerable.Repeat("h\u0259\u02C8lo\u028A.", 80)) + "]]",
+            "[[" + string.Join(' ', Enumerable.Repeat("?!", 100)) + "]]",
+            "[[" + string.Join(' ', Enumerable.Repeat("h\u0259\u02C8lo\u028A.", 80)) + new string(' ', 250) + "]]"
+        })
+            await run.CheckAsync("Synthesis completes a long raw utterance only after its last phonetic fragment: " + text.Length, async () =>
+            {
+                mapper.Fragments.Clear();
+                _ = await Read(text: text);
+                Require(mapper.Fragments.Count > 1 && !mapper.Fragments[0].Continuation &&
+                    mapper.Fragments.Skip(1).All(f => f.Continuation), "An emergency IPA cut started a new thought.");
+                Require(mapper.Fragments[^1].Finished && mapper.Fragments.Take(mapper.Fragments.Count - 1).All(f => !f.Finished),
+                    "An internal syllable dot finished a sentence or silent trailing whitespace swallowed completion.");
+            });
+
+        await run.CheckAsync("An early prose cut carries continuation through an IPA insertion", async () =>
+        {
+            mapper.Fragments.Clear();
+            _ = await Read(request => request.EarlySplit = true, "First, [[h\u0259\u02C8lo\u028A.]] continues.");
+            Require(mapper.Fragments.Select(f => (f.Continuation, f.Finished)).SequenceEqual([(false, false), (true, true)]),
+                "An early clause cut or raw insertion reset the sentence context.");
+        });
+
+        await run.CheckAsync("A raw whitespace tail keeps outside punctuation on its original sentence", async () =>
+        {
+            mapper.Fragments.Clear();
+            _ = await Read(text: "[[" + string.Join(' ', Enumerable.Repeat("h\u0259\u02C8lo\u028A", 80)) +
+                new string(' ', 250) + "]]. Next.");
+            Require(mapper.Fragments.Count > 2 && mapper.Fragments.Count(f => f.Finished) == 2 &&
+                mapper.Fragments[^1] is { Continuation: false, Finished: true },
+                "Outside punctuation was lost, split into another thought or detached from its semantic sentence.");
+        });
+
+        foreach (string text in new[] { "Hello world.", "Can you hear me?", "Read config.prod.json." })
+            await run.CheckAsync("Phonemize endpoint replay preserves the synthesis stream and context: " + text, async () =>
+            {
+                mapper.Fragments.Clear();
+                byte[] direct = await Read(text: text);
+                var expected = mapper.Fragments.ToArray();
+                IResult response = await PhonemizeEndpoint.HandlePhonemizeRequest(new PhonemizeRequest { Input = text },
+                    phonemizer, api, services.GetRequiredService<TextChunker>());
+                Require(response is IValueHttpResult, "The phonemize endpoint did not return a JSON value.");
+                string body = JsonSerializer.Serialize(((IValueHttpResult)response).Value);
+                using var json = JsonDocument.Parse(body);
+                string raw = "[[" + json.RootElement.GetProperty("phonemes").GetString() + "]]";
+                mapper.Fragments.Clear();
+                byte[] replay = await Read(text: raw);
+                Require(mapper.Fragments.SequenceEqual(expected) && replay.SequenceEqual(direct),
+                    "Replaying the endpoint's phonemes changed the model stream, context or WAV output.");
+            });
     }
 
     private static float[] Samples(byte[] wave) => MemoryMarshal.Cast<byte, short>(wave.AsSpan(44)).ToArray().Select(sample => sample / 32767f).ToArray();
@@ -256,11 +327,11 @@ internal static class SynthesisOverrideChecks
     private sealed class RecordingPhonemizer : IPhonemizer
     {
         internal string LastPhonemes { get; private set; } = "";
-        internal List<(string Text, bool Finished)> Fragments { get; } = [];
+        internal List<(string Text, bool Continuation, bool Finished)> Fragments { get; } = [];
         public long[] PhonemesToIds(string phonemes, bool isContinuation = false, bool isFinished = true)
         {
             LastPhonemes = phonemes;
-            Fragments.Add((phonemes, isFinished));
+            Fragments.Add((phonemes, isContinuation, isFinished));
             return [1, 2, 3];
         }
     }

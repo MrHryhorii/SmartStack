@@ -158,7 +158,8 @@ public partial class TextChunker
         }
 
         int suffixStart = split;
-        while (suffixStart > start)
+        // A protected token owns its full payload, including whitespace inside raw delimiters.
+        while (!protectedTokenEnd && suffixStart > start)
         {
             int previous = PreviousTextElementStart(text, start, suffixStart);
             char value = text[previous];
@@ -181,7 +182,7 @@ public partial class TextChunker
             if (end == before) break;
         }
 
-        if (end <= split || !HasContent(text[start..suffixStart])) return split;
+        if (end <= split || (!protectedTokenEnd && !HasContent(text[start..suffixStart]))) return split;
         if (end <= windowEnd || protectedTokenEnd) return end;
 
         // Move one content element with the suffix rather than emitting punctuation alone.

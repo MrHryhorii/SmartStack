@@ -43,6 +43,14 @@ public partial class TextChunker(ChunkerSettings settings, TextChunkerRules? rul
         if (string.IsNullOrWhiteSpace(text)) return result;
 
         ReadOnlySpan<char> textSpan = text.AsSpan();
+        ReadOnlySpan<char> trimmed = TrimBoundaryWhitespace(textSpan);
+        // A single raw block is a complete utterance. Embedded blocks remain opaque;
+        // only their surrounding prose can finish the sentence.
+        if (PhonemeBlockRecognizer.TryGetAt(trimmed, 0, out var block) && block.End == trimmed.Length)
+        {
+            AddSentence(text, trimmed, true, result);
+            return result;
+        }
         int currentIndex = 0;
 
         // EarlySplit is handled before the normal loop so disabled/consumed requests pay

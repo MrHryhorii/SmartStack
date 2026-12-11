@@ -662,6 +662,7 @@ var scalarInventory = "həˈloʊɪt\u0361sa˥˩n\u0329kʰe\u0303ːⁿdʼ‿ ,?!\
     .Select((value, index) => (Token: value.ToString(), Id: index + 10))
     .ToDictionary(pair => pair.Token, pair => new[] { pair.Id });
 var additionalCases = AdditionalChecks.Cases().Concat(QuoteBoundaryChecks.Cases())
+    .Concat(PhonemeContextChecks.Cases())
     .Concat(TechnicalBlockChecks.Cases())
     .Concat(ImplicitPhonemeChecks.Cases())
     .Concat(EmojiBoundaryChecks.Cases())

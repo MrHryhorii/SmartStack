@@ -28,7 +28,8 @@ internal static class LongPhonemeChecks
                 var payloads = chunks.Select(chunk => ExplicitPayload(chunk.Text)).ToArray();
                 Require(chunks.Count > 1 && string.Concat(payloads) == body, "Phonemes were lost, duplicated or left unwrapped.");
                 Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit), "An ordinary IPA element bypassed the configured cap.");
-                Require(chunks.All(c => !c.IsSentenceFinished), "An internal syllable/line boundary completed the thought.");
+                Require(chunks[^1].IsSentenceFinished && chunks.Take(chunks.Count - 1).All(c => !c.IsSentenceFinished),
+                    "An internal syllable/line boundary completed the thought or the standalone utterance did not finish.");
                 Require(!payloads.Any(p => p.EndsWith('ˈ') || p.EndsWith('ˌ') || p.EndsWith('\u0361') || p.EndsWith('\u035C')),
                     "An attached phonetic mark was stranded at a cut.");
             });

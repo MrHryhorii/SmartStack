@@ -201,26 +201,8 @@ internal static class AudioGenerationPipeline
                     // =========================================================
                     // SENTENCE CONTINUATION
                     // =========================================================
-                    bool isContinuation = false;
+                    bool isContinuation = TextChunker.IsContinuation(cleanChunk, previousChunkWasFinished);
                     bool isFinished = textChunk.IsSentenceFinished;
-                    // Find the first letter or digit after prose punctuation. Leading numbers must
-                    // participate so a lowercase word after a number does not imply continuation.
-                    int firstLetterIdx = 0;
-                    while (firstLetterIdx < cleanChunk.Length && !char.IsLetterOrDigit(cleanChunk[firstLetterIdx]))
-                    {
-                        firstLetterIdx++;
-                    }
-                    // A chunk following an unfinished sentence remains a continuation regardless of case.
-                    if (!previousChunkWasFinished)
-                    {
-                        isContinuation = true;
-                    }
-                    // Otherwise, a lowercase first content character suggests continuation.
-                    // Without that signal, a completed previous chunk starts a fresh thought.
-                    else if (firstLetterIdx < cleanChunk.Length)
-                    {
-                        isContinuation = char.IsLower(cleanChunk[firstLetterIdx]);
-                    }
                     // Sentence completion is determined once by TextChunker. This avoids
                     // rescanning trailing punctuation here and keeps emergency splits as continuations.
 

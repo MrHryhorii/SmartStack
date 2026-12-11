@@ -15,11 +15,7 @@ internal static class HttpOverrideChecks
     {
         Directory.CreateDirectory(results);
         string serverDll = typeof(SynthesisRequest).Assembly.Location;
-        string configPath = Path.Combine(results, "deterministic-model.onnx.json");
-        JsonObject model = JsonNode.Parse(File.ReadAllText("Model/en_US-hfc_female-medium.onnx.json"))!.AsObject();
-        model["inference"]!["noise_scale"] = 0;
-        model["inference"]!["noise_w"] = 0;
-        File.WriteAllText(configPath, model.ToJsonString());
+        string configPath = DeterministicConfig(results);
 
         await using (var host = await Host.Start("shipped", serverDll, configPath, results, new()))
         {
@@ -234,6 +230,55 @@ internal static class HttpOverrideChecks
             });
     }
 
+    internal static async Task RunPhonemeReplay(TestRun run, string results)
+    {
+        Directory.CreateDirectory(results);
+        string configPath = DeterministicConfig(results);
+        string[] sentences =
+        [
+            "Hello world.", "Can you hear this question?",
+            "The word about has no sentence boundary inside it.",
+            "Read high-fantasy/sci-fi and config.prod.json.",
+            "Bonjour, les amis.", "Hola, buenos amigos.",
+            "\u041F\u0440\u0438\u0432\u0456\u0442, \u0446\u0435 \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u0435 \u0440\u0435\u0447\u0435\u043D\u043D\u044F.",
+            "\u039A\u03B1\u03BB\u03B7\u03BC\u03AD\u03C1\u03B1.",
+            "\u3053\u3093\u306B\u3061\u306F\u3002", "\u4F60\u597D\u4E16\u754C\u3002",
+            "Hello \U0001F600.", "Hello \U0001F469\U0001F3FD\u200D\U0001F4BB."
+        ];
+        foreach (bool detector in new[] { false, true })
+        {
+            await using var host = await Host.Start("phoneme-replay-" + detector, typeof(SynthesisRequest).Assembly.Location,
+                configPath, results, new()
+                {
+                    ["PhonemizerSettings:UseLanguageDetector"] = detector.ToString(),
+                    ["ChunkerSettings:EarlySplit"] = "false", ["ChunkerSettings:MaxChunkLength"] = "1000"
+                });
+            foreach (string sentence in sentences)
+            foreach (string route in new[] { "/tsbk/audio/speech", "/v1/audio/speech" })
+                await run.CheckAsync($"HTTP phoneme endpoint replay preserves sentence PCM: detector={detector}; {route}; {sentence}", async () =>
+                {
+                    string phonemes = await host.Phonemize(sentence);
+                    var payload = Payload(); payload["input"] = sentence; payload["early_split"] = false;
+                    Outcome direct = await host.Send(payload, route);
+                    payload["input"] = "[[" + phonemes + "]]";
+                    Outcome replay = await host.Send(payload, route);
+                    Require(direct.Audio.Length > 1000 && direct.Audio.SequenceEqual(replay.Audio),
+                        "Phoneme replay changed the deterministic sentence PCM.");
+                });
+            run.Evidence.Add(new { HttpProfile = "phoneme-replay", Detector = detector, host.Successes, host.Requests });
+        }
+    }
+
+    private static string DeterministicConfig(string results)
+    {
+        string path = Path.Combine(results, "deterministic-model.onnx.json");
+        JsonObject model = JsonNode.Parse(File.ReadAllText("Model/en_US-hfc_female-medium.onnx.json"))!.AsObject();
+        model["inference"]!["noise_scale"] = 0;
+        model["inference"]!["noise_w"] = 0;
+        File.WriteAllText(path, model.ToJsonString());
+        return path;
+    }
+
     private static Dictionary<string, object?> Payload() => new() { ["input"] = Text, ["response_format"] = "pcm", ["stream"] = false };
     private sealed record Outcome(int Status, byte[] Audio, int Rate, string Codec, string ContentType, bool Chunked);
 
@@ -309,6 +354,19 @@ internal static class HttpOverrideChecks
             string detail = result.Status == 200 ? "" : Encoding.UTF8.GetString(result.Audio);
             Require(result.Status == 200 && result.Audio.Length > 0, $"Expected speech, got HTTP {result.Status}: {detail[..Math.Min(200, detail.Length)]}");
             return result;
+        }
+        internal async Task<string> Phonemize(string text)
+        {
+            using var content = new StringContent(JsonSerializer.Serialize(new { input = text }), Encoding.UTF8, "application/json");
+            using var response = await _client.PostAsync("/tsbk/audio/phonemize", content);
+            Interlocked.Increment(ref _requests);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+            Require(json.RootElement.GetProperty("text").GetString() == text, "The phoneme endpoint truncated a short sentence.");
+            string phonemes = json.RootElement.GetProperty("phonemes").GetString()!;
+            Require(!string.IsNullOrWhiteSpace(phonemes), "The phoneme endpoint returned an empty pronunciation.");
+            Interlocked.Increment(ref _successes);
+            return phonemes;
         }
         internal async Task<Outcome> Raw(string json, string route = "/tsbk/audio/speech")
         {

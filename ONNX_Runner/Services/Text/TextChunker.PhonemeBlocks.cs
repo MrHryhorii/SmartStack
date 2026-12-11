@@ -73,10 +73,12 @@ public partial class TextChunker
         ReadOnlySpan<char> content = source.AsSpan(block.ContentStart, block.ContentEnd - block.ContentStart);
         int position = 0;
         int lastContentStart = 0;
+        int lastElementStart = 0;
         for (int index = 0; index < content.Length;)
         {
             int end = NextPhonemeElementEnd(content, index);
-            if (HasContent(content[index..end])) lastContentStart = index;
+            lastElementStart = index;
+            if (!content[index..end].IsWhiteSpace()) lastContentStart = index;
             index = end;
         }
 
@@ -91,20 +93,23 @@ public partial class TextChunker
             int end = FindPhonemeFragmentEnd(content, position, preferredEnd);
             bool last = end == content.Length;
             if (last && TextElementCount(content[position..end]) + 4 + prefixElements + suffixElements > _maxLength &&
-                lastContentStart > position)
+                lastElementStart > position)
             {
-                end = lastContentStart;
+                end = lastElementStart;
                 last = false;
             }
 
             string chunk = MaterializePhonemeFragment(source, prefixStart, prefixLength,
                 block.ContentStart + position, end - position, block.End, last ? suffixLength : 0);
-            result.Add(new TextChunk(chunk, last && isSentenceFinished));
+            // Empty raw tails must not swallow completion. An outside punctuation
+            // suffix still owns its original final boundary.
+            bool completesUtterance = suffixLength > 0 ? last : position <= lastContentStart && end > lastContentStart;
+            result.Add(new TextChunk(chunk, isSentenceFinished && completesUtterance));
             position = end;
         }
     }
 
-    /// <summary>Uses ordinary pause/space preferences, with phonetic elements as the hard-cut minimum.</summary>
+    /// <summary>Prefers word spaces, then phonetic pauses, with complete phonetic elements as the minimum.</summary>
     private int FindPhonemeFragmentEnd(ReadOnlySpan<char> text, int start, int preferredEnd)
     {
         int lastSafe = start, pause = -1, space = -1;
@@ -114,15 +119,16 @@ public partial class TextChunker
             int end = NextPhonemeElementEnd(text, index);
             if (end > preferredEnd) break;
             ReadOnlySpan<char> element = text[index..end];
-            hasContent |= HasContent(element);
-            if (hasContent && element.IndexOfAny(Rules.PauseMarks) >= 0) pause = end;
+            hasContent |= !element.IsWhiteSpace();
+            if (hasContent && (element.IndexOfAny(Rules.PauseMarks) >= 0 ||
+                element.IndexOfAny(Rules.PeriodLikeMarks) >= 0 || element.IndexOfAny('?', '!') >= 0)) pause = end;
             if (hasContent && element.IsWhiteSpace()) space = end;
             lastSafe = end;
             index = end;
         }
         if (lastSafe == text.Length) return lastSafe;
-        if (pause > start) return pause;
         if (space > start) return space;
+        if (pause > start) return pause;
         return lastSafe > start ? lastSafe : NextPhonemeElementEnd(text, start);
     }
 

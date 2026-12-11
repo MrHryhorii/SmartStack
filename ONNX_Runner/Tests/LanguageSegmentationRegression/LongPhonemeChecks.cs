@@ -40,7 +40,9 @@ internal static class LongPhonemeChecks
                 Require(chunks.Count > 1 && actual == body, "Phoneme slicing lost content, spacing or raw semantics.");
                 Require(bridge.Calls.Count == 0 && bridge.CharacterCalls.Count == 0 && bridge.EmojiCalls.Count == 0,
                     "A split raw-phoneme fragment was sent through native phonemization.");
-                Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit && !c.IsSentenceFinished), "A block exceeded its cap or completed a thought internally.");
+                Require(chunks.All(c => new StringInfo(c.Text).LengthInTextElements <= limit) && chunks[^1].IsSentenceFinished &&
+                    chunks.Take(chunks.Count - 1).All(c => !c.IsSentenceFinished),
+                    "A block exceeded its cap, completed a thought internally or lost the final completion.");
             });
         }
 

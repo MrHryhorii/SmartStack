@@ -162,6 +162,7 @@ TechnicalFragmentPronunciationChecks.Run(bridge, config, detector, adapter, Chec
 SlashWordPronunciationChecks.Run(bridge, config, detector, adapter, Check);
 MultilingualSlashChecks.Run(bridge, config, detector, adapter, Check);
 ImplicitPhonemePronunciationChecks.Run(bridge, config, detector, adapter, Check);
+PhonemeRoundTripChecks.Run(bridge, config, detector, adapter, Check);
 EmojiPronunciationChecks.Run(bridge, config, detector, adapter, Check);
 
 // The declared English model language keeps these routing fixtures independent of the

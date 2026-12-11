@@ -25,6 +25,12 @@ public partial class UnifiedPhonemizer
         internal PhonemeSequence GetSequence(TextChunker.TextChunk chunk)
         {
             if (string.IsNullOrWhiteSpace(chunk.Text)) return new(string.Empty);
+            ReadOnlySpan<char> text = chunk.Text.AsSpan().Trim();
+            // A size-limited raw whitespace tail can follow its last spoken fragment.
+            // Preserve its payload without consuming another semantic sentence.
+            if (PhonemeBlockRecognizer.TryGetAt(text, 0, out var block) && block.End == text.Length &&
+                text[block.ContentStart..block.ContentEnd].IsWhiteSpace())
+                return owner.ProcessText(chunk.Text, forcedLanguage, true);
             if (_automatic && !EnsureSentence()) throw new InvalidOperationException("No semantic sentence remains for this audio chunk.");
 
             var result = chunk.Technical is { } fragment

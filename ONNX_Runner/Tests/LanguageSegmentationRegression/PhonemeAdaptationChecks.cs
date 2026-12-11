@@ -85,6 +85,8 @@ internal static class PhonemeAdaptationChecks
                 var chunker = new TextChunker(new ChunkerSettings { MaxChunkLength = limit },
                     phonemeIdMap: config.PhonemeIdMap, phonemeAdapter: fallback.Adapter);
                 var chunks = chunker.Split("[[" + body + "]]", early);
+                Require(chunks[^1].IsSentenceFinished && chunks.Take(chunks.Count - 1).All(c => !c.IsSentenceFinished),
+                    "An internal IPA cut completed the thought or the final utterance did not finish.");
                 var bridge = new EspeakWrapper();
                 var pipeline = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config, fallbackMapper: fallback);
                 var actual = new List<long>();
@@ -92,7 +94,6 @@ internal static class PhonemeAdaptationChecks
                 {
                     var sequence = pipeline.GetSequence(chunk.Text);
                     actual.AddRange(tensor.PhonemesToIds(sequence, true, false)[2..^1]);
-                    Require(!chunk.IsSentenceFinished, "An internal IPA cut completed the thought.");
                     Require(new StringInfo(chunk.Text).LengthInTextElements <= limit || sequence.Text.Length <= unit.Length + 1,
                         "A feasible fragment cap was exceeded.");
                 }

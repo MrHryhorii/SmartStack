@@ -7,6 +7,8 @@ await StreamingJsonChecks.Run(run);
 await ResponseFormatChecks.Run(run);
 await GraphemeRequestChecks.Run(run);
 if (args.Contains("--synthesis")) await SynthesisOverrideChecks.Run(run);
+int replayIndex = Array.IndexOf(args, "--phoneme-replay");
+if (replayIndex >= 0) await HttpOverrideChecks.RunPhonemeReplay(run, Path.GetFullPath(args[replayIndex + 1]));
 int httpIndex = Array.IndexOf(args, "--http");
 if (httpIndex >= 0) await HttpOverrideChecks.Run(run, Path.GetFullPath(args[httpIndex + 1]));
 int reportIndex = Array.IndexOf(args, "--report");

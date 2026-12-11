@@ -88,11 +88,11 @@ internal static class SingleBracketChecks
                 Require(chunks.Select(c => c.IsSentenceFinished).SequenceEqual(early ? [false, true, true] : [true, true]),
                     "The external early cut changed completion flags.");
             });
-            yield return ("Single bracket phoneme protection", $"A phoneme block without external punctuation remains unfinished; early={early}", () =>
+            yield return ("Single bracket phoneme protection", $"A standalone phoneme block is one complete utterance; early={early}", () =>
             {
                 var chunks = new TextChunker(new ChunkerSettings()).Split("[ə. baʊt]", early);
-                Require(chunks.Count == 1 && chunks[0].Text == "[ə. baʊt]" && !chunks[0].IsSentenceFinished,
-                    "A syllable boundary completed the sentence.");
+                Require(chunks.Count == 1 && chunks[0].Text == "[ə. baʊt]" && chunks[0].IsSentenceFinished,
+                    "A syllable boundary split the utterance or standalone completion was lost.");
             });
         }
     }

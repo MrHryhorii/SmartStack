@@ -101,11 +101,13 @@ internal static class ModelInventoryChecks
                     string ipa = phonemizer.GetPhonemes(chunk.Text, "en");
                     long[] ids = tensor.PhonemesToIds(ipa, true, false);
                     actual.AddRange(ids[2..^1]);
-                    Require(!chunk.IsSentenceFinished && (new StringInfo(chunk.Text).LengthInTextElements <= limit || ipa is "aɪ" or "e\u0303"),
-                        "Chunking exceeded a feasible cap or finished the sentence internally.");
+                    Require(new StringInfo(chunk.Text).LengthInTextElements <= limit || ipa is "aɪ" or "e\u0303",
+                        "Chunking exceeded a feasible cap.");
                 }
                 long[] expected = Enumerable.Range(0, 40).SelectMany(_ => new long[] { 30, 31, 0, 20, 0, 21, 0, 30, 31, 0 }).ToArray();
                 Require(actual.SequenceEqual(expected) && bridge.Calls.Count == 0, "Native tokens changed interpretation or lost IDs across a chunk boundary.");
+                Require(chunks[^1].IsSentenceFinished && chunks.Take(chunks.Count - 1).All(c => !c.IsSentenceFinished),
+                    "An internal IPA cut completed the thought or the final utterance did not finish.");
             });
         }
 

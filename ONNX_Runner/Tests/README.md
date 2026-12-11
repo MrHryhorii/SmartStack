@@ -38,6 +38,8 @@ case-sensitive and caseless scripts, quote pairs, Unicode graphemes, and emergen
 The language runner also checks that quoted early and emergency chunks retain nonempty
 phoneme payloads and the intended sentence completion flags through managed preprocessing.
 
+The `Phoneme context` category checks case-free raw blocks, external sentence context and safe cuts. TechnicalSpeechIntegration also verifies native phoneme replay and token preservation across long raw blocks. For deterministic audio replay through both speech APIs, run `ServerDefaultsRegression` with `--phoneme-replay results-directory`; this requires the Piper model and eSpeak, without OpenVoice.
+
 ## 2. Server configuration, pronunciation and HTTP
 
 The configuration runner checks defaults, capabilities and DSP contracts. Native pronunciation needs a compatible Piper JSON and eSpeak NG. The HTTP runners start isolated production servers on temporary ports, disable browser launch and write reports.
