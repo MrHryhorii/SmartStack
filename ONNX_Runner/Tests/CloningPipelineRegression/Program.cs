@@ -37,6 +37,8 @@ await Check("CPU budgets retain explicit and automatic hardware limits", () =>
     return Task.CompletedTask;
 });
 
+await CloningCapacityChecks.Run((name, action) => Check(name, action));
+
 await Check("Global FIFO skips canceled waiters and does not bypass earlier requests", async () =>
 {
     using var gate = new VoiceCloningGate(1);

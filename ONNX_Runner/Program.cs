@@ -290,7 +290,12 @@ if (piperConfig != null && piperModelPath != null)
             var toneConfig = System.Text.Json.JsonSerializer.Deserialize<ToneConfig>(toneJsonContent);
             if (toneConfig != null)
             {
-                var openVoice = new OpenVoiceRunner(extractPath, colorPath, toneConfig, onnxConfig, hardwareConfig, bootstrapLoggerFactory.CreateLogger<OpenVoiceRunner>());
+                int cloningLimit = clonerConfig.ParallelChunks
+                    ? int.MaxValue
+                    : InferenceConcurrencyLimits.ForBackend(runner.IsUsingGPU, runner.ConcurrencyCapacity,
+                        hardwareConfig, onnxConfig, Math.Max(1, Environment.ProcessorCount));
+                var openVoice = new OpenVoiceRunner(extractPath, colorPath, toneConfig, onnxConfig,
+                    hardwareConfig, bootstrapLoggerFactory.CreateLogger<OpenVoiceRunner>(), cloningLimit);
                 pendingOpenVoice = openVoice;
                 var audioProc = new AudioProcessor(toneConfig);
 
@@ -474,11 +479,13 @@ builder.Services.AddSingleton(sp =>
     int cr = 1;
     if (piperSvc != null)
     {
+        int logicalProcessors = Math.Max(1, Environment.ProcessorCount);
+        cr = InferenceConcurrencyLimits.ForBackend(piperSvc.IsUsingGPU, piperSvc.ConcurrencyCapacity,
+            hwConfig, onnxConfig, logicalProcessors);
         if (piperSvc.IsUsingGPU)
         {
             // GPU: Combines the engine's technical concurrency limit (Capacity)
             // with the user-defined concurrency limit from config (Policy) to prevent OOM.
-            cr = Math.Min(piperSvc.ConcurrencyCapacity, Math.Max(1, hwConfig.MaxConcurrentGpuRequests));
             Console.WriteLine($"[SYSTEM] Running on GPU. Explicit Limit applied: {cr} concurrent tasks.");
         }
         else
@@ -486,10 +493,7 @@ builder.Services.AddSingleton(sp =>
             // CPU request admission. Environment.ProcessorCount reports logical processors.
             // In auto mode, account for the ONNX intra-op thread budget consumed by each request
             // instead of assuming one request equals one hardware thread.
-            int logicalProcessors = Math.Max(1, Environment.ProcessorCount);
             int requestedCpuLimit = hwConfig.MaxConcurrentCpuRequests;
-            cr = Math.Min(piperSvc.ConcurrencyCapacity, InferenceConcurrencyLimits.CpuRequests(
-                requestedCpuLimit, onnxConfig.Cpu.IntraOpNumThreads, logicalProcessors));
             if (requestedCpuLimit <= 0)
             {
                 int effectiveIntraThreads = InferenceConcurrencyLimits.CpuIntraThreads(

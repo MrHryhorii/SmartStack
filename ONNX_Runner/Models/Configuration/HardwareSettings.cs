@@ -9,9 +9,8 @@ public class HardwareSettings
 {
     /// <summary>
     /// Limits parallel requests for the GPU. 
-    /// IMPORTANT FOR DirectML/WebGPU: This exact number dictates how many isolated InferenceSession 
-    /// objects are simultaneously kept alive in the Object Pool within the video memory (VRAM) 
-    /// to serve concurrent requests. Higher numbers require significantly more VRAM.
+    /// DirectML/WebGPU use this as the upper bound for isolated InferenceSession
+    /// objects kept in the VRAM object pool. Higher limits may increase VRAM use.
     /// Also caps simultaneous voice-cloning chunks when OpenVoice uses the GPU.
     /// </summary>
     public int MaxConcurrentGpuRequests { get; set; } = 3;

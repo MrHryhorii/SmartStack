@@ -371,6 +371,7 @@ Place all three files into the `Cloner/` folder:
 Both settings can be configured server-wide in `ClonerSettings` or overridden per request on the Tsubaki endpoint.
 
 `ClonerSettings.ParallelChunks` can speed up long inputs by cloning chunks of the same request in parallel, but may delay first audio and other requests. Disable it to favor first audio through sequential cloning.
+Sequential cloning uses no more slots than the server can admit simultaneous synthesis requests.
 
 ```json
 "ClonerSettings": {
@@ -1284,7 +1285,7 @@ The shipped defaults (`IntraOpNumThreads: 4`, `MaxConcurrentCpuRequests: 2`) are
 - **Option A (Lowest Latency, single user):** Keep `MaxConcurrentCpuRequests: 1` and tune `IntraOpNumThreads` for the best single-request latency.
 - **Option B (More simultaneous users):** Lower `IntraOpNumThreads` to `1` or `2` and raise `MaxConcurrentCpuRequests`, or set `MaxConcurrentCpuRequests: 0` to let Tsubaki derive a concurrency limit automatically.
 
-Both settings only affect the CPU execution path — GPU threading and concurrency are controlled independently via `OnnxSettings.Gpu` and `HardwareSettings.MaxConcurrentGpuRequests`.
+GPU threading and its concurrency ceiling are configured via `OnnxSettings.Gpu` and `HardwareSettings.MaxConcurrentGpuRequests`.
 
 ---
 

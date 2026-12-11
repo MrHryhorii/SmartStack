@@ -64,12 +64,16 @@ public partial class OpenVoiceRunner : IDisposable
     internal VoiceCloningGate CloningGate { get; }
 
     /// <summary>Initializes tone extraction/color sessions and their concurrency gate from model and hardware settings.</summary>
-    public OpenVoiceRunner(string extractPath, string colorPath, ToneConfig config, OnnxSettings onnxSettings, HardwareSettings hwSettings, ILogger<OpenVoiceRunner> logger)
+    /// <param name="concurrencyLimit">Optional server admission cap, applied before pooled sessions are allocated.</param>
+    public OpenVoiceRunner(string extractPath, string colorPath, ToneConfig config, OnnxSettings onnxSettings,
+        HardwareSettings hwSettings, ILogger<OpenVoiceRunner> logger, int concurrencyLimit = int.MaxValue)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(concurrencyLimit);
         _config = config;
         _logger = logger;
 
-        var (ExtractSession, SharedColorSession, ColorSessionPool, IsUsingColorPool, Capacity, UsingGPU) = InitializeSessions(extractPath, colorPath, onnxSettings, hwSettings, logger);
+        var (ExtractSession, SharedColorSession, ColorSessionPool, IsUsingColorPool, Capacity, UsingGPU) =
+            InitializeSessions(extractPath, colorPath, onnxSettings, hwSettings, logger, concurrencyLimit);
 
         _extractSession = ExtractSession;
         _sharedColorSession = SharedColorSession;
@@ -77,11 +81,10 @@ public partial class OpenVoiceRunner : IDisposable
         _isUsingColorPool = IsUsingColorPool;
         ColorConcurrencyCapacity = Capacity;
         IsUsingGPU = UsingGPU;
-        int budget = IsUsingGPU
-            ? Math.Max(1, hwSettings.MaxConcurrentGpuRequests)
-            : InferenceConcurrencyLimits.CpuRequests(hwSettings.MaxConcurrentCpuRequests,
-                onnxSettings.Cpu.IntraOpNumThreads, Math.Max(1, Environment.ProcessorCount));
-        CloningGate = new VoiceCloningGate(Math.Min(ColorConcurrencyCapacity, budget));
+        int budget = InferenceConcurrencyLimits.ForBackend(IsUsingGPU,
+            Math.Min(ColorConcurrencyCapacity, concurrencyLimit), hwSettings, onnxSettings,
+            Math.Max(1, Environment.ProcessorCount));
+        CloningGate = new VoiceCloningGate(budget);
 
         if (_isUsingColorPool)
         {
@@ -97,7 +100,9 @@ public partial class OpenVoiceRunner : IDisposable
     /// The Color Converter gets a Shared Session on CPU/CUDA, or an Object Pool on
     /// DirectML/WebGPU, where each session is checked out by only one request.
     /// </summary>
-    private static (InferenceSession? ExtractSession, InferenceSession? SharedColorSession, ConcurrentQueue<InferenceSession>? ColorSessionPool, bool IsUsingColorPool, int Capacity, bool UsingGPU) InitializeSessions(string extractPath, string colorPath, OnnxSettings onnxSettings, HardwareSettings hwSettings, ILogger<OpenVoiceRunner> logger)
+    private static (InferenceSession? ExtractSession, InferenceSession? SharedColorSession, ConcurrentQueue<InferenceSession>? ColorSessionPool, bool IsUsingColorPool, int Capacity, bool UsingGPU) InitializeSessions(
+        string extractPath, string colorPath, OnnxSettings onnxSettings, HardwareSettings hwSettings,
+        ILogger<OpenVoiceRunner> logger, int concurrencyLimit)
     {
         // ====================================================================
         // GPU ACCELERATION BLOCK (Compiled when USE_CUDA, USE_DML, or USE_WEBGPU is set)
@@ -159,9 +164,9 @@ public partial class OpenVoiceRunner : IDisposable
                 // accepts requests. No pooling needed — a single session is sufficient.
                 var extract = new InferenceSession(extractPath, gpuOptions);
 
-                // Color Converter: called concurrently for every cloning request during
-                // normal operation, so it needs the same fixed-size Object Pool as Piper.
-                int poolSize = Math.Max(1, hwSettings.MaxConcurrentGpuRequests);
+                // Allocate only sessions that the selected cloning mode can actually use.
+                int poolSize = InferenceConcurrencyLimits.ForBackend(true, concurrencyLimit,
+                    hwSettings, onnxSettings, Math.Max(1, Environment.ProcessorCount));
                 var colorPool = new ConcurrentQueue<InferenceSession>();
 
                 try

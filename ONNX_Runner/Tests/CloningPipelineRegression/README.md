@@ -2,6 +2,8 @@
 
 Checks global slot limits and FIFO admission, request-local sequential mode, ordered parallel output, bounded preparation, sentence flags, resampling, cancellation, failure isolation and shutdown. The managed fixtures deliberately delay or fail conversions; they do not claim to simulate GPU driver failures.
 
+Capacity checks cover sequential request-admission caps, full parallel budgets, CPU auto limits, backend fallback and native shared-session initialization.
+
 ```sh
 dotnet run --project Tests/CloningPipelineRegression -c Release -p:CpuOnly=true
 ```
