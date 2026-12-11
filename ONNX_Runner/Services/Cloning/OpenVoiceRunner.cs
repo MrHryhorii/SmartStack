@@ -37,11 +37,7 @@ public partial class OpenVoiceRunner : IDisposable
     // Fast path routing flag for the hot loop
     private readonly bool _isUsingColorPool;
 
-    // Blocking gate sized to match the color pool. Under normal operation this should
-    // never actually block, since the caller (SpeechSynthesisService) already limits overall
-    // concurrency via the outer request gate before cloning is even known to be needed.
-    // It exists as a cheap safety net in case that external limit ever drifts out of
-    // sync with this pool's size.
+    // Final session-pool safety net. The asynchronous cloning gate controls normal admission.
     private readonly SemaphoreSlim? _colorGate;
 
     private readonly ToneConfig _config;
@@ -64,19 +60,28 @@ public partial class OpenVoiceRunner : IDisposable
 
     public int ColorConcurrencyCapacity { get; private set; }
 
+    public bool IsUsingGPU { get; }
+    internal VoiceCloningGate CloningGate { get; }
+
     /// <summary>Initializes tone extraction/color sessions and their concurrency gate from model and hardware settings.</summary>
     public OpenVoiceRunner(string extractPath, string colorPath, ToneConfig config, OnnxSettings onnxSettings, HardwareSettings hwSettings, ILogger<OpenVoiceRunner> logger)
     {
         _config = config;
         _logger = logger;
 
-        var (ExtractSession, SharedColorSession, ColorSessionPool, IsUsingColorPool, Capacity) = InitializeSessions(extractPath, colorPath, onnxSettings, hwSettings, logger);
+        var (ExtractSession, SharedColorSession, ColorSessionPool, IsUsingColorPool, Capacity, UsingGPU) = InitializeSessions(extractPath, colorPath, onnxSettings, hwSettings, logger);
 
         _extractSession = ExtractSession;
         _sharedColorSession = SharedColorSession;
         _colorSessionPool = ColorSessionPool;
         _isUsingColorPool = IsUsingColorPool;
         ColorConcurrencyCapacity = Capacity;
+        IsUsingGPU = UsingGPU;
+        int budget = IsUsingGPU
+            ? Math.Max(1, hwSettings.MaxConcurrentGpuRequests)
+            : InferenceConcurrencyLimits.CpuRequests(hwSettings.MaxConcurrentCpuRequests,
+                onnxSettings.Cpu.IntraOpNumThreads, Math.Max(1, Environment.ProcessorCount));
+        CloningGate = new VoiceCloningGate(Math.Min(ColorConcurrencyCapacity, budget));
 
         if (_isUsingColorPool)
         {
@@ -92,7 +97,7 @@ public partial class OpenVoiceRunner : IDisposable
     /// The Color Converter gets a Shared Session on CPU/CUDA, or an Object Pool on
     /// DirectML/WebGPU, where each session is checked out by only one request.
     /// </summary>
-    private static (InferenceSession? ExtractSession, InferenceSession? SharedColorSession, ConcurrentQueue<InferenceSession>? ColorSessionPool, bool IsUsingColorPool, int Capacity) InitializeSessions(string extractPath, string colorPath, OnnxSettings onnxSettings, HardwareSettings hwSettings, ILogger<OpenVoiceRunner> logger)
+    private static (InferenceSession? ExtractSession, InferenceSession? SharedColorSession, ConcurrentQueue<InferenceSession>? ColorSessionPool, bool IsUsingColorPool, int Capacity, bool UsingGPU) InitializeSessions(string extractPath, string colorPath, OnnxSettings onnxSettings, HardwareSettings hwSettings, ILogger<OpenVoiceRunner> logger)
     {
         // ====================================================================
         // GPU ACCELERATION BLOCK (Compiled when USE_CUDA, USE_DML, or USE_WEBGPU is set)
@@ -132,7 +137,7 @@ public partial class OpenVoiceRunner : IDisposable
                     extract = new InferenceSession(extractPath, gpuOptions);
                     color = new InferenceSession(colorPath, gpuOptions);
                     OnnxHardwareDiagnostics.LogCudaDevice(logger, "OpenVoice Models", deviceId);
-                    return (extract, color, null, false, int.MaxValue);
+                    return (extract, color, null, false, int.MaxValue, true);
                 }
                 catch
                 {
@@ -183,7 +188,7 @@ public partial class OpenVoiceRunner : IDisposable
 #else
                 LogWebGpuLoaded(logger, deviceId, poolSize);
 #endif
-                return (extract, null, colorPool, true, poolSize);
+                return (extract, null, colorPool, true, poolSize, true);
 #endif
             }
             catch (Exception ex)
@@ -228,7 +233,7 @@ public partial class OpenVoiceRunner : IDisposable
         OnnxHardwareDiagnostics.LogCpuDevice(logger, "OpenVoice Models");
 
         // CPU supports concurrent execution on a single session.
-        return (cpuExtract, cpuColor, null, false, int.MaxValue);
+        return (cpuExtract, cpuColor, null, false, int.MaxValue, false);
     }
 
     // --- EMBEDDING EXTRACTION & FINGERPRINT MANAGEMENT ---
@@ -603,6 +608,7 @@ public partial class OpenVoiceRunner : IDisposable
     /// </summary>
     public void Dispose()
     {
+        CloningGate?.Dispose();
         _extractSession?.Dispose();
         _sharedColorSession?.Dispose();
 

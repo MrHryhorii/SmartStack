@@ -184,6 +184,7 @@ public static class InfoEndpoints
             {
                 enabled = cloner.EnableCloning,
                 available = cloningAvailable,
+                parallelChunks = cloner.ParallelChunks,
                 defaults = new
                 {
                     cloneIntensity = cloner.CloneIntensity,

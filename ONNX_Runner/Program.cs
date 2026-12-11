@@ -375,6 +375,9 @@ if (piperConfig != null && piperModelPath != null)
                 // Register cloner services
                 builder.Services.AddSingleton(_ => openVoice);
                 builder.Services.AddSingleton(audioProc);
+                Console.WriteLine(clonerConfig.ParallelChunks
+                    ? "[SYSTEM] Voice cloning: ParallelChunks=true | focus: total synthesis time"
+                    : "[SYSTEM] Voice cloning: ParallelChunks=false | focus: first audio");
                 pendingOpenVoice = null;
             }
         }
@@ -485,15 +488,12 @@ builder.Services.AddSingleton(sp =>
             // instead of assuming one request equals one hardware thread.
             int logicalProcessors = Math.Max(1, Environment.ProcessorCount);
             int requestedCpuLimit = hwConfig.MaxConcurrentCpuRequests;
+            cr = Math.Min(piperSvc.ConcurrencyCapacity, InferenceConcurrencyLimits.CpuRequests(
+                requestedCpuLimit, onnxConfig.Cpu.IntraOpNumThreads, logicalProcessors));
             if (requestedCpuLimit <= 0)
             {
-                int configuredIntraThreads = onnxConfig.Cpu.IntraOpNumThreads;
-                int effectiveIntraThreads = configuredIntraThreads > 0
-                    ? Math.Clamp(configuredIntraThreads, 1, logicalProcessors)
-                    : logicalProcessors;
-
-                int autoRequestLimit = Math.Max(1, logicalProcessors / effectiveIntraThreads);
-                cr = Math.Min(piperSvc.ConcurrencyCapacity, autoRequestLimit);
+                int effectiveIntraThreads = InferenceConcurrencyLimits.CpuIntraThreads(
+                    onnxConfig.Cpu.IntraOpNumThreads, logicalProcessors);
                 Console.WriteLine(
                     $"[SYSTEM] Running on CPU ({logicalProcessors} logical processors, " +
                     $"{effectiveIntraThreads} intra-op threads/request). Auto-Limit applied: {cr} concurrent tasks.");
@@ -502,9 +502,6 @@ builder.Services.AddSingleton(sp =>
             {
                 // Explicit values remain user policy; only clamp impossible values to the
                 // number of logical processors and the engine's technical capacity.
-                cr = Math.Min(
-                    piperSvc.ConcurrencyCapacity,
-                    Math.Clamp(requestedCpuLimit, 1, logicalProcessors));
                 Console.WriteLine(
                     $"[SYSTEM] Running on CPU ({logicalProcessors} logical processors). Custom Limit applied: {cr} concurrent tasks.");
             }

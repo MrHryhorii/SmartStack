@@ -182,7 +182,10 @@ CPU fixtures validate pool ownership, cancellation, concurrency policy and force
 
 ```shell
 dotnet run --project Tests/InferenceConcurrencyRegression -c Release -p:CpuOnly=true
+dotnet run --project Tests/CloningPipelineRegression -c Release -p:CpuOnly=true
 ```
+
+CloningPipelineRegression checks global slot sharing, ordered output, cancellation and bounded preparation. See [its model checks](CloningPipelineRegression/README.md) for real Piper/OpenVoice comparisons.
 
 WebGPU-compiled guard/routing fixtures:
 

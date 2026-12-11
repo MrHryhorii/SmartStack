@@ -11,6 +11,9 @@ public class ClonerSettings
     /// </summary>
     public bool EnableCloning { get; set; } = true;
 
+    /// <summary>Allows one request to clone multiple ready chunks using free global slots.</summary>
+    public bool ParallelChunks { get; set; } = false;
+
     /// <summary>
     /// Controls the blending weight in the latent space.
     /// 1.0 = Exact copy of the target voice (Standard).

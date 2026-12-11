@@ -12,6 +12,7 @@ public class HardwareSettings
     /// IMPORTANT FOR DirectML/WebGPU: This exact number dictates how many isolated InferenceSession 
     /// objects are simultaneously kept alive in the Object Pool within the video memory (VRAM) 
     /// to serve concurrent requests. Higher numbers require significantly more VRAM.
+    /// Also caps simultaneous voice-cloning chunks when OpenVoice uses the GPU.
     /// </summary>
     public int MaxConcurrentGpuRequests { get; set; } = 3;
 
@@ -19,6 +20,7 @@ public class HardwareSettings
     /// Limits parallel requests for the CPU. A value of 0 enables automatic sizing from the
     /// available logical processors and the configured ONNX intra-op thread count per request.
     /// CPU execution uses a single shared session, so this limits thread contention, not memory.
+    /// The same budget caps voice-cloning chunks when OpenVoice uses the CPU.
     /// </summary>
     public int MaxConcurrentCpuRequests { get; set; } = 2;
 

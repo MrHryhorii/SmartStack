@@ -165,7 +165,7 @@ internal static class AudioGenerationPipeline
             SingleReader = true,
             SingleWriter = true
         };
-        var channel = System.Threading.Channels.Channel.CreateBounded<(float[] Buffer, int Length, bool IsSentenceFinished)>(channelOptions);
+        var channel = System.Threading.Channels.Channel.CreateBounded<AudioChunk>(channelOptions);
         // Deadlock guard: Channel<T> lacks a native reader-abort signal. If the consumer faults while
         // the producer waits on WriteAsync (bounded capacity), the producer would hang forever and
         // leak the request gate. The consumer catch block cancels this linked token to unstick it.
@@ -186,7 +186,7 @@ internal static class AudioGenerationPipeline
                 var phonemization = ctx.Phonemizer.CreateSession(request.Input, request.Language);
                 foreach (var textChunk in textChunks)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    producerToken.ThrowIfCancellationRequested();
 
                     string chunk = textChunk.Text;
                     ReadOnlySpan<char> cleanChunk = chunk.AsSpan().Trim();
@@ -255,7 +255,7 @@ internal static class AudioGenerationPipeline
                             if (accumulatedLength > 0)
                             {
                                 await channel.Writer.WriteAsync(
-                                    (accumulatedBuffer, accumulatedLength, isFinished),
+                                    new AudioChunk(accumulatedBuffer, accumulatedLength, isFinished),
                                     producerToken);
                                 handedOff = true;
                             }
@@ -277,7 +277,7 @@ internal static class AudioGenerationPipeline
                         try
                         {
                             // If Pitch is exactly 1.0, bypass DSP and send the original raw audio chunk directly
-                            await channel.Writer.WriteAsync((rawResult.Buffer, rawResult.Length, isFinished), producerToken);
+                            await channel.Writer.WriteAsync(new AudioChunk(rawResult.Buffer, rawResult.Length, isFinished), producerToken);
                             handedOff = true;
                         }
                         finally
@@ -306,7 +306,7 @@ internal static class AudioGenerationPipeline
                         if (tailLength > 0)
                         {
                             await channel.Writer.WriteAsync(
-                                (tailBuffer, tailLength, false),
+                                new AudioChunk(tailBuffer, tailLength, false),
                                 producerToken);
                             handedOff = true;
                         }
@@ -334,73 +334,35 @@ internal static class AudioGenerationPipeline
                 channel.Writer.TryComplete();
             }
         }, cancellationToken);
-        // CONSUMER: Applies voice cloning, resampling, effects, and pushes to the network stream
+        IAsyncEnumerable<AudioChunk> audioChunks = channel.Reader.ReadAllAsync(producerToken);
+        if (ctx.CanClone && blendedTarget != null && sourceFingerprint != null)
+        {
+            float tau = request.ToneTemperature ?? ctx.ClonerConfig.ToneTemperature;
+            var cloning = new VoiceCloningPipeline(ctx.OpenVoice!.CloningGate, ctx.AudioProc!, cloneResampler,
+                (spectrum, frames, bins) => ctx.OpenVoice.ApplyToneColor(
+                    spectrum, frames, bins, sourceFingerprint, blendedTarget, tau));
+            audioChunks = cloning.ProcessAsync(audioChunks, ctx.ClonerConfig.ParallelChunks, producerToken);
+        }
+        // CONSUMER: Processes cloned/base chunks in order through one request-local DSP state.
         var consumerTask = Task.Run(async () =>
         {
             try
             {
-                await foreach (var chunk in channel.Reader.ReadAllAsync(cancellationToken))
+                await foreach (var chunk in audioChunks)
                 {
-                    float[]? rentedBuffer1 = null;
-                    float[]? rentedBuffer2 = null;
-                    float[]? rentedBuffer3 = null;
+                    float[]? resampledBuffer = null;
                     try
                     {
                         cancellationToken.ThrowIfCancellationRequested();
 
                         float[] currentBuffer = chunk.Buffer;
                         int currentLength = chunk.Length;
-                        if (ctx.CanClone && blendedTarget != null && sourceFingerprint != null)
-                        {
-                            // OpenVoice requires its configured sampling rate. Avoid cloning the whole
-                            // sentence into a second pooled buffer when Piper already produces that rate.
-                            float[] cloneInputBuffer = currentBuffer;
-                            int cloneInputLength = currentLength;
-                            if (cloneResampler != null)
-                            {
-                                var r1 = cloneResampler.Resample(currentBuffer.AsSpan(0, currentLength));
-                                rentedBuffer1 = r1.Buffer;
-                                cloneInputBuffer = rentedBuffer1;
-                                cloneInputLength = r1.Length;
-                            }
-                            // Runtime cloning computes the spectrogram directly into a pooled flat
-                            // [bins, frames] buffer, matching the ONNX tensor layout and avoiding both
-                            // a large float[,] allocation and a full transpose/copy before inference.
-                            var specChunk = ctx.AudioProc!.GetColorizerSpectrogram(
-                                cloneInputBuffer.AsSpan(0, cloneInputLength));
-                            if (specChunk.Buffer != null)
-                            {
-                                try
-                                {
-                                    float tau = request.ToneTemperature ?? ctx.ClonerConfig.ToneTemperature;
-                                    var rClone = ctx.OpenVoice!.ApplyToneColor(
-                                        specChunk.Buffer,
-                                        specChunk.Frames,
-                                        specChunk.Bins,
-                                        sourceFingerprint,
-                                        blendedTarget,
-                                        tau);
-                                    rentedBuffer3 = rClone.Buffer;
-                                    currentBuffer = rentedBuffer3;
-                                    currentLength = rClone.Length;
-                                }
-                                finally
-                                {
-                                    ArrayPool<float>.Shared.Return(specChunk.Buffer);
-                                }
-                            }
-                            else
-                            {
-                                currentBuffer = cloneInputBuffer;
-                                currentLength = cloneInputLength;
-                            }
-                        }
                         // Preserve the established DSP input rate before applying effects.
                         if (processingResampler != null)
                         {
                             var r2 = processingResampler.Resample(currentBuffer.AsSpan(0, currentLength));
-                            rentedBuffer2 = r2.Buffer;
-                            currentBuffer = rentedBuffer2;
+                            resampledBuffer = r2.Buffer;
+                            currentBuffer = resampledBuffer;
                             currentLength = r2.Length;
                         }
                         // Apply character effects before spatial acoustics.
@@ -439,9 +401,7 @@ internal static class AudioGenerationPipeline
                     {
                         // Return every temporary buffer even when generation or output fails.
                         ArrayPool<float>.Shared.Return(chunk.Buffer);
-                        if (rentedBuffer1 != null) ArrayPool<float>.Shared.Return(rentedBuffer1);
-                        if (rentedBuffer2 != null) ArrayPool<float>.Shared.Return(rentedBuffer2);
-                        if (rentedBuffer3 != null) ArrayPool<float>.Shared.Return(rentedBuffer3);
+                        if (resampledBuffer != null) ArrayPool<float>.Shared.Return(resampledBuffer);
                     }
                 }
                 // Complete delayed character audio before draining spatial reflections or output protection.

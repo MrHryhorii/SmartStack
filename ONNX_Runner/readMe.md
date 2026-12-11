@@ -370,6 +370,8 @@ Place all three files into the `Cloner/` folder:
 
 Both settings can be configured server-wide in `ClonerSettings` or overridden per request on the Tsubaki endpoint.
 
+`ClonerSettings.ParallelChunks` can speed up long inputs by cloning chunks of the same request in parallel, but may delay first audio and other requests. Disable it to favor first audio through sequential cloning.
+
 ```json
 "ClonerSettings": {
   "CloneIntensity": 1.0,
@@ -1203,8 +1205,8 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 
 | Parameter                 | Description                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MaxConcurrentGpuRequests` | Maximum simultaneous GPU requests. CUDA uses shared sessions; DirectML and WebGPU keep fixed-size session pools. Raising the pool size increases VRAM use. |
-| `MaxConcurrentCpuRequests` | Maximum number of concurrent CPU-based generation tasks. `0` or a negative value automatically derives a safe limit from the available logical processors and `OnnxSettings.Cpu.IntraOpNumThreads`. If `IntraOpNumThreads` is also automatic (`0`), Tsubaki uses one concurrent CPU request. |
+| `MaxConcurrentGpuRequests` | Maximum simultaneous GPU requests; also caps GPU cloning chunks across requests. CUDA uses shared sessions; DirectML and WebGPU keep fixed-size session pools. Raising the pool size increases VRAM use. |
+| `MaxConcurrentCpuRequests` | Maximum concurrent CPU generation requests; also caps CPU cloning chunks across requests. `0` or a negative value derives the limit from available logical processors and `OnnxSettings.Cpu.IntraOpNumThreads`. If intra-op threads are automatic (`0`), the limit is one. |
 | `PiperGpuDeviceId`         | Hardware index (starting at `0`) of the GPU used to execute the base Piper neural network. |
 | `OpenVoiceGpuDeviceId`     | Hardware index (starting at `0`) of the GPU used for OpenVoice. See the WebGPU note below. |
 | `ForcePiperToCpu`          | Forces base Piper synthesis onto the CPU, including in GPU builds. Default: `true`. |
