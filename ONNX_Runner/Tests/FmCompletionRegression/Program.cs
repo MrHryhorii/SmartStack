@@ -50,10 +50,10 @@ internal static class FmCompletionRegressionProgram
         foreach (int rate in Rates)
         {
             foreach (float amount in new[] { .01f, .25f, .5f, .75f, 1f })
-            foreach (int length in new[] { 1, 17, rate / 5 })
-            foreach (int pause in new[] { 0, rate / 200, 3 * rate / 10 })
-                Check($"FM completion retains the full response at {rate} Hz, strength {amount}, input {length}, pause {pause}",
-                    () => VerifyCompletion(rate, amount, length, pause));
+                foreach (int length in new[] { 1, 17, rate / 5 })
+                    foreach (int pause in new[] { 0, rate / 200, 3 * rate / 10 })
+                        Check($"FM completion retains the full response at {rate} Hz, strength {amount}, input {length}, pause {pause}",
+                            () => VerifyCompletion(rate, amount, length, pause));
 
             Check($"An empty completion preserves pending radio state at {rate} Hz", () =>
             {
@@ -92,11 +92,11 @@ internal static class FmCompletionRegressionProgram
             Require(!Pending(inactive)() && Completer(inactive)(new float[1]) == 0, "Bypassed radio retained audio.");
         });
         foreach (int rate in new[] { 8000, 22050, 48000 })
-        foreach (float amount in new[] { .25f, 1f })
-        foreach (SpatialEnvironment environment in characterOnly ? new[] { SpatialEnvironment.None } : new[] { SpatialEnvironment.None, SpatialEnvironment.Forest, SpatialEnvironment.Cave })
-        foreach (bool profiles in new[] { false, true })
-            Check($"The pipeline drains FM before {environment}, profiles {profiles}, {rate} Hz, strength {amount}",
-                () => VerifyChain(rate, amount, environment, profiles, rate));
+            foreach (float amount in new[] { .25f, 1f })
+                foreach (SpatialEnvironment environment in characterOnly ? new[] { SpatialEnvironment.None } : new[] { SpatialEnvironment.None, SpatialEnvironment.Forest, SpatialEnvironment.Cave })
+                    foreach (bool profiles in new[] { false, true })
+                        Check($"The pipeline drains FM before {environment}, profiles {profiles}, {rate} Hz, strength {amount}",
+                            () => VerifyChain(rate, amount, environment, profiles, rate));
 
         foreach (int targetRate in new[] { 8000, 16000, 48000 })
             Check($"FM completion shares output resampling to {targetRate} Hz",
@@ -242,16 +242,16 @@ internal static class FmCompletionRegressionProgram
     {
         var digests = new List<Digest>();
         foreach (var input in Inputs(inputDirectory))
-        foreach (VoiceEffectType type in new[] { VoiceEffectType.FmRadio, VoiceEffectType.Telephone, VoiceEffectType.Bitcrusher })
-        foreach (float amount in new[] { 0f, .01f, .25f, .5f, .75f, 1f })
-        {
-            float[] source = ReadInput(inputDirectory, input);
-            var engine = new AudioEffectsEngine(new(), input.Rate);
-            engine.Reset(123456);
-            engine.ApplyEffect(source, type, amount);
-            digests.Add(new(input.Name + ":" + type, input.Rate, amount,
-                Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(source.AsSpan()))), Energy(source)));
-        }
+            foreach (VoiceEffectType type in new[] { VoiceEffectType.FmRadio, VoiceEffectType.Telephone, VoiceEffectType.Bitcrusher })
+                foreach (float amount in new[] { 0f, .01f, .25f, .5f, .75f, 1f })
+                {
+                    float[] source = ReadInput(inputDirectory, input);
+                    var engine = new AudioEffectsEngine(new(), input.Rate);
+                    engine.Reset(123456);
+                    engine.ApplyEffect(source, type, amount);
+                    digests.Add(new(input.Name + ":" + type, input.Rate, amount,
+                        Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(source.AsSpan()))), Energy(source)));
+                }
         Save(report, digests);
         Console.WriteLine($"Recorded {digests.Count} unchanged-prefix PCM digests.");
     }
@@ -260,17 +260,17 @@ internal static class FmCompletionRegressionProgram
     {
         var rows = new List<object>();
         foreach (var input in Inputs(inputDirectory))
-        foreach (float amount in new[] { .01f, .25f, .5f, .75f, 1f })
-        {
-            float[] source = ReadInput(inputDirectory, input);
-            EffectOutput result = Render(source, input.Rate, amount, 509, 137);
-            float[] reference = source.Concat(new float[input.Rate / 4]).ToArray();
-            new AudioEffectsEngine(new(), input.Rate).ApplyEffect(reference, VoiceEffectType.FmRadio, amount);
-            Require(Same(result.Samples, reference.AsSpan(0, result.Samples.Length)), "Corpus completion differs from zero-padded reference.");
-            float omitted = Peak(reference.AsSpan(result.Samples.Length));
-            Require(omitted < 1.001e-7f, "Corpus completion stopped too early.");
-            rows.Add(new { input.Name, input.Rate, Amount = amount, result.TailFrames, OmittedPeak = omitted });
-        }
+            foreach (float amount in new[] { .01f, .25f, .5f, .75f, 1f })
+            {
+                float[] source = ReadInput(inputDirectory, input);
+                EffectOutput result = Render(source, input.Rate, amount, 509, 137);
+                float[] reference = source.Concat(new float[input.Rate / 4]).ToArray();
+                new AudioEffectsEngine(new(), input.Rate).ApplyEffect(reference, VoiceEffectType.FmRadio, amount);
+                Require(Same(result.Samples, reference.AsSpan(0, result.Samples.Length)), "Corpus completion differs from zero-padded reference.");
+                float omitted = Peak(reference.AsSpan(result.Samples.Length));
+                Require(omitted < 1.001e-7f, "Corpus completion stopped too early.");
+                rows.Add(new { input.Name, input.Rate, Amount = amount, result.TailFrames, OmittedPeak = omitted });
+            }
         Save(report, new { Passed = rows.Count, Rows = rows, FreshNeuralSynthesis = false });
         Console.WriteLine($"Verified {rows.Count} captured-audio FM completion cases.");
     }

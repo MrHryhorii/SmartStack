@@ -141,37 +141,37 @@ foreach (string name in ClassicSpatialTestData.Environments)
     }
 }
 foreach (int rate in ClassicSpatialTestData.Rates)
-foreach (SpatialEnvironment environment in new[] { SpatialEnvironment.Echo, SpatialEnvironment.DualEcho })
-{
-    float[] impulse = new float[rate * 4]; impulse[0] = .5f;
-    new SpatialEffectsEngine(rate).ApplyEnvironment(impulse, environment, 1);
-    int first = (int)((environment == SpatialEnvironment.Echo ? .3f : .18f) * rate + .5f);
-    float gain = environment == SpatialEnvironment.Echo ? .4f : .3f;
-    Check($"Direct sample is retained/{environment}/{rate}", impulse[0] == .5f);
-    Check($"No return before first tap/{environment}/{rate}", impulse.AsSpan(1, first - 1).ToArray().All(x => x == 0));
-    Check($"Exact first tap time and level/{environment}/{rate}", impulse[first] == .5f * gain);
-    if (environment == SpatialEnvironment.DualEcho)
+    foreach (SpatialEnvironment environment in new[] { SpatialEnvironment.Echo, SpatialEnvironment.DualEcho })
     {
-        int second = first + (int)(.25f * rate + .5f);
-        Check($"Exact second initial tap/{rate}", impulse[second] == .5f * gain);
+        float[] impulse = new float[rate * 4]; impulse[0] = .5f;
+        new SpatialEffectsEngine(rate).ApplyEnvironment(impulse, environment, 1);
+        int first = (int)((environment == SpatialEnvironment.Echo ? .3f : .18f) * rate + .5f);
+        float gain = environment == SpatialEnvironment.Echo ? .4f : .3f;
+        Check($"Direct sample is retained/{environment}/{rate}", impulse[0] == .5f);
+        Check($"No return before first tap/{environment}/{rate}", impulse.AsSpan(1, first - 1).ToArray().All(x => x == 0));
+        Check($"Exact first tap time and level/{environment}/{rate}", impulse[first] == .5f * gain);
+        if (environment == SpatialEnvironment.DualEcho)
+        {
+            int second = first + (int)(.25f * rate + .5f);
+            Check($"Exact second initial tap/{rate}", impulse[second] == .5f * gain);
+        }
+        var prepared = new SpatialEffectsEngine(rate);
+        prepared.ApplyEnvironment(Span<float>.Empty, environment, 1);
+        int quiet = (int)typeof(SpatialEffectsEngine).GetProperty("TailSilenceWindowSamples", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(prepared)!;
+        int longest = environment == SpatialEnvironment.Echo ? first : first + (int)(.25f * rate + .5f);
+        Check($"Quiet hold spans two feedback cycles/{environment}/{rate}", quiet >= longest * 2 + 1);
     }
-    var prepared = new SpatialEffectsEngine(rate);
-    prepared.ApplyEnvironment(Span<float>.Empty, environment, 1);
-    int quiet = (int)typeof(SpatialEffectsEngine).GetProperty("TailSilenceWindowSamples", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(prepared)!;
-    int longest = environment == SpatialEnvironment.Echo ? first : first + (int)(.25f * rate + .5f);
-    Check($"Quiet hold spans two feedback cycles/{environment}/{rate}", quiet >= longest * 2 + 1);
-}
 foreach (int rate in new[] { 8000, 22050, 48000 })
-foreach (SpatialEnvironment environment in new[] { SpatialEnvironment.Echo, SpatialEnvironment.DualEcho })
-foreach (float amount in new[] { .25f, .5f, 1f })
-{
-    float[] dc = Enumerable.Repeat(.1f, rate * 10).ToArray();
-    new SpatialEffectsEngine(rate).ApplyEnvironment(dc, environment, amount);
-    float strength = amount * (2 - amount);
-    double expected = .1 * (1 + strength * (environment == SpatialEnvironment.Echo ? .4 : .6) / .6);
-    double actual = dc.AsSpan(dc.Length - rate).ToArray().Average();
-    Check($"Stable feedback and fixed decay/{environment}/{rate}/{amount}", Math.Abs(actual - expected) < 2e-5);
-}
+    foreach (SpatialEnvironment environment in new[] { SpatialEnvironment.Echo, SpatialEnvironment.DualEcho })
+        foreach (float amount in new[] { .25f, .5f, 1f })
+        {
+            float[] dc = Enumerable.Repeat(.1f, rate * 10).ToArray();
+            new SpatialEffectsEngine(rate).ApplyEnvironment(dc, environment, amount);
+            float strength = amount * (2 - amount);
+            double expected = .1 * (1 + strength * (environment == SpatialEnvironment.Echo ? .4 : .6) / .6);
+            double actual = dc.AsSpan(dc.Length - rate).ToArray().Average();
+            Check($"Stable feedback and fixed decay/{environment}/{rate}/{amount}", Math.Abs(actual - expected) < 2e-5);
+        }
 if (output != null)
 {
     Directory.CreateDirectory(output);

@@ -325,7 +325,7 @@ internal static class ResponsePipeline
 
             return;
         }
-        // StartAsync can fail before the network sender is launched. Return any pooled chunks
+        // Response setup can fail before the network sender is launched. Return any pooled chunks
         // that might already have been queued by response framing or cleanup logic.
         DrainQueuedBuffers(state.NetworkChannel.Reader);
     }
@@ -349,25 +349,6 @@ internal static class ResponsePipeline
         state.RawStream = null;
     }
 
-    /// <summary>Attempts payload finalization during cleanup without replacing the original pipeline exception.</summary>
-    public static void TryClosePayload(
-        ref State state,
-        Plan plan)
-    {
-        if (!state.PayloadOpened || state.PayloadClosed)
-        {
-            return;
-        }
-
-        try
-        {
-            ClosePayload(ref state, plan);
-        }
-        catch
-        {
-            // Best-effort cleanup only. The original pipeline exception remains authoritative.
-        }
-    }
     /// <summary>Sends channel chunks to the response body and returns each rented buffer after use.</summary>
     private static async Task SendToNetworkAsync(
         Channel<(byte[] Buffer, int Length)> channel,

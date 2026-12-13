@@ -99,7 +99,6 @@ public partial class SpeechSynthesisService(
 
         ResponsePipeline.State response = default;
         ResponsePipeline.Plan responsePlan = default;
-        bool responsePlanResolved = false;
         bool gateAcquired = false;
         bool generationStarted = false;
 
@@ -131,7 +130,6 @@ public partial class SpeechSynthesisService(
             // The plan is a small value type, so adding SSE does not allocate formatter/factory
             // objects or leak transport conditions into the actual generation pipeline.
             responsePlan = ResponsePipeline.Resolve(request, ctx, streamConfig);
-            responsePlanResolved = true;
             ResponsePipeline.CreateTransport(
                 ref response,
                 responsePlan);
@@ -144,7 +142,7 @@ public partial class SpeechSynthesisService(
 
             if (responsePlan.UseStreaming)
             {
-                await httpContext.Response.StartAsync(cancellationToken);
+                // The first network write starts the response, leaving earlier failures free to return HTTP 500.
                 ResponsePipeline.StartNetworkSender(
                     ref response,
                     responsePlan,
@@ -253,13 +251,7 @@ public partial class SpeechSynthesisService(
         }
         catch (Exception ex)
         {
-            if (responsePlanResolved)
-            {
-                ResponsePipeline.TryClosePayload(
-                    ref response,
-                    responsePlan);
-            }
-
+            // Discard unfinished framing instead of making truncated audio look complete.
             await ResponsePipeline.AbortAsync(response, ex);
 
             TimeSpan totalElapsed =
@@ -271,11 +263,11 @@ public partial class SpeechSynthesisService(
                 totalElapsed.TotalSeconds);
             if (httpContext.Response.HasStarted)
             {
-                // If streaming already started, we can't send a 500 status code anymore.
-                // The response channel has already been faulted so every pipeline stage can
-                // terminate instead of continuing expensive inference for a dead connection.
+                // The status is already committed. Abort the transport so the client sees incomplete delivery.
+                httpContext.Abort();
                 return Results.Empty;
             }
+            httpContext.Response.Clear();
             return Results.Problem(detail: ex.Message, statusCode: 500);
         }
         finally
