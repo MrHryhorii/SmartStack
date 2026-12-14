@@ -306,51 +306,49 @@ if (piperConfig != null && piperModelPath != null)
                 foreach (var wavPath in wavFiles)
                 {
                     string voiceName = Path.GetFileNameWithoutExtension(wavPath);
-                    string fingerprintPath = Path.Combine(voicesDirectory, voiceName + ".voice");
-                    if (OpenVoiceRunner.IsVoiceFingerprintCurrent(fingerprintPath, clonerConfig.ReferenceAudioTargetLufs, toneConfig.Model.GinChannels))
-                    {
-                        // Reuse fingerprints extracted with the current reference normalization.
-                        continue;
-                    }
-
-                    // Extract new fingerprint from WAV file using the Tone Extractor model
-                    Console.ForegroundColor = ConsoleColor.DarkYellow;
-                    Console.WriteLine($"\n[VOICE] processing: {voiceName}...");
-                    Console.ResetColor();
-                    int targetRate = toneConfig.Data.SamplingRate;
-                    var normalizedAudio = audioProc.LoadAndNormalizeWav(wavPath, targetRate);
-
-                    if (normalizedAudio.Length == 0)
-                    {
-                        System.Buffers.ArrayPool<float>.Shared.Return(normalizedAudio.Buffer);
-                        continue;
-                    }
-                    float[,] spec;
                     try
                     {
-                        // Keep loudness normalization inside the rented reference buffer's lifetime.
-                        audioProc.NormalizeLufs(normalizedAudio.Buffer.AsSpan(0, normalizedAudio.Length), targetRate, clonerConfig.ReferenceAudioTargetLufs);
-                        spec = audioProc.GetMagnitudeSpectrogram(normalizedAudio.Buffer.AsSpan(0, normalizedAudio.Length));
+                        string fingerprintPath = Path.Combine(voicesDirectory, voiceName + ".voice");
+                        if (OpenVoiceRunner.IsVoiceFingerprintCurrent(fingerprintPath, clonerConfig.ReferenceAudioTargetLufs, toneConfig.Model.GinChannels))
+                        {
+                            // Reuse fingerprints extracted with the current reference normalization.
+                            continue;
+                        }
+
+                        // Keep every preparation step inside this reference's failure boundary.
+                        Console.ForegroundColor = ConsoleColor.DarkYellow;
+                        Console.WriteLine($"\n[VOICE] processing: {voiceName}...");
+                        Console.ResetColor();
+                        int targetRate = toneConfig.Data.SamplingRate;
+                        var normalizedAudio = audioProc.LoadAndNormalizeWav(wavPath, targetRate);
+                        float[,] spec;
+                        try
+                        {
+                            if (normalizedAudio.Length == 0) continue;
+                            audioProc.NormalizeLufs(normalizedAudio.Buffer.AsSpan(0, normalizedAudio.Length), targetRate, clonerConfig.ReferenceAudioTargetLufs);
+                            spec = audioProc.GetMagnitudeSpectrogram(normalizedAudio.Buffer.AsSpan(0, normalizedAudio.Length));
+                        }
+                        finally
+                        {
+                            // Return the reference buffer on success, empty input, or preparation failure.
+                            System.Buffers.ArrayPool<float>.Shared.Return(normalizedAudio.Buffer);
+                        }
+                        int frames = spec.GetLength(0);
+                        if (frames == 0) continue;
+
+                        var fingerprint = openVoice.ExtractToneColor(spec);
+                        openVoice.SaveVoiceFingerprint(fingerprintPath, fingerprint, clonerConfig.ReferenceAudioTargetLufs);
+
+                        Console.ForegroundColor = ConsoleColor.Green;
+                        Console.WriteLine($"   [SUCCESS] Fingerprint saved: {voiceName}.voice");
+                        Console.ResetColor();
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"   -> [ERROR] Reference preparation failed: {ex.Message}");
-                        continue;
+                        Console.ForegroundColor = ConsoleColor.Red;
+                        Console.WriteLine($"[VOICE] [ERROR] Failed to prepare '{Path.GetFileName(wavPath)}': {ex.Message}");
+                        Console.ResetColor();
                     }
-                    finally
-                    {
-                        // Always return rented arrays to the shared pool to prevent memory leaks
-                        System.Buffers.ArrayPool<float>.Shared.Return(normalizedAudio.Buffer);
-                    }
-                    int frames = spec.GetLength(0);
-                    if (frames == 0) continue;
-
-                    var fingerprint = openVoice.ExtractToneColor(spec);
-                    openVoice.SaveVoiceFingerprint(fingerprintPath, fingerprint, clonerConfig.ReferenceAudioTargetLufs);
-
-                    Console.ForegroundColor = ConsoleColor.Green;
-                    Console.WriteLine($"   [SUCCESS] Fingerprint saved: {voiceName}.voice");
-                    Console.ResetColor();
                 }
                 // PASS 2 (Loading): Populate the VoiceLibrary directly from .voice files.
                 // Decoupling the load step from .wav discovery allows users to safely delete
@@ -555,13 +553,25 @@ using (var scope = app.Services.CreateScope())
     var pipConfig = scope.ServiceProvider.GetService<PiperConfig>();
     if (openVoiceSvc != null && audioProcSvc != null && unifiedPhonemizerSvc != null && piperRunnerSvc != null && pipConfig != null)
     {
-        var baseGenerator = new BaseVoiceGenerator(unifiedPhonemizerSvc, piperRunnerSvc, audioProcSvc, openVoiceSvc, pipConfig, clonerConfig);
-        baseGenerator.GenerateAndCacheBaseFingerprint();
+        try
+        {
+            var baseGenerator = new BaseVoiceGenerator(unifiedPhonemizerSvc, piperRunnerSvc, audioProcSvc, openVoiceSvc, pipConfig, clonerConfig);
+            baseGenerator.GenerateAndCacheBaseFingerprint();
 
-        // Free up memory since extraction is only needed once at startup
-        openVoiceSvc.UnloadExtractor();
-        // Pre-warm the color converter with the base fingerprint to reduce latency on the first cloning request
-        openVoiceSvc.WarmUpColorConverter();
+            // Free up memory since extraction is only needed once at startup
+            openVoiceSvc.UnloadExtractor();
+            // Pre-warm the color converter with the base fingerprint to reduce latency on the first cloning request
+            openVoiceSvc.WarmUpColorConverter();
+        }
+        catch (Exception ex)
+        {
+            // A model-wide failure must still disable cloning after individual references were skipped.
+            openVoiceSvc.VoiceLibrary.Clear();
+            openVoiceSvc.Dispose();
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[ERROR] Failed to prepare base voice. Voice cloning is unavailable: {ex.Message}");
+            Console.ResetColor();
+        }
     }
 }
 

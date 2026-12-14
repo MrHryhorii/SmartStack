@@ -1,0 +1,227 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text.Json;
+using NAudio.Wave;
+using ONNX_Runner.Models.Inference;
+using ONNX_Runner.Services;
+using ONNX_Runner.Services.Cloning;
+
+internal static class VoiceLoadingChecks
+{
+    private const string ModelErrorExtractor = "CAg6ngEKNhIOdG9uZV9lbWJlZGRpbmciCENvbnN0YW50KhoKBXZhbHVlKg4IAQgBCAEQASIEzczMPaABBBIXdm9pY2VfbG9hZGluZ19leHRyYWN0b3JaJQoFaW5wdXQSHAoaCAESFgoCCAEKCBIGZnJhbWVzCgYSBGJpbnNiJAoOdG9uZV9lbWJlZGRpbmcSEgoQCAESDAoCCAEKAggBCgIIAUICEA0=";
+    // Original CPU ONNX fixtures: Piper casts IDs to samples, the extractor returns a fixed embedding,
+    // and conversion echoes tone controls. They test startup behavior rather than speech quality.
+    private const string Piper = "CAg6nwEKIAoFaW5wdXQSBm91dHB1dCIEQ2FzdCoJCgJ0bxgBoAECEhNjb25jdXJyZW5jeV9maXh0dXJlWhgKBWlucHV0Eg8KDQgHEgkKAggBCgMSAU5aGwoNaW5wdXRfbGVuZ3RocxIKCggIBxIECgIIAVoUCgZzY2FsZXMSCgoICAESBAoCCANiGQoGb3V0cHV0Eg8KDQgBEgkKAggBCgMSAU5CAhAN";
+    private const string Color = "CAg60QIKGgoJZGVzdF90b25lEgR0b25lIgdGbGF0dGVuCigKA3RhdRILdGVtcGVyYXR1cmUiB0ZsYXR0ZW4qCwoEYXhpcxgAoAECCjkKBHRvbmUKC3RlbXBlcmF0dXJlEg9jb252ZXJ0ZWRfYXVkaW8iBkNvbmNhdCoLCgRheGlzGAGgAQISHXZvaWNlX2xvYWRpbmdfY29udmVydGVkX2F1ZGlvWhwKBWF1ZGlvEhMKEQgBEg0KAggBCgIIAwoDEgFOWhoKDGF1ZGlvX2xlbmd0aBIKCggIBxIECgIIAVoeCghzcmNfdG9uZRISChAIARIMCgIIAQoCCAIKAggBWh8KCWRlc3RfdG9uZRISChAIARIMCgIIAQoCCAIKAggBWhEKA3RhdRIKCggIARIECgIIAWIhCg9jb252ZXJ0ZWRfYXVkaW8SDgoMCAESCAoCCAEKAggDQgIQDQ==";
+    private const string Extractor = "CAg6ogEKOhIOdG9uZV9lbWJlZGRpbmciCENvbnN0YW50Kh4KBXZhbHVlKhIIAQgCCAEQASIIzczMPc3MTD6gAQQSF3ZvaWNlX2xvYWRpbmdfZXh0cmFjdG9yWiUKBWlucHV0EhwKGggBEhYKAggBCggSBmZyYW1lcwoGEgRiaW5zYiQKDnRvbmVfZW1iZWRkaW5nEhIKEAgBEgwKAggBCgIIAgoCCAFCAhAN";
+    private const string BadExtractor = "CAg6rQMKNRIJZW1iZWRkaW5nIghDb25zdGFudCoeCgV2YWx1ZSoSCAEIAggBEAEiCM3MzD3NzEw+oAEECi0SBWluZGV4IghDb25zdGFudCoaCgV2YWx1ZSoOCAEQB0oIAQAAAAAAAACgAQQKLhIGc3RhcnRzIghDb25zdGFudCoaCgV2YWx1ZSoOCAEQB0oIAAAAAAAAAACgAQQKLBIEYXhlcyIIQ29uc3RhbnQqGgoFdmFsdWUqDggBEAdKCAEAAAAAAAAAoAEEChUKBWlucHV0EgVzaGFwZSIFU2hhcGUKHgoFc2hhcGUKBWluZGV4EgZmcmFtZXMiBkdhdGhlcgo4CgllbWJlZGRpbmcKBnN0YXJ0cwoGZnJhbWVzCgRheGVzEg50b25lX2VtYmVkZGluZyIFU2xpY2USIXZvaWNlX2xvYWRpbmdfc2VsZWN0aXZlX2V4dHJhY3RvclolCgVpbnB1dBIcChoIARIWCgIIAQoIEgZmcmFtZXMKBhIEYmluc2IsCg50b25lX2VtYmVkZGluZxIaChgIARIUCgIIAQoKEghjaGFubmVscwoCCAFCAhAN";
+
+    internal static async Task Run(Checks checks, string results, string espeakDirectory)
+    {
+        Checks.Require(Directory.Exists(Path.Combine(espeakDirectory, "espeak-ng-data")), "The voice-loading checks require eSpeak data.");
+        Directory.CreateDirectory(results);
+        string root = Path.Combine(Path.GetTempPath(), "Tsubaki-Voices-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            PrepareApplication(root, espeakDirectory);
+            foreach (string profile in new[] { "healthy", "broken-wav", "locked-wav", "cache-reuse", "locked-cache", "extractor-error", "cache-write-error", "empty-wav", "broken-voice", "model-error" })
+                await checks.RunAsync("Reference voice failure isolation: " + profile, async () =>
+                {
+                    using var locked = PrepareVoices(root, profile);
+                    await using var host = await Host.Start(root, Path.Combine(results, profile + ".log"));
+                    JsonElement status = await host.Status();
+                    string[] voices = status.GetProperty("availableVoices").EnumerateArray().Select(value => value.GetString()!).ToArray();
+                    bool canClone = profile != "model-error";
+                    Checks.Require(status.GetProperty("voiceCloning").GetProperty("available").GetBoolean() == canClone, "Cloning availability does not match the file/model failure.");
+                    Checks.Require(canClone ? voices.Contains("healthy") && voices.Contains("piper_base") : voices.SequenceEqual(["piper_base"]), "Voice discovery advertised unavailable voices or lost healthy ones.");
+                    string generated = Path.Combine(root, "Voices", "new.voice");
+                    Checks.Require(canClone ? OpenVoiceRunner.IsVoiceFingerprintCurrent(generated, -23, 2) && voices.Contains("new") : !File.Exists(generated),
+                        "The independent valid WAV was not handled correctly.");
+                    if (profile == "cache-reuse") Checks.Require(voices.Contains("bad"), "A current cache was not reused for an unreadable WAV.");
+                    using var speech = await host.Client.PostAsJsonAsync("/tsbk/audio/speech", new
+                    {
+                        input = "[[a a a a]]", voice = canClone ? "healthy" : "piper_base", response_format = "wav", stream = false, clone_intensity = 1
+                    });
+                    byte[] audio = await speech.Content.ReadAsByteArrayAsync();
+                    Checks.Require(speech.IsSuccessStatusCode && audio.Length > 44 && audio.AsSpan(0, 4).SequenceEqual("RIFF"u8), "An available voice cannot synthesize after startup.");
+                    await host.Stop();
+                    string log = host.Text;
+                    if (canClone) Checks.Require(!log.Contains("Failed to load OpenVoice/Voices:", StringComparison.Ordinal), "A per-file error reached the module-wide handler.");
+                    bool referenceError = profile is "broken-wav" or "locked-wav" or "locked-cache" or "extractor-error" or "cache-write-error";
+                    if (canClone) Checks.Require(log.Contains("Failed to prepare 'bad.wav':", StringComparison.Ordinal) == referenceError, "Reference diagnostics did not identify the failing WAV.");
+                    else Checks.Require(log.Contains("Voice cloning is unavailable:", StringComparison.Ordinal) || log.Contains("Failed to load OpenVoice/Voices:", StringComparison.Ordinal), "The model-wide failure was not explained.");
+                    if (profile == "cache-reuse") Checks.Require(!log.Contains("processing: bad", StringComparison.Ordinal), "An up-to-date cache unnecessarily reopened its WAV.");
+                    if (profile == "broken-voice") Checks.Require(log.Contains("Failed to load 'bad.voice':", StringComparison.Ordinal), "Cached fingerprint errors lost their independent handling.");
+                    if (profile == "empty-wav") Checks.Require(!File.Exists(Path.Combine(root, "Voices", "bad.voice")), "Empty audio produced a fingerprint.");
+                    checks.Evidence.Add(new { Profile = profile, CloningAvailable = canClone, Voices = voices, WavBytes = audio.Length });
+                });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static void PrepareApplication(string root, string espeakDirectory)
+    {
+        string source = Path.GetDirectoryName(typeof(SpeechSynthesisService).Assembly.Location)!;
+        foreach (string file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(root, Path.GetFileName(file)));
+        if (Directory.Exists(Path.Combine(source, "runtimes"))) CopyDirectory(Path.Combine(source, "runtimes"), Path.Combine(root, "runtimes"));
+        CopyDirectory(espeakDirectory, Path.Combine(root, "PiperNative"));
+        Checks.Require(File.Exists(Path.Combine(root, "TsubakiTTS.runtimeconfig.json")), "Build output is missing the application runtime configuration.");
+        Directory.CreateDirectory(Path.Combine(root, "Model"));
+        File.WriteAllBytes(Path.Combine(root, "Model", "fixture.onnx"), Convert.FromBase64String(Piper));
+        var config = new PiperConfig
+        {
+            PhonemeIdMap = new() { ["_"] = [0], ["^"] = [1], ["$"] = [2], ["a"] = [3], [" "] = [4] }
+        };
+        File.WriteAllText(Path.Combine(root, "Model", "fixture.onnx.json"), JsonSerializer.Serialize(config));
+        Directory.CreateDirectory(Path.Combine(root, "Cloner"));
+        File.WriteAllBytes(Path.Combine(root, "Cloner", "tone_color.onnx"), Convert.FromBase64String(Color));
+        File.WriteAllText(Path.Combine(root, "Cloner", "tone_config.json"), JsonSerializer.Serialize(new ToneConfig
+        {
+            Data = { SamplingRate = 22050, FilterLength = 4, HopLength = 2 }, Model = { GinChannels = 2 }
+        }));
+    }
+
+    private static FileStream? PrepareVoices(string root, string profile)
+    {
+        string directory = Path.Combine(root, "Voices");
+        if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        Directory.CreateDirectory(directory);
+        string extractor = profile == "model-error" ? ModelErrorExtractor : profile == "extractor-error" ? BadExtractor : Extractor;
+        File.WriteAllBytes(Path.Combine(root, "Cloner", "tone_extract.onnx"), Convert.FromBase64String(extractor));
+        Fingerprint(Path.Combine(directory, "piper_base.voice"));
+        Fingerprint(Path.Combine(directory, "healthy.voice"));
+        string wav = Path.Combine(directory, "bad.wav"), cached = Path.Combine(directory, "bad.voice");
+        if (profile is "broken-wav" or "cache-reuse") File.WriteAllText(wav, "Invalid WAV fixture.");
+        if (profile == "cache-reuse") Fingerprint(cached);
+        if (profile is "locked-wav" or "locked-cache" or "cache-write-error" or "model-error") Wave(wav);
+        // One STFT frame makes the selective extractor return one channel instead of two.
+        // Other references and the generated base voice still receive a valid embedding.
+        if (profile == "extractor-error") Wave(wav, length: 2);
+        if (profile == "locked-cache") Fingerprint(cached);
+        if (profile == "cache-write-error") Directory.CreateDirectory(cached);
+        if (profile == "empty-wav") Wave(wav, length: 0);
+        if (profile == "broken-voice") File.WriteAllText(cached, "Invalid fingerprint fixture.");
+        Wave(Path.Combine(directory, "new.wav"));
+        if (profile == "locked-wav") return File.Open(wav, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        if (profile == "locked-cache") return File.Open(cached, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        return null;
+    }
+
+    private static void Fingerprint(string file)
+    {
+        using var writer = new BinaryWriter(File.Create(file));
+        writer.Write("TSBVOICE"u8); writer.Write(2); writer.Write(-23f); writer.Write(.1f); writer.Write(.2f);
+    }
+
+    private static void Wave(string file, int length = 22050)
+    {
+        using var writer = new WaveFileWriter(file, WaveFormat.CreateIeeeFloatWaveFormat(22050, 1));
+        float[] samples = new float[length];
+        for (int i = 0; i < samples.Length; i++) samples[i] = .15f * MathF.Sin(2 * MathF.PI * 220 * i / 22050);
+        writer.WriteSamples(samples, 0, samples.Length);
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        foreach (string directory in Directory.GetDirectories(source)) CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+    }
+
+    private sealed class Host : IAsyncDisposable
+    {
+        private readonly Process _process;
+        private readonly Task<string> _output, _error;
+        private readonly string _logPath;
+        internal HttpClient Client { get; }
+        internal string Text { get; private set; } = "";
+
+        private Host(Process process, HttpClient client, string logPath)
+        {
+            _process = process; Client = client; _logPath = logPath;
+            _output = process.StandardOutput.ReadToEndAsync(); _error = process.StandardError.ReadToEndAsync();
+        }
+
+        internal static async Task<Host> Start(string root, string logPath)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            string address = $"http://127.0.0.1:{port}";
+            string dotnet = Environment.GetEnvironmentVariable("DOTNET_ROOT") is string sdk
+                ? Path.Combine(sdk, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet") : "dotnet";
+            var start = new ProcessStartInfo(dotnet)
+            {
+                WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
+            };
+            start.ArgumentList.Add(Path.Combine(root, "TsubakiTTS.dll"));
+            var settings = new Dictionary<string, string>
+            {
+                ["Kestrel:Endpoints:Http:Url"] = address, ["StartupSettings:OpenBrowserOnStart"] = "false",
+                ["HardwareSettings:ForcePiperToCpu"] = "true", ["OnnxSettings:Cpu:IntraOpNumThreads"] = "1",
+                ["OnnxSettings:Cpu:MaxConcurrentRequests"] = "1", ["ClonerSettings:EnableCloning"] = "true",
+                ["ClonerSettings:ReferenceAudioTargetLufs"] = "-23", ["PhonemizerSettings:UseLanguageDetector"] = "false",
+                ["ApiSettings:DefaultResponseFormat"] = "wav", ["EffectsSettings:EnableGlobalEffects"] = "false",
+                ["RateLimitSettings:PermitLimit"] = "1000", ["Logging:LogLevel:Default"] = "Warning",
+                ["ModelSettings:ExactModelFilePath"] = Path.Combine(root, "Model", "fixture.onnx"),
+                ["ModelSettings:ExactConfigFilePath"] = Path.Combine(root, "Model", "fixture.onnx.json"),
+                ["ModelSettings:AutoDownloadFallbackModel"] = "false"
+            };
+            foreach (var (key, value) in settings) { start.ArgumentList.Add("--" + key); start.ArgumentList.Add(value); }
+            var process = Process.Start(start) ?? throw new InvalidOperationException("The server process did not start.");
+            var host = new Host(process, new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(5) }, logPath);
+            try
+            {
+                var elapsed = Stopwatch.StartNew();
+                while (elapsed.Elapsed < TimeSpan.FromSeconds(30))
+                {
+                    if (process.HasExited) throw new InvalidOperationException("The server exited before readiness; see " + logPath);
+                    try
+                    {
+                        if ((await host.Status()).GetProperty("synthesisReady").GetBoolean()) return host;
+                    }
+                    catch (HttpRequestException) { }
+                    await Task.Delay(50);
+                }
+                throw new TimeoutException("The server did not become ready; see " + logPath);
+            }
+            catch { await host.DisposeAsync(); throw; }
+        }
+
+        internal async Task<JsonElement> Status()
+        {
+            using var response = await Client.GetAsync("/tsbk/server/status");
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+            return document.RootElement.Clone();
+        }
+
+        internal async Task Stop()
+        {
+            if (!_process.HasExited)
+            {
+                if (OperatingSystem.IsWindows()) _process.Kill(entireProcessTree: true);
+                else
+                {
+                    using var signal = Process.Start(new ProcessStartInfo("/bin/kill") { ArgumentList = { "-INT", _process.Id.ToString() } })!;
+                    await signal.WaitForExitAsync();
+                }
+            }
+            try { await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)); }
+            catch (TimeoutException) { _process.Kill(entireProcessTree: true); await _process.WaitForExitAsync(); throw; }
+            Text = await _output + "\n" + await _error;
+            File.WriteAllText(_logPath, Text);
+            if (!OperatingSystem.IsWindows()) Checks.Require(_process.ExitCode == 0, "The server did not shut down cleanly; see " + _logPath);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try { await Stop(); }
+            finally { Client.Dispose(); _process.Dispose(); }
+        }
+    }
+}

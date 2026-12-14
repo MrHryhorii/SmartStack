@@ -162,6 +162,12 @@ await checks.RunAsync("Canceled startup closes its reserved markers without send
 await ResponseChecks.Run(checks, runnerType, stateType);
 int httpIndex = Array.IndexOf(args, "--http");
 if (httpIndex >= 0) await HttpChecks.Run(checks, Path.GetFullPath(args[httpIndex + 1]));
+int voicesIndex = Array.IndexOf(args, "--voices");
+if (voicesIndex >= 0)
+{
+    if (args.Length <= voicesIndex + 2) throw new ArgumentException("Usage: --voices <results-directory> <eSpeak-directory>");
+    await VoiceLoadingChecks.Run(checks, Path.GetFullPath(args[voicesIndex + 1]), Path.GetFullPath(args[voicesIndex + 2]));
+}
 int reportIndex = Array.IndexOf(args, "--report");
 if (reportIndex >= 0) File.WriteAllText(args[reportIndex + 1], JsonSerializer.Serialize(new { checks.Total, checks.Failures, checks.Evidence }, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks.Total, checks.Failures }));
