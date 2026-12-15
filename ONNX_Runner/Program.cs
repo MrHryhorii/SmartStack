@@ -112,43 +112,8 @@ if (piperConfig == null || piperModelPath == null)
     }
 }
 
-if (piperConfig == null || piperModelPath == null)
-{
-    Console.ForegroundColor = ConsoleColor.Red;
-    Console.WriteLine("[ERROR] Piper model is unavailable. The server will start, but TTS endpoints cannot synthesize audio.");
-    Console.ResetColor();
-}
-else
-{
-    // Reject an incompatible frontend before loading native libraries or ONNX sessions.
-    if (!string.Equals(piperConfig.PhonemeType?.Trim(), PiperConfig.SupportedPhonemeType,
-        StringComparison.OrdinalIgnoreCase))
-    {
-        string unsupportedType = piperConfig.PhonemeType is null ? "<null>" : $"'{piperConfig.PhonemeType}'";
-        Console.ForegroundColor = ConsoleColor.Yellow;
-        Console.WriteLine($"[WARNING] Unsupported phoneme_type: {unsupportedType}. Supported phoneme_type: espeak. Server startup stopped.");
-        Console.ResetColor();
-        Environment.ExitCode = 1;
-        StartupFailurePause.WaitForKey();
-        return;
-    }
-
-    Console.ForegroundColor = ConsoleColor.Green;
-    Console.WriteLine("=========================================");
-    Console.WriteLine(usingFallbackModel
-        ? "      FALLBACK MODEL LOADED SUCCESSFULLY "
-        : "        MODEL LOADED SUCCESSFULLY        ");
-    Console.WriteLine("=========================================");
-    Console.ResetColor();
-    Console.WriteLine($"Model Path:      {piperModelPath}");
-    Console.WriteLine($"Sample Rate:     {piperConfig.Audio.SampleRate} Hz");
-    Console.WriteLine($"Espeak Voice:    {piperConfig.Espeak.Voice}");
-    Console.WriteLine($"Noise Scale:     {piperConfig.Inference.NoiseScale}");
-    Console.WriteLine($"Length Scale:    {piperConfig.Inference.LengthScale}");
-    Console.WriteLine($"Noise W:         {piperConfig.Inference.NoiseW}");
-    Console.WriteLine($"Total Phonemes:  {piperConfig.PhonemeIdMap.Count} unique sounds mapped");
-    Console.WriteLine("=========================================\n");
-}
+// Reject an incompatible frontend before loading native libraries or ONNX sessions.
+if (piperConfig != null && !ValidatePiperPhonemeType(piperConfig)) return;
 
 // Native dependencies are resolved only after the selected model passes compatibility checks.
 NativeLibraryResolver.Initialize();
@@ -193,6 +158,74 @@ var clonerConfig = builder.Configuration.GetSection("ClonerSettings").Get<Cloner
 var rateLimitConfig = builder.Configuration.GetSection("RateLimitSettings").Get<RateLimitSettings>() ?? new RateLimitSettings();
 ServerConfigurationValidator.Validate(dspConfig, streamConfig, effectsConfig, clonerConfig,
     chunkerConfig, rateLimitConfig, phonemizerConfig);
+
+if (piperConfig != null && piperModelPath != null && !nativeAudioDependencies.EspeakAvailable)
+{
+    throw new InvalidOperationException(
+        "eSpeak NG is required by the phonemizer but its native library was not found. " +
+        "Install eSpeak NG using your system package manager or set TSUBAKI_ESPEAK_LIBRARY.");
+}
+
+PiperRunner? readyPiper = null;
+PiperPhonemizer? readyPhonemizer = null;
+// Initialize each candidate once. A failed fallback ends selection instead of retrying indefinitely.
+for (int attempt = 0; attempt < 2; attempt++)
+{
+    if (attempt > 0 && usingFallbackModel) break;
+    try
+    {
+        if (attempt > 0)
+        {
+            usingFallbackModel = true;
+            (piperModelPath, piperConfig) = await PiperModelBootstrapper.TryLoadFallbackAsync(modelConfig);
+        }
+        if (piperConfig == null || piperModelPath == null) break;
+        if (attempt > 0 && !ValidatePiperPhonemeType(piperConfig)) return;
+
+        readyPhonemizer = new PiperPhonemizer(piperConfig, bootstrapLoggerFactory.CreateLogger<PiperPhonemizer>());
+        readyPiper = new PiperRunner(piperModelPath, piperConfig, readyPhonemizer, onnxConfig,
+            hardwareConfig, modelConfig, bootstrapLoggerFactory.CreateLogger<PiperRunner>(),
+            openVoiceEnabled: clonerConfig.EnableCloning);
+        break;
+    }
+    catch (Exception ex)
+    {
+        Console.ForegroundColor = usingFallbackModel ? ConsoleColor.Red : ConsoleColor.Yellow;
+        Console.WriteLine(usingFallbackModel
+            ? $"[ERROR] Failed to initialize fallback Piper model: {ex.Message}"
+            : $"[WARNING] Primary Piper model unavailable: {ex.Message}");
+        Console.ResetColor();
+        piperConfig = null;
+        piperModelPath = null;
+        readyPhonemizer = null;
+    }
+}
+
+if (piperConfig == null || piperModelPath == null)
+{
+    Console.ForegroundColor = ConsoleColor.Red;
+    Console.WriteLine("[ERROR] Piper model is unavailable. The server will start, but TTS endpoints cannot synthesize audio.");
+    Console.ResetColor();
+}
+else
+{
+    // Announce success only after the actual ONNX session is available for reuse by DI.
+    Console.ForegroundColor = ConsoleColor.Green;
+    Console.WriteLine("=========================================");
+    Console.WriteLine(usingFallbackModel
+        ? "      FALLBACK MODEL LOADED SUCCESSFULLY "
+        : "        MODEL LOADED SUCCESSFULLY        ");
+    Console.WriteLine("=========================================");
+    Console.ResetColor();
+    Console.WriteLine($"Model Path:      {piperModelPath}");
+    Console.WriteLine($"Sample Rate:     {piperConfig.Audio.SampleRate} Hz");
+    Console.WriteLine($"Espeak Voice:    {piperConfig.Espeak.Voice}");
+    Console.WriteLine($"Noise Scale:     {piperConfig.Inference.NoiseScale}");
+    Console.WriteLine($"Length Scale:    {piperConfig.Inference.LengthScale}");
+    Console.WriteLine($"Noise W:         {piperConfig.Inference.NoiseW}");
+    Console.WriteLine($"Total Phonemes:  {piperConfig.PhonemeIdMap.Count} unique sounds mapped");
+    Console.WriteLine("=========================================\n");
+}
 // =================================================================
 // SERVICE REGISTRATION (Dependency Injection)
 // =================================================================
@@ -210,17 +243,11 @@ builder.Services.AddSingleton(rateLimitConfig);
 builder.Services.AddSingleton(phonemizerConfig);
 builder.Services.AddSingleton(nativeAudioDependencies);
 // Only wire up the heavy services if the base Piper model was successfully loaded
-if (piperConfig != null && piperModelPath != null)
+if (piperConfig != null && piperModelPath != null && readyPiper != null && readyPhonemizer != null)
 {
-    if (!nativeAudioDependencies.EspeakAvailable)
-    {
-        throw new InvalidOperationException(
-            "eSpeak NG is required by the phonemizer but its native library was not found. " +
-            "Install eSpeak NG using your system package manager or set TSUBAKI_ESPEAK_LIBRARY.");
-    }
     builder.Services.AddSingleton(piperConfig); // Make Piper config globally available
 
-    var phonemizer = new PiperPhonemizer(piperConfig, bootstrapLoggerFactory.CreateLogger<PiperPhonemizer>());
+    var phonemizer = readyPhonemizer;
     builder.Services.AddSingleton<IPhonemizer>(phonemizer);
 
     string phoibleDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "PHOIBLE"));
@@ -230,15 +257,7 @@ if (piperConfig != null && piperModelPath != null)
 
     var textChunker = new TextChunker(chunkerConfig, chunkerRules, piperConfig.PhonemeIdMap, fallbackMapper.Adapter);
     builder.Services.AddSingleton(textChunker);
-    var runner = new PiperRunner(
-     piperModelPath,
-     piperConfig,
-     phonemizer,
-     onnxConfig,
-     hardwareConfig,
-     modelConfig,
-     bootstrapLoggerFactory.CreateLogger<PiperRunner>(),
-     openVoiceEnabled: clonerConfig.EnableCloning);
+    var runner = readyPiper;
     // A factory transfers ownership of the preloaded model to the application host.
     builder.Services.AddSingleton(_ => runner);
 
@@ -672,3 +691,17 @@ if (!string.IsNullOrEmpty(url))
 startupWarmup.Complete();
 // Block the main thread so the server continues running until interrupted
 await app.WaitForShutdownAsync();
+
+static bool ValidatePiperPhonemeType(PiperConfig config)
+{
+    if (string.Equals(config.PhonemeType?.Trim(), PiperConfig.SupportedPhonemeType,
+        StringComparison.OrdinalIgnoreCase)) return true;
+
+    string unsupportedType = config.PhonemeType is null ? "<null>" : $"'{config.PhonemeType}'";
+    Console.ForegroundColor = ConsoleColor.Yellow;
+    Console.WriteLine($"[WARNING] Unsupported phoneme_type: {unsupportedType}. Supported phoneme_type: espeak. Server startup stopped.");
+    Console.ResetColor();
+    Environment.ExitCode = 1;
+    StartupFailurePause.WaitForKey();
+    return false;
+}

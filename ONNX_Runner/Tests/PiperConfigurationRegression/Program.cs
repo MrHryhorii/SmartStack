@@ -180,10 +180,21 @@ if (args.Length > 0)
             Check($"Startup accepts supported or legacy phoneme_type ({type ?? "absent"})", () =>
             {
                 File.WriteAllText(primaryConfigPath, type is null ? "{}" : JsonSerializer.Serialize(new { phoneme_type = type }));
-                var (ExitCode, Output) = RunServer();
-                Require(Output.Contains("MODEL LOADED SUCCESSFULLY") &&
+                // A known configuration error proves the guard accepted the frontend without loading a dummy ONNX file.
+                var (ExitCode, Output) = RunServer(probeSupportedFrontend: true);
+                Require(Output.Contains("Invalid server setting 'DspSettings:DefaultVolume'") &&
                     !Output.Contains("Unsupported phoneme_type:"), "Supported frontend was rejected. " + Output);
             });
+
+        Check("Startup rejects unsupported fallback after primary ONNX initialization fails", () =>
+        {
+            File.WriteAllText(primaryConfigPath, """{"phoneme_type":"espeak"}""");
+            File.WriteAllText(Path.Combine(fallbackDirectory, "fallback.onnx.json"), """{"phoneme_type":"text"}""");
+            var (ExitCode, Output) = RunServer();
+            Require(ExitCode == 1 && Output.Contains("Primary Piper model unavailable") &&
+                Output.Contains("Unsupported phoneme_type: 'text'") && !Output.Contains("LOADED SUCCESSFULLY"),
+                "A replacement frontend bypassed the guard after failed ONNX initialization. " + Output);
+        });
 
         Check("Startup rejects unsupported cached fallback before initialization", () =>
         {
@@ -200,7 +211,7 @@ if (args.Length > 0)
         File.WriteAllText(primaryConfigPath, """{"phoneme_type":"text"}""");
         StartupPauseChecks.Run(serverPath, dotnetHost, fixtureRoot, Check);
 
-        (int ExitCode, string Output) RunServer()
+        (int ExitCode, string Output) RunServer(bool probeSupportedFrontend = false)
         {
             var start = new ProcessStartInfo(dotnetHost)
             {
@@ -212,6 +223,11 @@ if (args.Length > 0)
             start.ArgumentList.Add(serverPath);
             start.ArgumentList.Add("--contentRoot");
             start.ArgumentList.Add(fixtureRoot);
+            if (probeSupportedFrontend)
+            {
+                start.ArgumentList.Add("--DspSettings:DefaultVolume");
+                start.ArgumentList.Add("5");
+            }
             start.Environment["DOTNET_ENVIRONMENT"] = "Production";
             start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
             start.Environment["DOTNET_DbgEnableMiniDump"] = "0";

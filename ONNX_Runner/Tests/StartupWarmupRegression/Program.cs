@@ -168,6 +168,12 @@ if (voicesIndex >= 0)
     if (args.Length <= voicesIndex + 2) throw new ArgumentException("Usage: --voices <results-directory> <eSpeak-directory>");
     await VoiceLoadingChecks.Run(checks, Path.GetFullPath(args[voicesIndex + 1]), Path.GetFullPath(args[voicesIndex + 2]));
 }
+int modelsIndex = Array.IndexOf(args, "--models");
+if (modelsIndex >= 0)
+{
+    if (args.Length <= modelsIndex + 2) throw new ArgumentException("Usage: --models <results-directory> <eSpeak-directory>");
+    await PiperFallbackChecks.Run(checks, Path.GetFullPath(args[modelsIndex + 1]), Path.GetFullPath(args[modelsIndex + 2]));
+}
 int reportIndex = Array.IndexOf(args, "--report");
 if (reportIndex >= 0) File.WriteAllText(args[reportIndex + 1], JsonSerializer.Serialize(new { checks.Total, checks.Failures, checks.Evidence }, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks.Total, checks.Failures }));

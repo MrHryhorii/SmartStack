@@ -62,7 +62,7 @@ internal static class VoiceLoadingChecks
         finally { Directory.Delete(root, true); }
     }
 
-    private static void PrepareApplication(string root, string espeakDirectory)
+    internal static void PrepareApplication(string root, string espeakDirectory)
     {
         string source = Path.GetDirectoryName(typeof(SpeechSynthesisService).Assembly.Location)!;
         foreach (string file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(root, Path.GetFileName(file)));
@@ -131,7 +131,7 @@ internal static class VoiceLoadingChecks
         foreach (string directory in Directory.GetDirectories(source)) CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
     }
 
-    private sealed class Host : IAsyncDisposable
+    internal sealed class Host : IAsyncDisposable
     {
         private readonly Process _process;
         private readonly Task<string> _output, _error;
@@ -145,7 +145,8 @@ internal static class VoiceLoadingChecks
             _output = process.StandardOutput.ReadToEndAsync(); _error = process.StandardError.ReadToEndAsync();
         }
 
-        internal static async Task<Host> Start(string root, string logPath)
+        internal static async Task<Host> Start(string root, string logPath,
+            IReadOnlyDictionary<string, string>? overrides = null, bool requireSynthesis = true)
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -171,6 +172,8 @@ internal static class VoiceLoadingChecks
                 ["ModelSettings:ExactConfigFilePath"] = Path.Combine(root, "Model", "fixture.onnx.json"),
                 ["ModelSettings:AutoDownloadFallbackModel"] = "false"
             };
+            if (overrides != null)
+                foreach (var (key, value) in overrides) settings[key] = value;
             foreach (var (key, value) in settings) { start.ArgumentList.Add("--" + key); start.ArgumentList.Add(value); }
             var process = Process.Start(start) ?? throw new InvalidOperationException("The server process did not start.");
             var host = new Host(process, new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(5) }, logPath);
@@ -182,7 +185,8 @@ internal static class VoiceLoadingChecks
                     if (process.HasExited) throw new InvalidOperationException("The server exited before readiness; see " + logPath);
                     try
                     {
-                        if ((await host.Status()).GetProperty("synthesisReady").GetBoolean()) return host;
+                        JsonElement status = await host.Status();
+                        if (!requireSynthesis || status.GetProperty("synthesisReady").GetBoolean()) return host;
                     }
                     catch (HttpRequestException) { }
                     await Task.Delay(50);
