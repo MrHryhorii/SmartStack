@@ -160,6 +160,8 @@ await checks.RunAsync("Canceled startup closes its reserved markers without send
     Checks.Require(!IsStartup(state)(context.Request) && !Claim(state)(context.Request, out _), "Canceled startup left the reserved marker active.");
 });
 await ResponseChecks.Run(checks, runnerType, stateType);
+StartupLogChecks.Run(checks);
+HardwareLogChecks.Run(checks);
 int httpIndex = Array.IndexOf(args, "--http");
 if (httpIndex >= 0) await HttpChecks.Run(checks, Path.GetFullPath(args[httpIndex + 1]));
 int voicesIndex = Array.IndexOf(args, "--voices");

@@ -171,7 +171,7 @@ public partial class PiperRunner : IDisposable
         // CPU-ONLY BLOCK (Compiled if CpuOnly flag is used during build)
         // ====================================================================
 #else
-        logger.LogInformation("[HARDWARE] Lightweight CPU-only build detected. Skipping GPU checks.");
+        logger.LogDebug("[HARDWARE] Lightweight CPU-only build detected. Skipping GPU checks.");
 #endif
 
         // FALLBACK / CPU EXECUTION
@@ -418,7 +418,7 @@ public partial class PiperRunner : IDisposable
     private static partial void LogDmlLoaded(ILogger logger, int deviceId);
 
     /// <summary>Logs successful Piper loading on the selected WebGPU device.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "[HARDWARE] Piper Model loaded on GPU (WebGPU, Dawn adapter index: {AdapterIndex}, Sessions: {PoolSize})")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "[HARDWARE] Piper Model loaded on GPU (WebGPU, Dawn adapter: {AdapterIndex}, sessions: {PoolSize}).")]
     private static partial void LogWebGpuLoaded(ILogger logger, int adapterIndex, int poolSize);
 
     /// <summary>Reports the automatic CPU routing used to preserve OpenVoice's configured WebGPU adapter.</summary>

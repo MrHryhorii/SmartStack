@@ -39,7 +39,7 @@ public class BaseVoiceGenerator(
         string textToSpeak = ResolveReferenceText(normalizedVoice, out string resolvedCode);
 
         Console.ForegroundColor = ConsoleColor.Cyan;
-        Console.WriteLine($"\n[AUTO-BASE] Generating baseline footprint for model language: '{configuredVoice}'...");
+        Console.WriteLine($"[AUTO-BASE] Generating baseline footprint for model language: '{configuredVoice}'...");
 
         if (resolvedCode == "fallback")
         {
@@ -144,7 +144,6 @@ public class BaseVoiceGenerator(
 
         Console.WriteLine("[AUTO-BASE] Dynamic base footprint successfully calculated and stored in memory.");
         Console.ResetColor();
-        Console.WriteLine();
     }
 
     /// <summary>Chooses a reference passage by exact voice code, progressively shorter parent codes, then the fallback.</summary>

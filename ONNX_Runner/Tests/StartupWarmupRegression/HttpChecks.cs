@@ -116,7 +116,9 @@ internal static class HttpChecks
             try
             {
                 process.Start(); process.BeginOutputReadLine(); process.BeginErrorReadLine();
-                await host.WaitFor(() => host.Text.Contains("TSUBAKI TTS ENGINE IS READY", StringComparison.Ordinal), TimeSpan.FromSeconds(180));
+                string readyBanner = profile == "missing-model"
+                    ? "SERVER READY - SYNTHESIS UNAVAILABLE" : "TSUBAKI TTS ENGINE IS READY";
+                await host.WaitFor(() => host.Text.Contains(readyBanner, StringComparison.Ordinal), TimeSpan.FromSeconds(180));
                 Console.WriteLine("HTTP warm-up ready: " + profile);
                 return host;
             }

@@ -62,7 +62,7 @@ internal static class StartupWarmup
             var openVoice = cloner.EnableCloning ? services.GetService<OpenVoiceRunner>() : null;
             Pass[] passes = CreatePasses(mp3Available, openVoice?.VoiceLibrary.Keys ?? Enumerable.Empty<string>());
             using var client = new HttpClient();
-            Console.WriteLine("\n[SYSTEM] Starting two pipeline warm-up requests...");
+            Console.WriteLine("[SYSTEM] Starting two pipeline warm-up requests...");
             for (int pass = 0; pass < passes.Length; pass++)
             {
                 cancellationToken.ThrowIfCancellationRequested();

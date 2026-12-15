@@ -62,6 +62,7 @@ using var bootstrapLoggerFactory = LoggerFactory.Create(lb =>
     });
     lb.AddConsoleFormatter<CleanConsoleFormatter, ConsoleFormatterOptions>();
 });
+var startupLog = new StartupConsoleLog(bootstrapLoggerFactory);
 
 // Add Swagger support for API documentation and easy testing
 builder.Services.AddEndpointsApiExplorer();
@@ -182,9 +183,9 @@ for (int attempt = 0; attempt < 2; attempt++)
         if (piperConfig == null || piperModelPath == null) break;
         if (attempt > 0 && !ValidatePiperPhonemeType(piperConfig)) return;
 
-        readyPhonemizer = new PiperPhonemizer(piperConfig, bootstrapLoggerFactory.CreateLogger<PiperPhonemizer>());
+        readyPhonemizer = new PiperPhonemizer(piperConfig, startupLog.CreateLogger<PiperPhonemizer>());
         readyPiper = new PiperRunner(piperModelPath, piperConfig, readyPhonemizer, onnxConfig,
-            hardwareConfig, modelConfig, bootstrapLoggerFactory.CreateLogger<PiperRunner>(),
+            hardwareConfig, modelConfig, startupLog.CreateLogger<PiperRunner>(),
             openVoiceEnabled: clonerConfig.EnableCloning);
         break;
     }
@@ -210,6 +211,7 @@ if (piperConfig == null || piperModelPath == null)
 else
 {
     // Announce success only after the actual ONNX session is available for reuse by DI.
+    Console.WriteLine();
     Console.ForegroundColor = ConsoleColor.Green;
     Console.WriteLine("=========================================");
     Console.WriteLine(usingFallbackModel
@@ -267,6 +269,27 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
     var mixedEspeak = new EspeakWrapper(dataPath, piperConfig.Espeak.Voice ?? EspeakConfig.DefaultVoice);
     builder.Services.AddSingleton(mixedEspeak);
     // =================================================================
+    // PHONEMIZER & LANGUAGE DETECTION SETUP
+    // =================================================================
+    MixedLanguagePhonemizer? mixedPhonemizer = null;
+
+    if (phonemizerConfig != null && phonemizerConfig.UseLanguageDetector)
+    {
+        mixedPhonemizer = new MixedLanguagePhonemizer(
+            phonemizerConfig,
+            piperConfig.Espeak.Voice ?? EspeakConfig.DefaultVoice,
+            startupLog.CreateLogger<MixedLanguagePhonemizer>(),
+            textChunker
+        );
+        builder.Services.AddSingleton(mixedPhonemizer);
+    }
+
+    var unifiedPhonemizer = new UnifiedPhonemizer(mixedEspeak, punctuationMapper, piperConfig,
+        mixedPhonemizer, fallbackMapper, phonemizerConfig);
+    builder.Services.AddSingleton(unifiedPhonemizer);
+
+    Console.WriteLine();
+    // =================================================================
     // OPENVOICE (CLONER) CHECK & AUTO-DOWNLOAD
     // =================================================================
     string clonerDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Cloner"));
@@ -284,7 +307,7 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
         (!File.Exists(extractPath) || !File.Exists(colorPath) || !File.Exists(toneJsonPath)))
     {
         Console.ForegroundColor = ConsoleColor.Yellow;
-        Console.WriteLine("\n[INFO] OpenVoice model files are missing locally.");
+        Console.WriteLine("[INFO] OpenVoice model files are missing locally.");
         Console.WriteLine("[INFO] Downloading missing OpenVoice model files from Hugging Face...");
         Console.ResetColor();
         string baseUrl = "https://huggingface.co/Hinotsuba/OpenVoice-ONNX-v2/resolve/main/";
@@ -314,7 +337,7 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
                     : InferenceConcurrencyLimits.ForBackend(runner.IsUsingGPU, runner.ConcurrencyCapacity,
                         hardwareConfig, onnxConfig, Math.Max(1, Environment.ProcessorCount));
                 var openVoice = new OpenVoiceRunner(extractPath, colorPath, toneConfig, onnxConfig,
-                    hardwareConfig, bootstrapLoggerFactory.CreateLogger<OpenVoiceRunner>(), cloningLimit);
+                    hardwareConfig, startupLog.CreateLogger<OpenVoiceRunner>(), cloningLimit);
                 pendingOpenVoice = openVoice;
                 var audioProc = new AudioProcessor(toneConfig);
 
@@ -336,7 +359,7 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
 
                         // Keep every preparation step inside this reference's failure boundary.
                         Console.ForegroundColor = ConsoleColor.DarkYellow;
-                        Console.WriteLine($"\n[VOICE] processing: {voiceName}...");
+                        Console.WriteLine($"[VOICE] processing: {voiceName}...");
                         Console.ResetColor();
                         int targetRate = toneConfig.Data.SamplingRate;
                         var normalizedAudio = audioProc.LoadAndNormalizeWav(wavPath, targetRate);
@@ -359,7 +382,7 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
                         openVoice.SaveVoiceFingerprint(fingerprintPath, fingerprint, clonerConfig.ReferenceAudioTargetLufs);
 
                         Console.ForegroundColor = ConsoleColor.Green;
-                        Console.WriteLine($"   [SUCCESS] Fingerprint saved: {voiceName}.voice");
+                        Console.WriteLine($"[VOICE] Fingerprint saved: {voiceName}.voice");
                         Console.ResetColor();
                     }
                     catch (Exception ex)
@@ -393,13 +416,9 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
                         Console.ResetColor();
                     }
                 }
-                if (voiceFiles.Length > 0) Console.WriteLine();
                 // Register cloner services
                 builder.Services.AddSingleton(_ => openVoice);
                 builder.Services.AddSingleton(audioProc);
-                Console.WriteLine(clonerConfig.ParallelChunks
-                    ? "[SYSTEM] Voice cloning: ParallelChunks=true | focus: total synthesis time"
-                    : "[SYSTEM] Voice cloning: ParallelChunks=false | focus: first audio");
                 pendingOpenVoice = null;
             }
         }
@@ -423,25 +442,6 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
     {
         Console.WriteLine("[SYSTEM] Voice cloning is disabled by ClonerSettings.EnableCloning.");
     }
-    // =================================================================
-    // PHONEMIZER & LANGUAGE DETECTION SETUP
-    // =================================================================
-    MixedLanguagePhonemizer? mixedPhonemizer = null;
-
-    if (phonemizerConfig != null && phonemizerConfig.UseLanguageDetector)
-    {
-        mixedPhonemizer = new MixedLanguagePhonemizer(
-            phonemizerConfig,
-            piperConfig.Espeak.Voice ?? EspeakConfig.DefaultVoice,
-            bootstrapLoggerFactory.CreateLogger<MixedLanguagePhonemizer>(),
-            textChunker
-        );
-        builder.Services.AddSingleton(mixedPhonemizer);
-    }
-
-    var unifiedPhonemizer = new UnifiedPhonemizer(mixedEspeak, punctuationMapper, piperConfig,
-        mixedPhonemizer, fallbackMapper, phonemizerConfig);
-    builder.Services.AddSingleton(unifiedPhonemizer);
 }
 // =================================================================
 // CORS & RATE LIMITING SETUP
@@ -503,7 +503,7 @@ builder.Services.AddSingleton(sp =>
         {
             // GPU: Combines the engine's technical concurrency limit (Capacity)
             // with the user-defined concurrency limit from config (Policy) to prevent OOM.
-            Console.WriteLine($"[SYSTEM] Running on GPU. Explicit Limit applied: {cr} concurrent tasks.");
+            Console.WriteLine($"[SYSTEM] GPU request limit: {cr} concurrent tasks (configured).");
         }
         else
         {
@@ -516,15 +516,15 @@ builder.Services.AddSingleton(sp =>
                 int effectiveIntraThreads = InferenceConcurrencyLimits.CpuIntraThreads(
                     onnxConfig.Cpu.IntraOpNumThreads, logicalProcessors);
                 Console.WriteLine(
-                    $"[SYSTEM] Running on CPU ({logicalProcessors} logical processors, " +
-                    $"{effectiveIntraThreads} intra-op threads/request). Auto-Limit applied: {cr} concurrent tasks.");
+                    $"[SYSTEM] CPU request limit: {cr} concurrent tasks " +
+                    $"(automatic; {effectiveIntraThreads} intra-op threads/request).");
             }
             else
             {
                 // Explicit values remain user policy; only clamp impossible values to the
                 // number of logical processors and the engine's technical capacity.
                 Console.WriteLine(
-                    $"[SYSTEM] Running on CPU ({logicalProcessors} logical processors). Custom Limit applied: {cr} concurrent tasks.");
+                    $"[SYSTEM] CPU request limit: {cr} concurrent tasks (configured).");
             }
         }
     }
@@ -538,26 +538,6 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton<SpeechSynthesisService>();
 await using var app = builder.Build();
 
-// =================================================================
-// ENABLE STATIC FILES (WEB UI HOSTING)
-// =================================================================
-// These middlewares allow ASP.NET to serve index.html from the 'wwwroot' folder
-app.UseDefaultFiles();
-app.UseStaticFiles();
-if (app.Environment.IsDevelopment())
-{
-    // Serve the OpenAPI spec at /openapi/v1.json instead of the default /swagger/v1/swagger.json
-    // for better consistency with our API versioning and cleaner URLs.
-    app.MapOpenApi();
-    app.UseSwaggerUI(options =>
-    {
-        // Point Swagger UI to the custom OpenAPI endpoint that we serve,
-        // which is more intuitive and consistent with our API versioning.
-        options.SwaggerEndpoint("/openapi/v1.json", "Tsubaki API v1");
-    });
-}
-app.UseCors("DynamicCorsPolicy");
-app.UseRateLimiter();
 // =================================================================
 // AUTOMATIC BASE FINGERPRINT GENERATION
 // =================================================================
@@ -581,6 +561,9 @@ using (var scope = app.Services.CreateScope())
             openVoiceSvc.UnloadExtractor();
             // Pre-warm the color converter with the base fingerprint to reduce latency on the first cloning request
             openVoiceSvc.WarmUpColorConverter();
+            Console.WriteLine(clonerConfig.ParallelChunks
+                ? "[SYSTEM] Voice cloning: ParallelChunks=true | focus: total synthesis time"
+                : "[SYSTEM] Voice cloning: ParallelChunks=false | focus: first audio");
         }
         catch (Exception ex)
         {
@@ -594,6 +577,30 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+// Resolve the existing admission gate before listening so its diagnostic precedes warm-up.
+Console.WriteLine();
+_ = app.Services.GetRequiredService<SemaphoreSlim>();
+
+// =================================================================
+// ENABLE STATIC FILES (WEB UI HOSTING)
+// =================================================================
+// These middlewares allow ASP.NET to serve index.html from the 'wwwroot' folder
+app.UseDefaultFiles();
+app.UseStaticFiles();
+if (app.Environment.IsDevelopment())
+{
+    // Serve the OpenAPI spec at /openapi/v1.json instead of the default /swagger/v1/swagger.json
+    // for better consistency with our API versioning and cleaner URLs.
+    app.MapOpenApi();
+    app.UseSwaggerUI(options =>
+    {
+        // Point Swagger UI to the custom OpenAPI endpoint that we serve,
+        // which is more intuitive and consistent with our API versioning.
+        options.SwaggerEndpoint("/openapi/v1.json", "Tsubaki API v1");
+    });
+}
+app.UseCors("DynamicCorsPolicy");
+app.UseRateLimiter();
 // =================================================================
 // API ENDPOINTS
 // =================================================================
@@ -652,6 +659,7 @@ app.MapGet("/v1/health", InfoEndpoints.GetHealth)
 // =================================================================
 
 // Start the server in the background so Kestrel begins listening for requests
+startupLog.Complete();
 await app.StartAsync();
 string? url = app.Urls.FirstOrDefault(u => u.StartsWith("http://"));
 if (!string.IsNullOrEmpty(url))
@@ -670,9 +678,11 @@ if (!string.IsNullOrEmpty(url))
     }
     // Draw the ready banner and open the browser only after the pipeline is primed
     Console.WriteLine();
-    Console.ForegroundColor = ConsoleColor.Cyan;
+    Console.ForegroundColor = readyPiper != null ? ConsoleColor.Cyan : ConsoleColor.Yellow;
     Console.WriteLine("  ╔═════════════════════════════════════════════════════╗");
-    Console.WriteLine("  ║             TSUBAKI TTS ENGINE IS READY             ║");
+    Console.WriteLine(readyPiper != null
+        ? "  ║             TSUBAKI TTS ENGINE IS READY             ║"
+        : "  ║        SERVER READY - SYNTHESIS UNAVAILABLE         ║");
     Console.WriteLine("  ╚═════════════════════════════════════════════════════╝");
     Console.ResetColor();
     Console.WriteLine($"    [Web Dashboard]       {baseUrl}");

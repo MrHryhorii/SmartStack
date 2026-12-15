@@ -11,9 +11,17 @@ namespace ONNX_Runner.Services.Inference;
 /// </summary>
 internal static partial class OnnxHardwareDiagnostics
 {
-    /// <summary>Logs the CPU architecture and logical processor count for a loaded component.</summary>
+    private static readonly HashSet<(string Provider, int DeviceId)> ReportedDevices = [];
+
+    /// <summary>Logs component placement, including shared CPU details only on first use.</summary>
     public static void LogCpuDevice(ILogger logger, string component)
     {
+        if (!logger.IsEnabled(LogLevel.Information)) return;
+        if (!TryReportDevice("CPU", -1))
+        {
+            LogCpuLoadedBrief(logger, component);
+            return;
+        }
         LogCpuLoaded(
             logger,
             component,
@@ -24,11 +32,13 @@ internal static partial class OnnxHardwareDiagnostics
     /// <summary>Logs a loaded DirectML adapter, retaining its index when optional device metadata is unavailable.</summary>
     public static void LogDirectMlDevice(ILogger logger, string component, int adapterIndex)
     {
+        if (!logger.IsEnabled(LogLevel.Information)) return;
         if (TryGetDxgiAdapter(adapterIndex, out var hardwareDevice))
         {
-            LogDirectMlLoaded(
+            LogGpuDevice(
                 logger,
                 component,
+                "DirectML",
                 adapterIndex,
                 hardwareDevice.Vendor,
                 hardwareDevice.DeviceId);
@@ -38,17 +48,19 @@ internal static partial class OnnxHardwareDiagnostics
         // Session creation already succeeded with this DirectML adapter index.
         // Hardware metadata is diagnostic only, so never fail startup if ORT
         // cannot expose the matching DXGI device details.
-        LogDirectMlLoadedWithoutMetadata(logger, component, adapterIndex);
+        LogGpuDevice(logger, component, "DirectML", adapterIndex, null, null);
     }
 
     /// <summary>Logs a loaded CUDA device using its provider ordinal and available hardware metadata.</summary>
     public static void LogCudaDevice(ILogger logger, string component, int deviceId)
     {
+        if (!logger.IsEnabled(LogLevel.Information)) return;
         if (TryGetCudaDevice(deviceId, out var epDevice))
         {
-            LogCudaLoaded(
+            LogGpuDevice(
                 logger,
                 component,
+                "CUDA",
                 deviceId,
                 epDevice.HardwareDevice.Vendor,
                 epDevice.HardwareDevice.DeviceId);
@@ -58,7 +70,7 @@ internal static partial class OnnxHardwareDiagnostics
         // CUDA's deviceId is the actual CUDA ordinal passed to the provider.
         // Some ONNX Runtime builds do not expose a matching OrtEpDevice entry,
         // so keep the ordinal instead of guessing physical-device metadata.
-        LogCudaLoadedWithoutMetadata(logger, component, deviceId);
+        LogGpuDevice(logger, component, "CUDA", deviceId, null, null);
     }
 
     /// <summary>Logs a loaded WebGPU adapter, using Linux PCI data when ONNX Runtime omits its vendor.</summary>
@@ -68,6 +80,7 @@ internal static partial class OnnxHardwareDiagnostics
         int adapterIndex,
         OrtEpDevice epDevice)
     {
+        if (!logger.IsEnabled(LogLevel.Information)) return;
         OrtHardwareDevice hardwareDevice = epDevice.HardwareDevice;
         string vendor = hardwareDevice.Vendor;
 
@@ -76,12 +89,31 @@ internal static partial class OnnxHardwareDiagnostics
             vendor = TryGetLinuxPciVendor(hardwareDevice.DeviceId) ?? "Unknown";
         }
 
-        LogWebGpuLoaded(
+        LogGpuDevice(
             logger,
             component,
+            "WebGPU",
             adapterIndex,
             vendor,
             hardwareDevice.DeviceId);
+    }
+
+    // Provider ordinals identify routes; equal PCI model IDs do not identify the same physical adapter.
+    private static bool TryReportDevice(string provider, int deviceId)
+    {
+        lock (ReportedDevices) return ReportedDevices.Add((provider, deviceId));
+    }
+
+    private static void LogGpuDevice(ILogger logger, string component, string provider, int deviceId,
+        string? vendor, uint? hardwareDeviceId)
+    {
+        if (hardwareDeviceId is null || !TryReportDevice(provider, deviceId))
+        {
+            LogGpuLoadedBrief(logger, component, provider, deviceId);
+            return;
+        }
+        LogGpuLoadedWithMetadata(logger, component, provider, deviceId,
+            string.IsNullOrWhiteSpace(vendor) ? "Unknown" : vendor, hardwareDeviceId.Value);
     }
 
     /// <summary>Looks up an unambiguous Linux PCI vendor for a hardware device ID; returns null when unavailable.</summary>
@@ -267,64 +299,47 @@ internal static partial class OnnxHardwareDiagnostics
             out deviceId);
     }
 
-    /// <summary>Emits the CPU load message through the source-generated logger.</summary>
+    /// <summary>Emits shared CPU details with the first loaded component.</summary>
+#if USE_CUDA || USE_DML || USE_WEBGPU
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "[HARDWARE] {Component} loaded successfully on CPU (Architecture: {Architecture}, Logical Processors: {LogicalProcessors})")]
+        Message = "[HARDWARE] {Component} loaded on CPU (Architecture: {Architecture}, Logical Processors: {LogicalProcessors}).")]
+#else
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "[HARDWARE] {Component} loaded on CPU (CPU-only build, Architecture: {Architecture}, Logical Processors: {LogicalProcessors}).")]
+#endif
     private static partial void LogCpuLoaded(
         ILogger logger,
         string component,
         Architecture architecture,
         int logicalProcessors);
 
-    /// <summary>Emits DirectML adapter identity and hardware metadata.</summary>
+    /// <summary>Emits CPU placement without repeating machine details.</summary>
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "[HARDWARE] {Component} loaded successfully on GPU (DirectML, Adapter: {AdapterIndex}, Vendor: {Vendor}, HardwareDeviceId: {HardwareDeviceId})")]
-    private static partial void LogDirectMlLoaded(
-        ILogger logger,
-        string component,
-        int adapterIndex,
-        string vendor,
-        uint hardwareDeviceId);
+        Message = "[HARDWARE] {Component} loaded on CPU.")]
+    private static partial void LogCpuLoadedBrief(ILogger logger, string component);
 
-    /// <summary>Emits the DirectML adapter index when hardware metadata is unavailable.</summary>
+    /// <summary>Emits GPU placement and the device's first available hardware details.</summary>
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "[HARDWARE] {Component} loaded successfully on GPU (DirectML, Adapter: {AdapterIndex})")]
-    private static partial void LogDirectMlLoadedWithoutMetadata(
+        Message = "[HARDWARE] {Component} loaded on GPU ({Provider}:{DeviceId}, Vendor: {Vendor}, Hardware ID: 0x{HardwareDeviceId:X4}).")]
+    private static partial void LogGpuLoadedWithMetadata(
         ILogger logger,
         string component,
-        int adapterIndex);
-
-    /// <summary>Emits CUDA device identity and hardware metadata.</summary>
-    [LoggerMessage(
-        Level = LogLevel.Information,
-        Message = "[HARDWARE] {Component} loaded successfully on GPU (CUDA, Device ID: {DeviceId}, Vendor: {Vendor}, HardwareDeviceId: {HardwareDeviceId})")]
-    private static partial void LogCudaLoaded(
-        ILogger logger,
-        string component,
+        string provider,
         int deviceId,
         string vendor,
         uint hardwareDeviceId);
 
-    /// <summary>Emits the CUDA ordinal when hardware metadata is unavailable.</summary>
+    /// <summary>Retains provider and adapter identity for each component without duplicate hardware details.</summary>
     [LoggerMessage(
         Level = LogLevel.Information,
-        Message = "[HARDWARE] {Component} loaded successfully on GPU (CUDA, Device ID: {DeviceId})")]
-    private static partial void LogCudaLoadedWithoutMetadata(
+        Message = "[HARDWARE] {Component} loaded on GPU ({Provider}:{DeviceId}).")]
+    private static partial void LogGpuLoadedBrief(
         ILogger logger,
         string component,
+        string provider,
         int deviceId);
-
-    /// <summary>Emits WebGPU adapter identity and hardware metadata.</summary>
-    [LoggerMessage(
-        Level = LogLevel.Information,
-        Message = "[HARDWARE] {Component} loaded successfully on GPU (WebGPU, Adapter: {AdapterIndex}, Vendor: {Vendor}, HardwareDeviceId: {HardwareDeviceId})")]
-    private static partial void LogWebGpuLoaded(
-        ILogger logger,
-        string component,
-        int adapterIndex,
-        string vendor,
-        uint hardwareDeviceId);
 }

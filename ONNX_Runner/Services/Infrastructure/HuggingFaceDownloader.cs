@@ -21,11 +21,12 @@ public static class HuggingFaceDownloader
     }
 
     /// <summary>
-    /// Downloads a file asynchronously and displays a live progress bar in the console.
+    /// Downloads a file asynchronously and displays live progress only in an interactive console.
     /// The completed file is moved into place only after the download succeeds.
     /// </summary>
     public static async Task DownloadFileAsync(string fileUrl, string destinationPath, string fileName, string modelDescription)
     {
+        bool interactiveOutput = !Console.IsOutputRedirected;
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine($"\n[DOWNLOAD] Fetching {modelDescription} model ({fileName})...");
         Console.ResetColor();
@@ -52,7 +53,7 @@ public static class HuggingFaceDownloader
             response.EnsureSuccessStatusCode();
 
             long totalBytes = response.Content.Headers.ContentLength ?? -1L;
-            bool canReportProgress = totalBytes > 0;
+            bool canReportProgress = interactiveOutput && totalBytes > 0;
 
             long totalRead = 0L;
             var buffer = new byte[8192];
@@ -96,13 +97,15 @@ public static class HuggingFaceDownloader
             File.Move(partialPath, destinationPath, overwrite: true);
 
             Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine($"\n[SUCCESS] {fileName} downloaded successfully.");
+            if (interactiveOutput) Console.WriteLine();
+            Console.WriteLine($"[SUCCESS] {fileName} downloaded successfully.");
             Console.ResetColor();
         }
         catch (Exception ex)
         {
             Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine($"\n[ERROR] Failed to download {fileName}: {ex.Message}");
+            if (interactiveOutput) Console.WriteLine();
+            Console.WriteLine($"[ERROR] Failed to download {fileName}: {ex.Message}");
             Console.ResetColor();
 
             if (File.Exists(partialPath))

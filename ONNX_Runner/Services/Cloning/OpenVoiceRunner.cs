@@ -208,7 +208,7 @@ public partial class OpenVoiceRunner : IDisposable
         // CPU-ONLY BLOCK (Compiled if CpuOnly flag is used during build)
         // ====================================================================
 #else
-        logger.LogInformation("[HARDWARE] Lightweight CPU-only build detected. Skipping GPU checks.");
+        logger.LogDebug("[HARDWARE] Lightweight CPU-only build detected. Skipping GPU checks.");
 #endif
 
         // FALLBACK / CPU EXECUTION
@@ -360,12 +360,11 @@ public partial class OpenVoiceRunner : IDisposable
     /// <summary>Logs model configuration and tensor metadata during startup, before pooled sessions can be used concurrently.</summary>
     private void PrintModelMetadata()
     {
-        _logger.LogInformation("\n");
-        _logger.LogInformation("=========================================");
-        _logger.LogInformation("       OPENVOICE MODELS INSPECTION       ");
-        _logger.LogInformation("=========================================");
+        _logger.LogInformation("[OPENVOICE] Model: {SampleRate} Hz, {GinChannels} tone channels.",
+            _config.Data.SamplingRate, _config.Model.GinChannels);
+        if (!_logger.IsEnabled(LogLevel.Debug)) return;
 
-        _logger.LogInformation(">>> CONFIG SETTINGS:");
+        _logger.LogDebug(">>> OPENVOICE CONFIG SETTINGS:");
         LogSampleRate(_config.Data.SamplingRate);
         LogFilterLength(_config.Data.FilterLength);
         LogHopLength(_config.Data.HopLength);
@@ -388,24 +387,23 @@ public partial class OpenVoiceRunner : IDisposable
         {
             InspectSession("TONE COLOR CONVERTER", _sharedColorSession);
         }
-        _logger.LogInformation("\n");
     }
 
     // Logs ONNX input and output metadata for one session.
     private void InspectSession(string name, InferenceSession session)
     {
-        if (!_logger.IsEnabled(LogLevel.Information)) return;
+        if (!_logger.IsEnabled(LogLevel.Debug)) return;
 
         LogSessionName(name);
 
-        _logger.LogInformation("  Inputs:");
+        _logger.LogDebug("  Inputs:");
         foreach (var input in session.InputMetadata)
         {
             var shape = string.Join(" x ", input.Value.Dimensions.Select(d => d == -1 ? "Batch" : d.ToString()));
             LogTensorMetadata(input.Key, shape, input.Value.ElementType);
         }
 
-        _logger.LogInformation("  Outputs:");
+        _logger.LogDebug("  Outputs:");
         foreach (var output in session.OutputMetadata)
         {
             var shape = string.Join(" x ", output.Value.Dimensions.Select(d => d == -1 ? "Batch" : d.ToString()));
@@ -599,8 +597,7 @@ public partial class OpenVoiceRunner : IDisposable
                 ArrayPool<float>.Shared.Return(result.Buffer);
             }
             // If we reach this point without exceptions, the warmup is successful.
-            _logger.LogInformation("[AUTO-BASE] OpenVoice warmup complete. System is fully ready.");
-            _logger.LogInformation("\n");
+            _logger.LogInformation("[AUTO-BASE] OpenVoice Color Converter warm-up complete.");
         }
         catch (Exception ex)
         {
@@ -642,7 +639,7 @@ public partial class OpenVoiceRunner : IDisposable
     private static partial void LogDmlLoaded(ILogger logger, int deviceId);
 
     /// <summary>Logs successful OpenVoice loading on the selected WebGPU device.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "[HARDWARE] OpenVoice Models loaded on GPU (WebGPU, Dawn adapter index: {AdapterIndex}, Sessions: {PoolSize})")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "[HARDWARE] OpenVoice Models loaded on GPU (WebGPU, Dawn adapter: {AdapterIndex}, sessions: {PoolSize}).")]
     private static partial void LogWebGpuLoaded(ILogger logger, int adapterIndex, int poolSize);
 
     /// <summary>Logs GPU initialization failure with the device ID and original exception.</summary>
@@ -651,26 +648,26 @@ public partial class OpenVoiceRunner : IDisposable
 
 
     /// <summary>Logs the target audio sample rate declared by the tone model.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "  Target Sample Rate: {SampleRate} Hz")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "  Target Sample Rate: {SampleRate} Hz")]
     private partial void LogSampleRate(int sampleRate);
 
     /// <summary>Logs the tone model's FFT filter length.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "  Filter Length:      {FilterLength}")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "  Filter Length:      {FilterLength}")]
     private partial void LogFilterLength(int filterLength);
 
     /// <summary>Logs the tone model's analysis hop length.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "  Hop Length:         {HopLength}")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "  Hop Length:         {HopLength}")]
     private partial void LogHopLength(int hopLength);
 
     /// <summary>Logs the tone model's speaker embedding channel count.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "  Gin Channels:       {GinChannels}")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "  Gin Channels:       {GinChannels}")]
     private partial void LogGinChannels(int ginChannels);
 
     /// <summary>Logs one ONNX tensor's name, shape, and element type.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "    - {Name}: [{Shape}] ({ElementType})")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "    - {Name}: [{Shape}] ({ElementType})")]
     private partial void LogTensorMetadata(string name, string shape, Type elementType);
 
     /// <summary>Labels the following tensor metadata with its ONNX session name.</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = ">>> {SessionName}:")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = ">>> {SessionName}:")]
     private partial void LogSessionName(string sessionName);
 }
