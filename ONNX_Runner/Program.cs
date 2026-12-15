@@ -71,6 +71,7 @@ builder.Services.AddOpenApi();
 // Read the model directory configuration BEFORE attempting to load the model.
 // This prevents CrashLoopBackOff in Docker if the folder doesn't exist yet.
 var modelConfig = builder.Configuration.GetSection("ModelSettings").Get<ModelSettings>() ?? new ModelSettings();
+HuggingFaceDownloader.ConfigureTimeout(modelConfig.DownloadTimeoutSeconds);
 // =================================================================
 // MODEL LOADING & LOGGING
 // =================================================================

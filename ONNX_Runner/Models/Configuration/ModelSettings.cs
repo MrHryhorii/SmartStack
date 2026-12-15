@@ -1,10 +1,12 @@
 namespace ONNX_Runner.Models.Configuration;
 
 /// <summary>
-/// Configuration for locating the primary Piper TTS model.
+/// Configuration for locating Piper models and downloading model files.
 /// </summary>
 public class ModelSettings
 {
+    internal const int DefaultDownloadTimeoutSeconds = 180;
+
     /// <summary>
     /// The relative or absolute path to the directory containing the .onnx and .json model files.
     /// </summary>
@@ -37,6 +39,12 @@ public class ModelSettings
     /// Intended for non-interactive environments such as Docker.
     /// </summary>
     public bool AutoDownloadFallbackModel { get; set; }
+
+    /// <summary>
+    /// Timeout in seconds for response headers or body inactivity during Piper and OpenVoice downloads.
+    /// Zero and negative values disable the timeout.
+    /// </summary>
+    public int DownloadTimeoutSeconds { get; set; } = DefaultDownloadTimeoutSeconds;
 
     /// <summary>
     /// Preferred speaker key for multi-speaker Piper models.

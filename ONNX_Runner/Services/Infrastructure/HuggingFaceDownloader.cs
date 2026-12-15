@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ONNX_Runner.Models.Configuration;
 
 namespace ONNX_Runner.Services.Infrastructure;
 
@@ -14,18 +15,44 @@ public static class HuggingFaceDownloader
     /// <summary>Creates the shared model-download client with the project's identifying User-Agent.</summary>
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient();
+        var client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(ModelSettings.DefaultDownloadTimeoutSeconds)
+        };
         // A custom User-Agent identifies your project to the Hugging Face servers
         client.DefaultRequestHeaders.UserAgent.ParseAdd("ONNX-CSharp-Server/1.0");
         return client;
+    }
+
+    /// <summary>Sets model-download timeouts once at startup, before the first request.</summary>
+    public static void ConfigureTimeout(int timeoutSeconds)
+    {
+        const int maximumSeconds = int.MaxValue / 1000;
+        if (timeoutSeconds > maximumSeconds)
+        {
+            throw new InvalidOperationException(
+                $"Invalid server setting 'ModelSettings:DownloadTimeoutSeconds': must not exceed {maximumSeconds} seconds; zero or negative disables the timeout.");
+        }
+
+        _httpClient.Timeout = timeoutSeconds <= 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(timeoutSeconds);
     }
 
     /// <summary>
     /// Downloads a file asynchronously and displays live progress only in an interactive console.
     /// The completed file is moved into place only after the download succeeds.
     /// </summary>
-    public static async Task DownloadFileAsync(string fileUrl, string destinationPath, string fileName, string modelDescription)
+    public static Task DownloadFileAsync(string fileUrl, string destinationPath, string fileName, string modelDescription) =>
+        DownloadFileAsync(fileUrl, destinationPath, fileName, modelDescription, CancellationToken.None);
+
+    /// <summary>
+    /// Downloads with caller cancellation and a body inactivity timeout using the shared client's timeout.
+    /// Caller cancellation is propagated after partial-file cleanup; other failures are logged.
+    /// </summary>
+    public static async Task DownloadFileAsync(string fileUrl, string destinationPath, string fileName, string modelDescription,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         bool interactiveOutput = !Console.IsOutputRedirected;
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine($"\n[DOWNLOAD] Fetching {modelDescription} model ({fileName})...");
@@ -38,6 +65,9 @@ public static class HuggingFaceDownloader
         }
 
         string partialPath = destinationPath + ".partial";
+        TimeSpan inactivityTimeout = _httpClient.Timeout;
+        using var downloadCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationToken downloadToken = downloadCancellation.Token;
 
         try
         {
@@ -49,8 +79,12 @@ public static class HuggingFaceDownloader
             // CRITICAL ARCHITECTURE NOTE: HttpCompletionOption.ResponseHeadersRead
             // Ensures we start streaming the file chunks directly to the disk, rather than
             // downloading the entire model into RAM first.
-            using var response = await _httpClient.GetAsync(fileUrl, HttpCompletionOption.ResponseHeadersRead);
+            using var response = await _httpClient.GetAsync(fileUrl, HttpCompletionOption.ResponseHeadersRead, downloadToken);
             response.EnsureSuccessStatusCode();
+
+            // ResponseHeadersRead leaves the body outside HttpClient.Timeout.
+            // Refresh this deadline after each saved chunk so active large downloads can finish.
+            downloadCancellation.CancelAfter(inactivityTimeout);
 
             long totalBytes = response.Content.Headers.ContentLength ?? -1L;
             bool canReportProgress = interactiveOutput && totalBytes > 0;
@@ -59,7 +93,7 @@ public static class HuggingFaceDownloader
             var buffer = new byte[8192];
             var stopwatch = Stopwatch.StartNew();
 
-            await using (var contentStream = await response.Content.ReadAsStreamAsync())
+            await using (var contentStream = await response.Content.ReadAsStreamAsync(downloadToken))
             await using (var fileStream = new FileStream(
                 partialPath,
                 FileMode.Create,
@@ -70,14 +104,15 @@ public static class HuggingFaceDownloader
             {
                 while (true)
                 {
-                    int read = await contentStream.ReadAsync(buffer);
+                    int read = await contentStream.ReadAsync(buffer.AsMemory(), downloadToken);
                     if (read == 0)
                     {
                         break;
                     }
 
-                    await fileStream.WriteAsync(buffer.AsMemory(0, read));
+                    await fileStream.WriteAsync(buffer.AsMemory(0, read), downloadToken);
                     totalRead += read;
+                    downloadCancellation.CancelAfter(inactivityTimeout);
 
                     if (canReportProgress && stopwatch.ElapsedMilliseconds > 100)
                     {
@@ -86,8 +121,10 @@ public static class HuggingFaceDownloader
                     }
                 }
 
-                await fileStream.FlushAsync();
+                await fileStream.FlushAsync(downloadToken);
             }
+
+            downloadToken.ThrowIfCancellationRequested();
 
             if (canReportProgress)
             {
@@ -101,13 +138,26 @@ public static class HuggingFaceDownloader
             Console.WriteLine($"[SUCCESS] {fileName} downloaded successfully.");
             Console.ResetColor();
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            if (interactiveOutput) Console.WriteLine();
+            Console.WriteLine($"[DOWNLOAD] Cancelled: {fileName}.");
+            Console.ResetColor();
+            throw;
+        }
         catch (Exception ex)
         {
+            string reason = ex is OperationCanceledException && downloadCancellation.IsCancellationRequested
+                ? $"No download progress for {inactivityTimeout.TotalSeconds:0.###} s."
+                : ex.Message;
             Console.ForegroundColor = ConsoleColor.Red;
             if (interactiveOutput) Console.WriteLine();
-            Console.WriteLine($"[ERROR] Failed to download {fileName}: {ex.Message}");
+            Console.WriteLine($"[ERROR] Failed to download {fileName}: {reason}");
             Console.ResetColor();
-
+        }
+        finally
+        {
             if (File.Exists(partialPath))
             {
                 File.Delete(partialPath);

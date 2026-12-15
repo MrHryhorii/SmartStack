@@ -772,6 +772,8 @@ The normal model paths above remain the primary source. These settings only cont
 
 Downloaded fallback files are cached and reused on later starts.
 
+> `ModelSettings.DownloadTimeoutSeconds` sets the timeout for response headers and download inactivity for Piper fallback and OpenVoice files in seconds (`180` by default; `0` or a negative value disables it).
+
 ---
 
 ## Building From Source
