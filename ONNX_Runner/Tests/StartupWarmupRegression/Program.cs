@@ -176,6 +176,12 @@ if (modelsIndex >= 0)
     if (args.Length <= modelsIndex + 2) throw new ArgumentException("Usage: --models <results-directory> <eSpeak-directory>");
     await PiperFallbackChecks.Run(checks, Path.GetFullPath(args[modelsIndex + 1]), Path.GetFullPath(args[modelsIndex + 2]));
 }
+int downloadsIndex = Array.IndexOf(args, "--downloads");
+if (downloadsIndex >= 0)
+{
+    if (args.Length <= downloadsIndex + 2) throw new ArgumentException("Usage: --downloads <results-directory> <eSpeak-directory>");
+    await FallbackDownloadChecks.Run(checks, Path.GetFullPath(args[downloadsIndex + 1]), Path.GetFullPath(args[downloadsIndex + 2]));
+}
 int reportIndex = Array.IndexOf(args, "--report");
 if (reportIndex >= 0) File.WriteAllText(args[reportIndex + 1], JsonSerializer.Serialize(new { checks.Total, checks.Failures, checks.Evidence }, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks.Total, checks.Failures }));

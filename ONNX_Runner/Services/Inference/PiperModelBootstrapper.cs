@@ -36,32 +36,42 @@ public static class PiperModelBootstrapper
             return (null, null);
         }
 
-        Directory.CreateDirectory(fallbackDirectory);
-
-        if (!File.Exists(modelPath))
+        try
         {
-            await HuggingFaceDownloader.DownloadFileAsync(
-                settings.FallbackModelUrl,
-                modelPath,
-                FallbackModelFileName,
-                "Piper fallback");
+            Directory.CreateDirectory(fallbackDirectory);
+
+            if (!File.Exists(modelPath))
+            {
+                await HuggingFaceDownloader.DownloadFileAsync(
+                    settings.FallbackModelUrl,
+                    modelPath,
+                    FallbackModelFileName,
+                    "Piper fallback");
+            }
+
+            if (!File.Exists(configPath))
+            {
+                await HuggingFaceDownloader.DownloadFileAsync(
+                    settings.FallbackConfigUrl,
+                    configPath,
+                    FallbackConfigFileName,
+                    "Piper fallback");
+            }
+
+            if (!File.Exists(modelPath) || !File.Exists(configPath))
+            {
+                return (null, null);
+            }
+
+            return TryLoad(modelPath, configPath);
         }
-
-        if (!File.Exists(configPath))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await HuggingFaceDownloader.DownloadFileAsync(
-                settings.FallbackConfigUrl,
-                configPath,
-                FallbackConfigFileName,
-                "Piper fallback");
-        }
-
-        if (!File.Exists(modelPath) || !File.Exists(configPath))
-        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[ERROR] Failed to prepare fallback Piper model files: {ex.Message}");
+            Console.ResetColor();
             return (null, null);
         }
-
-        return TryLoad(modelPath, configPath);
     }
 
     /// <summary>Resolves fallback download permission without prompting in a non-interactive process.</summary>
