@@ -50,7 +50,11 @@ async Task Verify()
     var phonemizer = new UnifiedPhonemizer(espeak, punctuation, config, settings: new PhonemizerSettings { UseLanguageDetector = false });
     var chunker = new ChunkerSettings { MaxChunkLength = 4, EarlySplit = false, SentencePauseSeconds = 0 };
     using var gate = new SemaphoreSlim(1, 1);
-    var builder = WebApplication.CreateSlimBuilder();
+    // Keep the fixture independent of appsettings.json in the launch directory.
+    var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+    {
+        ContentRootPath = directory
+    });
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Services.AddSingleton(config).AddSingleton(piper).AddSingleton(phonemizer).AddSingleton(chunker)
