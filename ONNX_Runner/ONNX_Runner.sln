@@ -103,6 +103,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UrbanRegression", "Tests\Ur
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ModelDownloadRegression", "Tests\ModelDownloadRegression\ModelDownloadRegression.csproj", "{31300ED3-A535-48AD-83BB-7CEC4F2994A1}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PhonemizeCancellationRegression", "Tests\PhonemizeCancellationRegression\PhonemizeCancellationRegression.csproj", "{D79454AB-0961-4987-8660-347A4D8F1317}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -701,6 +703,18 @@ Global
 		{31300ED3-A535-48AD-83BB-7CEC4F2994A1}.Release|x64.Build.0 = Release|Any CPU
 		{31300ED3-A535-48AD-83BB-7CEC4F2994A1}.Release|x86.ActiveCfg = Release|Any CPU
 		{31300ED3-A535-48AD-83BB-7CEC4F2994A1}.Release|x86.Build.0 = Release|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Debug|x64.Build.0 = Debug|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Debug|x86.Build.0 = Debug|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Release|x64.ActiveCfg = Release|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Release|x64.Build.0 = Release|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Release|x86.ActiveCfg = Release|Any CPU
+		{D79454AB-0961-4987-8660-347A4D8F1317}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -754,6 +768,7 @@ Global
 		{3E5A7904-D1C5-4E27-8BBE-8CBEE5223993} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{E258A677-ABAE-4B91-96C5-387AC3EE6CF4} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{31300ED3-A535-48AD-83BB-7CEC4F2994A1} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{D79454AB-0961-4987-8660-347A4D8F1317} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {EBC3DFD5-4F7A-4871-BB61-992145E4237A}

@@ -112,12 +112,13 @@ public partial class UnifiedPhonemizer
         }
 
         /// <summary>Keeps direct phonemization on the same semantic boundaries without adding audio-size cuts.</summary>
-        internal PhonemeSequence ProcessRequest(bool captureAdaptations)
+        internal PhonemeSequence ProcessRequest(bool captureAdaptations, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int end = owner.FindSentenceEnd(input, 0, out _);
             if (end == input.Length)
                 return owner.ProcessText(input, forcedLanguage, captureAdaptations,
-                    _automatic ? new MixedLanguagePhonemizer.SentenceAnalysis(input.AsMemory()) : null);
+                    _automatic ? new MixedLanguagePhonemizer.SentenceAnalysis(input.AsMemory()) : null, cancellationToken);
 
             var output = new PhonemeOutput(Math.Max(64, input.Length * 2), captureAdaptations);
             try
@@ -125,6 +126,7 @@ public partial class UnifiedPhonemizer
                 int start = 0;
                 while (start < input.Length)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var source = input.AsMemory(start, end - start);
                     if (source.Span.IsWhiteSpace())
                     {
@@ -135,12 +137,13 @@ public partial class UnifiedPhonemizer
                         var analysis = _automatic
                             ? new MixedLanguagePhonemizer.SentenceAnalysis(source, _insideQuote)
                             : null;
-                        output.Append(owner.ProcessText(source.ToString(), forcedLanguage, captureAdaptations, analysis));
+                        output.Append(owner.ProcessText(source.ToString(), forcedLanguage, captureAdaptations, analysis, cancellationToken));
                         if (analysis != null) _insideQuote = analysis.InsideQuote;
                     }
                     start = end;
                     if (start < input.Length) end = owner.FindSentenceEnd(input, start, out _);
                 }
+                cancellationToken.ThrowIfCancellationRequested();
                 return output.Build();
             }
             finally { output.Dispose(); }

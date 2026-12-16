@@ -18,27 +18,28 @@ public partial class UnifiedPhonemizer
 
     // Language analysis has already finished. Emoji spelling cannot cast a new language vote.
     private bool TryAppendEmojiChunk(TextChunk chunk, int tokenIndex, List<TextChunk> tokens,
-        ref PhonemeOutput output, ref bool previousTechnicalSpeech)
+        ref PhonemeOutput output, ref bool previousTechnicalSpeech, CancellationToken cancellationToken)
     {
         int relative = EmojiTextRecognizer.FindNext(chunk.Text.AsSpan(), _punctuationMapper.Rules, out int length);
         if (relative < 0) return false;
 
         if (!_readEmojis)
         {
-            string text = RemoveEmojis(chunk.Text, relative, length);
-            AppendTextChunk(chunk with { Text = text }, tokenIndex, tokens, ref output, ref previousTechnicalSpeech);
+            string text = RemoveEmojis(chunk.Text, relative, length, cancellationToken);
+            AppendTextChunk(chunk with { Text = text }, tokenIndex, tokens, ref output, ref previousTechnicalSpeech, cancellationToken);
             return true;
         }
 
         int start = 0;
         while (relative >= 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int index = start + relative;
             if (index > start)
                 AppendTextChunk(chunk with { Text = chunk.Text[start..index] }, tokenIndex, tokens,
-                    ref output, ref previousTechnicalSpeech);
+                    ref output, ref previousTechnicalSpeech, cancellationToken);
 
-            AppendEmojiPhonemes(chunk.Text.Substring(index, length), ref output);
+            AppendEmojiPhonemes(chunk.Text.Substring(index, length), ref output, cancellationToken);
             // A skipped emoji still separates adjacent words or symbol descriptions.
             previousTechnicalSpeech = true;
             start = index + length;
@@ -47,19 +48,20 @@ public partial class UnifiedPhonemizer
 
         if (start < chunk.Text.Length)
             AppendTextChunk(chunk with { Text = chunk.Text[start..] }, tokenIndex, tokens,
-                ref output, ref previousTechnicalSpeech);
+                ref output, ref previousTechnicalSpeech, cancellationToken);
         return true;
     }
 
     // Keep normal phrase phonemization intact when spelling is disabled. Only insert a
     // separator where removal would otherwise concatenate two adjacent lexical words.
-    private string RemoveEmojis(string text, int relative, int length)
+    private string RemoveEmojis(string text, int relative, int length, CancellationToken cancellationToken)
     {
         var output = new StringBuilder(text.Length);
         bool separate = false;
         int start = 0;
         while (relative >= 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int index = start + relative;
             AppendPart(text.AsSpan(start, index - start));
             start = index + length;
@@ -80,12 +82,14 @@ public partial class UnifiedPhonemizer
     }
 
     /// <summary>Caches and appends emoji-name phonemes in the model voice, preserving silence for unsupported names.</summary>
-    private void AppendEmojiPhonemes(string emoji, ref PhonemeOutput output)
+    private void AppendEmojiPhonemes(string emoji, ref PhonemeOutput output, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (emoji.Length > EmojiCacheKeyLengthLimit || !_emojiCache.TryGetValue(emoji, out PhonemeSequence phonemes))
         {
             if (!_espeakWrapper.TryGetEmojiPhonemes(emoji, _modelEspeakVoice, out string nativeIpa))
                 throw new InvalidOperationException($"Failed to select configured eSpeak voice '{_modelEspeakVoice}' for emoji.");
+            cancellationToken.ThrowIfCancellationRequested();
             phonemes = CacheEmojiPhonemes(emoji, AdaptPhonemes(nativeIpa));
         }
         EspeakPhonemePartJoiner.Separate(output.Builder, phonemes.Text);

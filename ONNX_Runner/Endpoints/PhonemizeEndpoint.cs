@@ -19,8 +19,11 @@ public static class PhonemizeEndpoint
         [FromBody] PhonemizeRequest request,
         [FromServices] UnifiedPhonemizer unifiedPhonemizer,
         [FromServices] ApiSettings apiSettings,
-        [FromServices] TextChunker textChunker)
+        [FromServices] TextChunker textChunker,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         // =================================================================
         // REQUEST VALIDATION
         // =================================================================
@@ -32,6 +35,7 @@ public static class PhonemizeEndpoint
         // =================================================================
         // Apply the configured input length limit before language analysis and phonemization.
         request.Input = textChunker.TruncateInput(request.Input, apiSettings.MaxTextLength);
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(request.Input))
             return Results.BadRequest(new { error = "Input text is empty after applying MaxTextLength." });
 
@@ -41,12 +45,15 @@ public static class PhonemizeEndpoint
             // CPU-BOUND TASK OFFLOADING
             // =================================================================
             // Execute CPU-bound analysis and native phonemization on the thread pool.
-            string phonemes = await Task.Run(() => unifiedPhonemizer.GetPhonemes(request.Input));
+            string phonemes = await Task.Run(
+                () => unifiedPhonemizer.GetPhonemes(request.Input, null, cancellationToken), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
 
             return Results.Ok(new { text = request.Input, phonemes });
         }
         catch (Exception ex)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // Catch any unexpected parsing or dictionary mapping errors and return a clean HTTP 500
             return Results.Problem(detail: ex.Message, statusCode: 500);
         }

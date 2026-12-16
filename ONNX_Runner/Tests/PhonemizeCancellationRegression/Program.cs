@@ -1,0 +1,286 @@
+global using Microsoft.Extensions.Logging;
+global using Microsoft.AspNetCore.Http;
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using ONNX_Runner.Endpoints;
+using ONNX_Runner.Models.Configuration;
+using ONNX_Runner.Models.Inference;
+using ONNX_Runner.Models.Requests;
+using ONNX_Runner.Services.Text;
+using ONNX_Runner.Services.Text.Phonemization;
+
+int checks = 0, failures = 0;
+var evidence = new List<object>();
+MethodInfo endpoint = typeof(PhonemizeEndpoint).GetMethod(nameof(PhonemizeEndpoint.HandlePhonemizeRequest))!;
+MethodInfo? cancelable = typeof(UnifiedPhonemizer).GetMethod(nameof(UnifiedPhonemizer.GetPhonemes),
+    [typeof(string), typeof(string), typeof(CancellationToken)]);
+string directory = Path.Combine(Path.GetTempPath(), "Tsubaki-Phonemize-Cancel-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(directory);
+try
+{
+    foreach (bool detector in new[] { false, true })
+    {
+        foreach (string input in new[] { "Hello. Next!", "High-fantasy/sci-fi", "user_name config.prod.json",
+            "Hello \U0001F600 world.", "[[a.b!c?]]", "[[a]] Hello [[b]]. Next!", "Привіт. Hello!" })
+            await Check($"Successful response preserves phonemes; detector={detector}; input={input}", async () =>
+            {
+                var fixture = Create(detector);
+                string expected = fixture.Phonemizer.GetPhonemes(input);
+                IResult result = await Invoke(new() { Input = input }, fixture);
+                Require(result is IStatusCodeHttpResult { StatusCode: 200 } && result is IValueHttpResult,
+                    "A healthy request did not return HTTP 200.");
+                var value = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
+                Require(value.GetProperty("text").GetString() == input && value.GetProperty("phonemes").GetString() == expected,
+                    "Successful response changed text or phonemes.");
+                evidence.Add(new { Input = input, Detector = detector, Phonemes = expected });
+            });
+
+        await Check($"Pre-canceled endpoint performs no work; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            using var canceled = new CancellationTokenSource();
+            canceled.Cancel();
+            var request = new PhonemizeRequest { Input = "First. Second." };
+            await Canceled(Invoke(request, fixture, canceled.Token, new ApiSettings { MaxTextLength = 3 }));
+            Require(request.Input == "First. Second." && fixture.Bridge.Calls.IsEmpty,
+                "A pre-canceled request changed input or entered native work.");
+        });
+
+        foreach (string input in new[] { "", "[[a]]", "Hello." })
+            await Check($"Pre-canceled direct API stops before processing; detector={detector}; input={input}", async () =>
+            {
+                var fixture = Create(detector);
+                using var canceled = new CancellationTokenSource();
+                canceled.Cancel();
+                await Canceled(Task.Run(() => Convert(input, fixture.Phonemizer, canceled.Token)));
+            });
+
+        foreach (var (input, kind, reject) in new[]
+        {
+            ("First. Second. Third.", "text", false),
+            ("[[a]] First [[b]] Second.", "text", false),
+            ("user_name", "text", false),
+            ("___", "character", false),
+            ("\U0001F600\U0001F600\U0001F600", "emoji", false),
+            ("Hello.", "text", false),
+            ("Hello.", "text", true)
+        })
+            await Check($"Cancellation stops after the current bridge call; detector={detector}; kind={kind}; reject={reject}; input={input}", async () =>
+            {
+                var fixture = Create(detector);
+                using var cancellation = new CancellationTokenSource();
+                fixture.Bridge.RejectFirstVoice = reject;
+                fixture.Bridge.OnCall = _ => cancellation.Cancel();
+                await Canceled(Invoke(new() { Input = input }, fixture, cancellation.Token));
+                Require(fixture.Bridge.Calls.Count == 1 && fixture.Bridge.Calls.Single().Kind == kind,
+                    "Canceled work started another bridge call or missed the intended path.");
+            });
+
+        await Check($"An in-flight bridge call finishes before cancellation propagates; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            using var cancellation = new CancellationTokenSource();
+            using var release = new ManualResetEventSlim();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.Bridge.OnCall = _ =>
+            {
+                entered.TrySetResult();
+                Require(release.Wait(TimeSpan.FromSeconds(5)), "The bridge fixture was not released.");
+            };
+            Task<IResult> task = Invoke(new() { Input = "First. Second." }, fixture, cancellation.Token);
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                cancellation.Cancel();
+                Require(!task.IsCompleted, "Active native-boundary work was abandoned before returning.");
+            }
+            finally { release.Set(); }
+            await Canceled(task);
+            Require(fixture.Bridge.Calls.Count == 1, "Canceled work entered the next sentence.");
+            fixture.Bridge.OnCall = null;
+            IResult recovered = await Invoke(new() { Input = "Recovered." }, fixture);
+            Require(recovered is IStatusCodeHttpResult { StatusCode: 200 }, "One canceled request poisoned later requests.");
+        });
+        await Check($"Canceled and healthy requests keep independent tokens; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            using var cancellation = new CancellationTokenSource();
+            fixture.Bridge.OnCall = call =>
+            {
+                if (call.Text.Contains("Cancel", StringComparison.Ordinal)) cancellation.Cancel();
+            };
+            Task<IResult> canceled = Invoke(new() { Input = "Cancel this. Later." }, fixture, cancellation.Token);
+            Task<IResult> healthy = Invoke(new() { Input = "Healthy." }, fixture);
+            await Canceled(canceled);
+            IResult result = await healthy;
+            Require(result is IStatusCodeHttpResult { StatusCode: 200 } && result is IValueHttpResult,
+                "Another request inherited the canceled token.");
+            var value = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
+            Require(value.GetProperty("phonemes").GetString() == "Healthy."
+                && !fixture.Bridge.Calls.Any(call => call.Text.Contains("Later", StringComparison.Ordinal)),
+                "One request changed another's output or continued canceled work.");
+        });
+        await Check($"A bridge failure after request cancellation is not converted to HTTP 500; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            using var cancellation = new CancellationTokenSource();
+            fixture.Bridge.OnCall = _ =>
+            {
+                cancellation.Cancel();
+                throw new InvalidOperationException("Controlled failure after cancellation.");
+            };
+            await Canceled(Invoke(new() { Input = "Hello." }, fixture, cancellation.Token));
+        });
+    }
+
+    foreach (string input in new[] { "", "  " })
+        await Check("Invalid active input still returns HTTP 400", async () =>
+            Require(await Invoke(new() { Input = input }, Create(false)) is IStatusCodeHttpResult { StatusCode: 400 },
+                "Active invalid input lost its client error."));
+
+    await Check("Active bridge failures still return HTTP 500", async () =>
+    {
+        var fixture = Create(false);
+        fixture.Bridge.OnCall = _ => throw new InvalidOperationException("Controlled bridge failure.");
+        Require(await Invoke(new() { Input = "Hello." }, fixture) is IStatusCodeHttpResult { StatusCode: 500 },
+            "An unrelated processing error lost its server-error response.");
+    });
+    await Check("Unrelated OperationCanceledException remains a processing failure", async () =>
+    {
+        var fixture = Create(false);
+        fixture.Bridge.OnCall = _ => throw new OperationCanceledException("Unrelated cancellation.");
+        Require(await Invoke(new() { Input = "Hello." }, fixture) is IStatusCodeHttpResult { StatusCode: 500 },
+            "An unrelated cancellation was mistaken for a disconnected client.");
+    });
+    await Check("Input limits retain graphemes and raw-IPA interpretation", async () =>
+    {
+        var fixture = Create(false);
+        IResult result = await Invoke(new() { Input = "[[abcabc]]" }, fixture, limits: new ApiSettings { MaxTextLength = 7 });
+        var value = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
+        Require(result is IStatusCodeHttpResult { StatusCode: 200 } && value.GetProperty("text").GetString() == "[[abc]]"
+            && value.GetProperty("phonemes").GetString() == "abc" && fixture.Bridge.Calls.IsEmpty,
+            "Cancellation support changed input limiting or raw-IPA routing.");
+    });
+    await HttpChecks();
+}
+finally { Directory.Delete(directory, true); }
+
+int report = Array.IndexOf(args, "--report");
+if (report >= 0) File.WriteAllText(args[report + 1], JsonSerializer.Serialize(new { Checks = checks, Failures = failures, Evidence = evidence },
+    new JsonSerializerOptions { WriteIndented = true }));
+Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks, Failures = failures }));
+return failures == 0 ? 0 : 1;
+
+Fixture Create(bool detector)
+{
+    var config = new PiperConfig
+    {
+        Espeak = new() { Voice = "en-us" },
+        PhonemeIdMap = "abcdefghijklmnopqrstuvwxyz .!?ɑəɪʊ".Distinct().Select((c, i) => (c, i))
+            .ToDictionary(pair => pair.c.ToString(), pair => new int[] { pair.i + 3 })
+    };
+    var bridge = new EspeakWrapper();
+    var rules = new DynamicPunctuationMapper(config);
+    var mixed = detector ? new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = ["en", "uk"] },
+        config.Espeak.Voice, NullLogger<MixedLanguagePhonemizer>.Instance) : null;
+    return new(bridge, new UnifiedPhonemizer(bridge, rules, config, mixed),
+        new TextChunker(new ChunkerSettings(), rules.Rules, config.PhonemeIdMap));
+}
+
+Task<IResult> Invoke(PhonemizeRequest request, Fixture fixture, CancellationToken token = default, ApiSettings? limits = null)
+{
+    object[] parameters = endpoint.GetParameters().Length == 5
+        ? [request, fixture.Phonemizer, limits ?? new ApiSettings(), fixture.Chunker, token]
+        : [request, fixture.Phonemizer, limits ?? new ApiSettings(), fixture.Chunker];
+    return (Task<IResult>)endpoint.Invoke(null, parameters)!;
+}
+
+string Convert(string input, UnifiedPhonemizer phonemizer, CancellationToken token)
+{
+    Require(cancelable != null, "Token-aware direct phonemization is missing.");
+    try { return (string)cancelable!.Invoke(phonemizer, [input, null, token])!; }
+    catch (TargetInvocationException error) when (error.InnerException != null)
+    {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error.InnerException).Throw();
+        throw;
+    }
+}
+
+async Task HttpChecks()
+{
+    var fixture = Create(false);
+    var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = directory, Args = [] });
+    builder.Logging.ClearProviders();
+    builder.WebHost.UseUrls("http://127.0.0.1:0");
+    builder.Services.AddSingleton(fixture.Phonemizer).AddSingleton(fixture.Chunker).AddSingleton(new ApiSettings());
+    await using var app = builder.Build();
+    var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    app.Use(async (context, next) =>
+    {
+        using var registration = context.RequestAborted.Register(() => aborted.TrySetResult());
+        try { await next(context); }
+        finally { finished.TrySetResult(); }
+    });
+    app.MapPost("/phonemize", PhonemizeEndpoint.HandlePhonemizeRequest);
+    await app.StartAsync();
+    string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+    using var client = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(10) };
+    await Check("HTTP disconnect reaches the endpoint and stops later bridge calls", async () =>
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Bridge.OnCall = _ =>
+        {
+            entered.TrySetResult();
+            Require(release.Wait(TimeSpan.FromSeconds(5)), "The HTTP bridge fixture was not released.");
+        };
+        using var cancellation = new CancellationTokenSource();
+        Task<HttpResponseMessage> response = client.PostAsJsonAsync("/phonemize", new { input = "First. Second. Third." }, cancellation.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            cancellation.Cancel();
+            await Canceled(response);
+            await aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally { release.Set(); }
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(fixture.Bridge.Calls.Count == 1, "A disconnected HTTP client left later sentences running.");
+    });
+    fixture.Bridge.OnCall = null;
+    await Check("HTTP recovery returns the normal JSON response after cancellation", async () =>
+    {
+        using var response = await client.PostAsJsonAsync("/phonemize", new { input = "Recovered." });
+        var value = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+        Require(response.StatusCode == HttpStatusCode.OK && value.GetProperty("text").GetString() == "Recovered."
+            && value.GetProperty("phonemes").GetString() == "Recovered.", "HTTP recovery changed the normal contract.");
+    });
+    await app.StopAsync();
+}
+
+async Task Canceled(Task task)
+{
+    try { await task.WaitAsync(TimeSpan.FromSeconds(5)); }
+    catch (OperationCanceledException) { return; }
+    throw new InvalidOperationException("Canceled work completed normally or became an HTTP error result.");
+}
+
+async Task Check(string name, Func<Task> check)
+{
+    checks++;
+    try { await check(); evidence.Add(new { Name = name, Passed = true }); Console.WriteLine("PASS " + name); }
+    catch (Exception error) { failures++; evidence.Add(new { Name = name, Passed = false, Error = error.Message }); Console.WriteLine("FAIL " + name + ": " + error.Message); }
+}
+
+static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+internal sealed record Fixture(EspeakWrapper Bridge, UnifiedPhonemizer Phonemizer, TextChunker Chunker);
