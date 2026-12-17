@@ -376,6 +376,6 @@ float[] Signal(int length, int rate)
     return result;
 }
 
-delegate (int Consumed, int Written) ProcessSpan(ReadOnlySpan<float> input, Span<float> output);
-delegate int CompleteSpan(Span<float> output);
-delegate (int Consumed, int Written) ProcessArray(ReadOnlySpan<float> input, float[] output, int length);
+internal delegate (int Consumed, int Written) ProcessSpan(ReadOnlySpan<float> input, Span<float> output);
+internal delegate int CompleteSpan(Span<float> output);
+internal delegate (int Consumed, int Written) ProcessArray(ReadOnlySpan<float> input, float[] output, int length);

@@ -95,8 +95,8 @@ internal static class AudioGenerationPipeline
 
         pitchShifter?.SetPitch(targetPitch);
 
-        // Model/codec input resamplers preserve the established per-chunk resets.
-        // Output conversion below retains its DSP state across the complete response.
+        // Cloning receives complete inference chunks. The DSP input and output converters
+        // retain their filter history across speech, continuations and sentence pauses.
         var cloneResampler =
             ctx.CanClone && ctx.PiperConfig.Audio.SampleRate != ctx.OutSampleRate
                 ? new AudioResampler(ctx.PiperConfig.Audio.SampleRate, ctx.OutSampleRate)
@@ -118,7 +118,7 @@ internal static class AudioGenerationPipeline
         var outputVolume = new VolumeShifter(ctx.FinalSampleRate, targetVolume);
         // =================================================================
         float currentSpeed = (request.Speed > 0.1f) ? request.Speed : 1.0f;
-        int silenceSamplesCount = (int)(ctx.ProcessingSampleRate * (ctx.ChunkerConfig.SentencePauseSeconds / currentSpeed));
+        int silenceSamplesCount = (int)(ctx.OutSampleRate * (ctx.ChunkerConfig.SentencePauseSeconds / currentSpeed));
         float[] absoluteSilence = new float[silenceSamplesCount];
         // Optional anti-aliasing low-pass filter to clean up cloning artifacts
         NAudio.Dsp.BiQuadFilter? filter = null;
@@ -346,49 +346,26 @@ internal static class AudioGenerationPipeline
         // CONSUMER: Processes cloned/base chunks in order through one request-local DSP state.
         var consumerTask = Task.Run(async () =>
         {
+            int processingBlockLength = Math.Max(1, ctx.ProcessingSampleRate / 100);
+            float[]? processingBuffer = null;
             try
             {
+                if (processingResampler != null)
+                    processingBuffer = ArrayPool<float>.Shared.Rent(processingBlockLength);
+
                 await foreach (var chunk in audioChunks)
                 {
-                    float[]? resampledBuffer = null;
                     try
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        ProcessInput(chunk.Buffer.AsSpan(0, chunk.Length));
 
-                        float[] currentBuffer = chunk.Buffer;
-                        int currentLength = chunk.Length;
-                        // Preserve the established DSP input rate before applying effects.
-                        if (processingResampler != null)
-                        {
-                            var r2 = processingResampler.Resample(currentBuffer.AsSpan(0, currentLength));
-                            resampledBuffer = r2.Buffer;
-                            currentBuffer = resampledBuffer;
-                            currentLength = r2.Length;
-                        }
-                        // Apply character effects before spatial acoustics.
-                        currentLength = effectsEngine?.ApplyEffect(currentBuffer.AsSpan(0, currentLength), effectType, effectAmount)
-                            ?? currentLength;
-
-                        // Apply spatial acoustics AFTER character effects.
-                        spatialEngine?.ApplyEnvironment(currentBuffer.AsSpan(0, currentLength), envType, envIntensity);
-
-                        // Device profiles color the completed signal, including generated DSP sound.
-                        equalizer?.Apply(currentBuffer.AsSpan(0, currentLength));
-
-                        // Cleanup and output conversion precede the common final gain and peak protection.
-                        WriteOutput(currentBuffer.AsSpan(0, currentLength), streamManager, outputResampler, filter, outputVolume);
                         // SentencePauseSeconds belongs only to real sentence boundaries.
                         // EarlySplit and emergency chunks already carry their own punctuation/context.
                         if (chunk.IsSentenceFinished)
                         {
                             Array.Clear(absoluteSilence, 0, absoluteSilence.Length);
-                            // Advance the same DSP state during pauses, then filter the resulting tails.
-                            int pauseLength = effectsEngine?.ApplyEffect(absoluteSilence.AsSpan(), effectType, effectAmount)
-                                ?? absoluteSilence.Length;
-                            spatialEngine?.ApplyEnvironment(absoluteSilence.AsSpan(0, pauseLength), envType, envIntensity);
-                            equalizer?.Apply(absoluteSilence.AsSpan(0, pauseLength));
-
-                            WriteOutput(absoluteSilence.AsSpan(0, pauseLength), streamManager, outputResampler, filter, outputVolume);
+                            ProcessInput(absoluteSilence);
                         }
                         // Keep flushing every generated chunk so an EarlySplit chunk reaches the client
                         // immediately. The setting name is retained for configuration compatibility.
@@ -399,10 +376,21 @@ internal static class AudioGenerationPipeline
                     }
                     finally
                     {
-                        // Return every temporary buffer even when generation or output fails.
+                        // Return the chunk even when processing or output fails.
                         ArrayPool<float>.Shared.Return(chunk.Buffer);
-                        if (resampledBuffer != null) ArrayPool<float>.Shared.Return(resampledBuffer);
                     }
+                }
+                // Deliver the last converted speech and pause samples before completing effects.
+                if (processingBuffer != null)
+                {
+                    Span<float> converted = processingBuffer.AsSpan(0, processingBlockLength);
+                    int written;
+                    do
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        written = processingResampler!.Complete(converted);
+                        ProcessDsp(converted[..written]);
+                    } while (written == converted.Length);
                 }
                 // Complete delayed character audio before draining spatial reflections or output protection.
                 if (effectsEngine?.HasPendingOutput == true)
@@ -439,6 +427,37 @@ internal static class AudioGenerationPipeline
                 // Unstick producer waiting on bounded WriteAsync to prevent deadlock.
                 producerUnstickCts.Cancel();
                 throw;
+            }
+            finally
+            {
+                if (processingBuffer != null) ArrayPool<float>.Shared.Return(processingBuffer);
+            }
+
+            void ProcessInput(Span<float> samples)
+            {
+                if (processingBuffer == null)
+                {
+                    ProcessDsp(samples);
+                    return;
+                }
+
+                Span<float> converted = processingBuffer.AsSpan(0, processingBlockLength);
+                while (!samples.IsEmpty)
+                {
+                    var (consumed, written) = processingResampler!.Process(samples, converted);
+                    ProcessDsp(converted[..written]);
+                    samples = samples[consumed..];
+                }
+            }
+
+            void ProcessDsp(Span<float> samples)
+            {
+                if (samples.IsEmpty) return;
+                int ready = effectsEngine?.ApplyEffect(samples, effectType, effectAmount) ?? samples.Length;
+                samples = samples[..ready];
+                spatialEngine?.ApplyEnvironment(samples, envType, envIntensity);
+                equalizer?.Apply(samples);
+                WriteOutput(samples, streamManager, outputResampler, filter, outputVolume);
             }
         }, cancellationToken);
         try

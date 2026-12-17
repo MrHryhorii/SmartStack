@@ -270,6 +270,8 @@ await Check("Closing the global gate waits for active inference and rejects queu
     await Throws<ObjectDisposedException>(() => gate.EnterAsync(default).AsTask());
 });
 
+await ProcessingRateChecks.Run((name, action) => Check(name, action));
+
 if (args.Length == 1) await RealModelChecks.Run(args[0],
     (name, action) => Check(name, action, TimeSpan.FromMinutes(3)));
 else if (args.Length != 0) throw new ArgumentException("Usage: CloningPipelineRegression [model-directory]");
