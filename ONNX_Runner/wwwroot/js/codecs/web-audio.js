@@ -90,7 +90,7 @@ export function createWebAudioSession(
             );
     }
 
-    return {
+    const session = {
         audioContext,
         playbackToken,
         outputNode:
@@ -104,6 +104,7 @@ export function createWebAudioSession(
         // prevents the Web Audio timeline from starving between JavaScript callbacks.
         pendingAudio: [],
         pendingFrames: 0,
+        pendingFlushTimer: null,
         pendingSampleRate:
             resolvedSampleRate,
         pendingChannelCount: 0,
@@ -115,6 +116,13 @@ export function createWebAudioSession(
         lastScheduledSource: null,
         underrunCount: 0
     };
+
+    audioContext.addEventListener('statechange', () => {
+        clearPendingFlush(session);
+        schedulePendingFlush(session);
+    });
+
+    return session;
 }
 
 // Adds decoded PCM to the small playback accumulator.
@@ -434,7 +442,36 @@ function drainAccumulator(
         scheduled = true;
     }
 
+    if (scheduled || force) {
+        clearPendingFlush(session);
+    }
+
+    schedulePendingFlush(session);
     return scheduled;
+}
+
+function clearPendingFlush(session) {
+    clearTimeout(session.pendingFlushTimer);
+    session.pendingFlushTimer = null;
+}
+
+// Send a short pending block in time when the next full block has not arrived yet.
+function schedulePendingFlush(session) {
+    const { audioContext } = session;
+    if (!session.hasScheduledAudio ||
+        session.pendingFrames === 0 ||
+        session.pendingFlushTimer !== null ||
+        audioContext.state !== 'running') {
+        return;
+    }
+
+    const lead = session.nextStartTime - audioContext.currentTime;
+    session.pendingFlushTimer = setTimeout(() => {
+        session.pendingFlushTimer = null;
+        if (audioContext.state === 'running') {
+            drainAccumulator(session, true);
+        }
+    }, Math.max(0, (lead - INITIAL_PLAYBACK_LEAD_SECONDS) * 1000));
 }
 
 // Builds and schedules one WebAudio buffer while consuming the session's pending channel samples.

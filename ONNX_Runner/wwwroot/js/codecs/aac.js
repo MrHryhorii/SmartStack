@@ -57,6 +57,7 @@ export async function streamAAC({
     let session = null;
     let decoder = null;
     let decoderError = null;
+    let resumeDecoding = null;
     let mode = 'undecided';
 
     let streamSampleRate =
@@ -468,6 +469,8 @@ export async function streamAAC({
                             decoderError =
                                 decoderError ||
                                 error;
+
+                            resumeDecoding?.();
                         } finally {
                             audioData.close();
                         }
@@ -479,11 +482,14 @@ export async function streamAAC({
                         decoderError =
                             decoderError ||
                             error;
+
+                        resumeDecoding?.();
                     }
             });
 
         try {
             decoder.configure(config);
+            decoder.addEventListener('dequeue', () => resumeDecoding?.());
 
             console.info(
                 '[AudioEngine] AAC live playback: WebCodecs / Web Audio.'
@@ -539,14 +545,14 @@ export async function streamAAC({
         decodedSampleOffset +=
             frameSamples;
 
-        // Apply backpressure only if the native decoder queue grows unusually large.
-        // Normal live playback does not flush on every network chunk.
-        if (decoder.decodeQueueSize > 16) {
-            await decoder.flush();
+        // Wait for queue space without flushing the AAC decoder between frames.
+        while (decoder.decodeQueueSize > 16 && !decoderError) {
+            await new Promise(resolve => { resumeDecoding = resolve; });
+            resumeDecoding = null;
+        }
 
-            if (decoderError) {
-                throw decoderError;
-            }
+        if (decoderError) {
+            throw decoderError;
         }
     };
 
