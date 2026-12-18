@@ -224,27 +224,9 @@ public partial class PiperRunner : IDisposable
     private static void RequireModelTensor(IReadOnlyDictionary<string, NodeMetadata> nodes, string name,
         string direction, TensorElementType elementType, ReadOnlySpan<int> expectedDimensions = default)
     {
-        if (!nodes.TryGetValue(name, out var metadata))
-            throw new PiperContractException($"missing {direction} '{name}'.");
-
-        if (metadata.OnnxValueType == OnnxValueType.ONNX_TYPE_OPTIONAL)
-            metadata = metadata.AsOptionalMetadata().ElementMeta;
-        if (!metadata.IsTensor || metadata.ElementDataType != elementType)
-            throw new PiperContractException($"{direction} '{name}' must be a {elementType} tensor.");
-
-        // Empty dimensions can represent an unspecified input shape in ONNX Runtime.
-        int[] dimensions = metadata.Dimensions;
-        if (expectedDimensions.IsEmpty || dimensions.Length == 0) return;
-        if (dimensions.Length != expectedDimensions.Length)
-            throw new PiperContractException($"{direction} '{name}' must have rank {expectedDimensions.Length}, found {dimensions.Length}.");
-
-        for (int i = 0; i < dimensions.Length; i++)
-        {
-            int expected = expectedDimensions[i];
-            int actual = dimensions[i];
-            if (expected < 0 || actual < 0 || expected == actual) continue;
-            throw new PiperContractException($"{direction} '{name}' must accept dimension {expected} at axis {i}, found {actual}.");
-        }
+        string? mismatch = OnnxTensorContract.FindMismatch(nodes, name, direction, elementType, expectedDimensions);
+        if (mismatch != null)
+            throw new PiperContractException(mismatch);
     }
 
     // A contract mismatch belongs to the model and cannot be fixed by retrying on another device.

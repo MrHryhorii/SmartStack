@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using Microsoft.ML.OnnxRuntime;
 using NAudio.Wave;
 using ONNX_Runner.Models.Inference;
 using ONNX_Runner.Services;
@@ -17,6 +18,11 @@ internal static class VoiceLoadingChecks
     private const string Color = "CAg60QIKGgoJZGVzdF90b25lEgR0b25lIgdGbGF0dGVuCigKA3RhdRILdGVtcGVyYXR1cmUiB0ZsYXR0ZW4qCwoEYXhpcxgAoAECCjkKBHRvbmUKC3RlbXBlcmF0dXJlEg9jb252ZXJ0ZWRfYXVkaW8iBkNvbmNhdCoLCgRheGlzGAGgAQISHXZvaWNlX2xvYWRpbmdfY29udmVydGVkX2F1ZGlvWhwKBWF1ZGlvEhMKEQgBEg0KAggBCgIIAwoDEgFOWhoKDGF1ZGlvX2xlbmd0aBIKCggIBxIECgIIAVoeCghzcmNfdG9uZRISChAIARIMCgIIAQoCCAIKAggBWh8KCWRlc3RfdG9uZRISChAIARIMCgIIAQoCCAIKAggBWhEKA3RhdRIKCggIARIECgIIAWIhCg9jb252ZXJ0ZWRfYXVkaW8SDgoMCAESCAoCCAEKAggDQgIQDQ==";
     private const string Extractor = "CAg6ogEKOhIOdG9uZV9lbWJlZGRpbmciCENvbnN0YW50Kh4KBXZhbHVlKhIIAQgCCAEQASIIzczMPc3MTD6gAQQSF3ZvaWNlX2xvYWRpbmdfZXh0cmFjdG9yWiUKBWlucHV0EhwKGggBEhYKAggBCggSBmZyYW1lcwoGEgRiaW5zYiQKDnRvbmVfZW1iZWRkaW5nEhIKEAgBEgwKAggBCgIIAgoCCAFCAhAN";
     private const string BadExtractor = "CAg6rQMKNRIJZW1iZWRkaW5nIghDb25zdGFudCoeCgV2YWx1ZSoSCAEIAggBEAEiCM3MzD3NzEw+oAEECi0SBWluZGV4IghDb25zdGFudCoaCgV2YWx1ZSoOCAEQB0oIAQAAAAAAAACgAQQKLhIGc3RhcnRzIghDb25zdGFudCoaCgV2YWx1ZSoOCAEQB0oIAAAAAAAAAACgAQQKLBIEYXhlcyIIQ29uc3RhbnQqGgoFdmFsdWUqDggBEAdKCAEAAAAAAAAAoAEEChUKBWlucHV0EgVzaGFwZSIFU2hhcGUKHgoFc2hhcGUKBWluZGV4EgZmcmFtZXMiBkdhdGhlcgo4CgllbWJlZGRpbmcKBnN0YXJ0cwoGZnJhbWVzCgRheGVzEg50b25lX2VtYmVkZGluZyIFU2xpY2USIXZvaWNlX2xvYWRpbmdfc2VsZWN0aXZlX2V4dHJhY3RvclolCgVpbnB1dBIcChoIARIWCgIIAQoIEgZmcmFtZXMKBhIEYmluc2IsCg50b25lX2VtYmVkZGluZxIaChgIARIUCgIIAQoKEghjaGFubmVscwoCCAFCAhAN";
+
+    private const string ColorMissingOutput = "CAg67gEKIAoDdGF1Eg9kaWZmZXJlbnRfYXVkaW8iCElkZW50aXR5EhhvcGVudm9pY2Vfd2FybXVwX2ZpeHR1cmVaIQoFYXVkaW8SGAoWCAESEgoCCAEKAggDCggSBmZyYW1lc1oaCgxhdWRpb19sZW5ndGgSCgoICAcSBAoCCAFaHgoIc3JjX3RvbmUSEgoQCAESDAoCCAEKAggCCgIIAVofCglkZXN0X3RvbmUSEgoQCAESDAoCCAEKAggCCgIIAVoRCgN0YXUSCgoICAESBAoCCAFiHQoPZGlmZmVyZW50X2F1ZGlvEgoKCAgBEgQKAggBQgIQDQ==";
+    private const string ColorWrongBinCount = "CAg67gEKIAoDdGF1Eg9jb252ZXJ0ZWRfYXVkaW8iCElkZW50aXR5EhhvcGVudm9pY2Vfd2FybXVwX2ZpeHR1cmVaIQoFYXVkaW8SGAoWCAESEgoCCAEKAggECggSBmZyYW1lc1oaCgxhdWRpb19sZW5ndGgSCgoICAcSBAoCCAFaHgoIc3JjX3RvbmUSEgoQCAESDAoCCAEKAggCCgIIAVofCglkZXN0X3RvbmUSEgoQCAESDAoCCAEKAggCCgIIAVoRCgN0YXUSCgoICAESBAoCCAFiHQoPY29udmVydGVkX2F1ZGlvEgoKCAgBEgQKAggBQgIQDQ==";
+    // A Gather index is out of range only for the 300-frame dummy warm-up input.
+    private const string ColorWarmupOnlyFailure = "CAg6lwMKLwoMYXVkaW9fbGVuZ3RoCg13YXJtdXBfZnJhbWVzEglpc193YXJtdXAiBUVxdWFsCioKCWlzX3dhcm11cBIMc2FtcGxlX2luZGV4IgRDYXN0KgkKAnRvGAegAQIKMAoHc2FtcGxlcwoMc2FtcGxlX2luZGV4Eg9jb252ZXJ0ZWRfYXVkaW8iBkdhdGhlchIYb3BlbnZvaWNlX3dhcm11cF9maXh0dXJlKhcIARAHOgKsAkINd2FybXVwX2ZyYW1lcyodCAEIAxABIgwAAIA+AAAAPwAAgL5CB3NhbXBsZXNaIQoFYXVkaW8SGAoWCAESEgoCCAEKAggDCggSBmZyYW1lc1oaCgxhdWRpb19sZW5ndGgSCgoICAcSBAoCCAFaHgoIc3JjX3RvbmUSEgoQCAESDAoCCAEKAggCCgIIAVofCglkZXN0X3RvbmUSEgoQCAESDAoCCAEKAggCCgIIAVoRCgN0YXUSCgoICAESBAoCCAFiIQoPY29udmVydGVkX2F1ZGlvEg4KDAgBEggKAggBCgIIA0ICEA0=";
 
     internal static async Task Run(Checks checks, string results, string espeakDirectory)
     {
@@ -58,8 +64,88 @@ internal static class VoiceLoadingChecks
                     if (profile == "empty-wav") Checks.Require(!File.Exists(Path.Combine(root, "Voices", "bad.voice")), "Empty audio produced a fingerprint.");
                     checks.Evidence.Add(new { Profile = profile, CloningAvailable = canClone, Voices = voices, WavBytes = audio.Length });
                 });
+            await CheckConverterWarmup(checks, root, results);
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static async Task CheckConverterWarmup(Checks checks, string root, string results)
+    {
+        var settings = new Dictionary<string, string>
+        {
+            ["Logging:LogLevel:ONNX_Runner.Services.Cloning.OpenVoiceRunner"] = "Information",
+            ["Logging:LogLevel:ONNX_Runner.Services.SpeechSynthesisService"] = "Debug"
+        };
+        var profiles = new (string Name, string Model, string? ContractError)[]
+        {
+            ("converter-missing-input", Piper, "missing input 'audio'"),
+            ("converter-missing-output", ColorMissingOutput, "missing output 'converted_audio'"),
+            ("converter-bin-mismatch", ColorWrongBinCount, "input 'audio' must accept dimension 3 at axis 1"),
+            ("converter-warmup-only", ColorWarmupOnlyFailure, null)
+        };
+        foreach (var profile in profiles)
+            await checks.RunAsync("OpenVoice converter warm-up: " + profile.Name, async () =>
+            {
+                byte[] model = Convert.FromBase64String(profile.Model);
+                using (var options = new SessionOptions { IntraOpNumThreads = 1, InterOpNumThreads = 1 })
+                using (var session = new InferenceSession(model, options))
+                    Checks.Require(session.InputMetadata.Count > 0, "The fixture must load as a real ONNX session.");
+
+                PrepareVoices(root, "healthy")?.Dispose();
+                File.WriteAllBytes(Path.Combine(root, "Cloner", "tone_color.onnx"), model);
+                await using var host = await Host.Start(root, Path.Combine(results, profile.Name + ".log"), settings);
+                JsonElement status = await host.Status();
+                bool cloningAvailable = status.GetProperty("voiceCloning").GetProperty("available").GetBoolean();
+                string[] voices = status.GetProperty("availableVoices").Deserialize<string[]>()!;
+                JsonElement discovery = await host.Client.GetFromJsonAsync<JsonElement>("/tsbk/audio/voices");
+                string[] discoveredVoices = discovery.GetProperty("voices").Deserialize<string[]>()!;
+                using var baseSpeech = await Speak("piper_base");
+                using var namedSpeech = await Speak("healthy");
+                byte[] baseWav = await baseSpeech.Content.ReadAsByteArrayAsync();
+                byte[] namedWav = await namedSpeech.Content.ReadAsByteArrayAsync();
+                await host.Stop();
+                string log = host.Text;
+                checks.Evidence.Add(new
+                {
+                    ConverterProfile = profile.Name, CloningAvailable = cloningAvailable, Voices = voices,
+                    BaseStatus = (int)baseSpeech.StatusCode, NamedStatus = (int)namedSpeech.StatusCode
+                });
+
+                bool expectedAvailable = profile.ContractError == null;
+                Checks.Require(status.GetProperty("synthesisReady").GetBoolean(), "Converter failure disabled base synthesis.");
+                Checks.Require(cloningAvailable == expectedAvailable, "Converter failure left incorrect cloning availability.");
+                Checks.Require(voices.SequenceEqual(discoveredVoices), "Voice discovery and server status disagree.");
+                Checks.Require(expectedAvailable ? voices.Contains("healthy") : voices.SequenceEqual(["piper_base"]),
+                    "Voice discovery does not reflect the actual converter availability.");
+                Checks.Require(baseSpeech.IsSuccessStatusCode && baseWav.Length > 44 && baseWav.AsSpan(0, 4).SequenceEqual("RIFF"u8),
+                    "A base voice request cannot synthesize after converter warm-up.");
+                Checks.Require(namedSpeech.IsSuccessStatusCode && namedWav.Length > 44 && namedWav.AsSpan(0, 4).SequenceEqual("RIFF"u8),
+                    "A named-voice request neither cloned nor used the base voice fallback.");
+                string expectedClone = expectedAvailable ? "clone=yes" : "clone=no";
+                Checks.Require(log.Split('\n').Any(line => line.Contains("[R0002] Generation started", StringComparison.Ordinal) &&
+                    line.Contains(expectedClone, StringComparison.Ordinal)), "The named voice request used the wrong synthesis path.");
+                Checks.Require(File.Exists(Path.Combine(root, "Voices", "healthy.voice")), "Disabling cloning removed a saved fingerprint.");
+                if (profile.ContractError is { } reason)
+                {
+                    Checks.Require(log.Contains("Voice cloning is unavailable: OpenVoice converter ONNX contract mismatch:", StringComparison.Ordinal) &&
+                        log.Contains(reason, StringComparison.Ordinal), "The startup log lost the converter incompatibility.");
+                    Checks.Require(!log.Contains("[SYSTEM] Voice cloning: ParallelChunks=", StringComparison.Ordinal),
+                        "Startup advertised the disabled converter's cloning settings.");
+                }
+                else
+                {
+                    Checks.Require(log.Contains("[WARNING] OpenVoice", StringComparison.Ordinal) &&
+                        log.Contains("out of data bounds", StringComparison.OrdinalIgnoreCase),
+                        "The dummy inference did not exercise the recoverable warm-up failure.");
+                    Checks.Require(log.Contains("[SYSTEM] Voice cloning: ParallelChunks=", StringComparison.Ordinal),
+                        "A failure specific to the dummy input disabled cloning.");
+                }
+
+                Task<HttpResponseMessage> Speak(string voice) => host.Client.PostAsJsonAsync("/tsbk/audio/speech", new
+                {
+                    input = "[[a a a a]]", voice, response_format = "wav", stream = false, clone_intensity = 1
+                });
+            });
     }
 
     internal static void PrepareApplication(string root, string espeakDirectory)

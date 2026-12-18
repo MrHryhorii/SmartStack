@@ -560,7 +560,7 @@ using (var scope = app.Services.CreateScope())
 
             // Free up memory since extraction is only needed once at startup
             openVoiceSvc.UnloadExtractor();
-            // Pre-warm the color converter with the base fingerprint to reduce latency on the first cloning request
+            // Validate and prime the converter before the server advertises cloned voices.
             openVoiceSvc.WarmUpColorConverter();
             Console.WriteLine(clonerConfig.ParallelChunks
                 ? "[SYSTEM] Voice cloning: ParallelChunks=true | focus: total synthesis time"
@@ -572,7 +572,7 @@ using (var scope = app.Services.CreateScope())
             openVoiceSvc.VoiceLibrary.Clear();
             openVoiceSvc.Dispose();
             Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine($"[ERROR] Failed to prepare base voice. Voice cloning is unavailable: {ex.Message}");
+            Console.WriteLine($"[ERROR] Voice cloning is unavailable: {ex.Message}");
             Console.ResetColor();
         }
     }

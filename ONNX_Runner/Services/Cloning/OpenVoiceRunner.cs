@@ -548,17 +548,19 @@ public partial class OpenVoiceRunner : IDisposable
     }
 
     /// <summary>
-    /// Performs a dummy inference pass through the Tone Color Converter to trigger JIT compilation and graph optimization.
+    /// Validates the color converter and primes each session with dummy inference.
     /// </summary>
     public void WarmUpColorConverter()
     {
+        int bins = (_config.Data.FilterLength / 2) + 1;
+        int channels = _config.Model.GinChannels;
+        ValidateColorConverter(bins, channels);
+
         try
         {
             _logger.LogInformation("[AUTO-BASE] Warming up OpenVoice Color Converter (Cold Start Prevention)...");
             // Create dummy inputs that match the expected dimensions of the model to trigger JIT compilation and graph optimization.
             int frames = 300;
-            int bins = (_config.Data.FilterLength / 2) + 1;
-            int channels = _config.Model.GinChannels;
             // Use a fixed seed for reproducibility in dummy data generation
             var rng = new Random(42);
             // Build directly in the [bins, frames] layout used by the runtime colorizer.
@@ -601,8 +603,33 @@ public partial class OpenVoiceRunner : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[WARNING] OpenVoice warmup failed, first request may be slower");
+            _logger.LogWarning(ex, "[WARNING] OpenVoice Color Converter warm-up failed. Cloning will be attempted on demand.");
         }
+    }
+
+    private void ValidateColorConverter(int bins, int channels)
+    {
+        // All pooled sessions use the same ONNX model.
+        var session = _sharedColorSession;
+        if (session == null && (_colorSessionPool == null || !_colorSessionPool.TryPeek(out session)))
+            throw new InvalidOperationException("OpenVoice Color Converter has no available session.");
+
+        var inputs = session.InputMetadata;
+        // Audio frames vary with each chunk.
+        RequireColorTensor(inputs, "audio", "input", TensorElementType.Float, [1, bins, -1]);
+        RequireColorTensor(inputs, "audio_length", "input", TensorElementType.Int64, [1]);
+        RequireColorTensor(inputs, "src_tone", "input", TensorElementType.Float, [1, channels, 1]);
+        RequireColorTensor(inputs, "dest_tone", "input", TensorElementType.Float, [1, channels, 1]);
+        RequireColorTensor(inputs, "tau", "input", TensorElementType.Float, [1]);
+        RequireColorTensor(session.OutputMetadata, "converted_audio", "output", TensorElementType.Float, []);
+    }
+
+    private static void RequireColorTensor(IReadOnlyDictionary<string, NodeMetadata> nodes, string name,
+        string direction, TensorElementType elementType, ReadOnlySpan<int> expectedDimensions)
+    {
+        string? mismatch = OnnxTensorContract.FindMismatch(nodes, name, direction, elementType, expectedDimensions);
+        if (mismatch != null)
+            throw new InvalidDataException($"OpenVoice converter ONNX contract mismatch: {mismatch}");
     }
 
     /// <summary>
