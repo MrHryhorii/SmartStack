@@ -8,6 +8,7 @@ using ONNX_Runner.Models.Inference;
 using System.Buffers;
 using System.Numerics;
 using System.Collections.Concurrent;
+using OrtSessionOptions = Microsoft.ML.OnnxRuntime.SessionOptions;
 
 namespace ONNX_Runner.Services.Inference;
 
@@ -69,7 +70,8 @@ public partial class PiperRunner : IDisposable
         _config = config;
         _speakerId = PiperSpeakerSelector.Resolve(config, modelSettings, logger);
 
-        var initResult = InitializeSession(modelPath, onnxSettings, hwSettings, logger, openVoiceEnabled);
+        var initResult = InitializeSession(modelPath, onnxSettings, hwSettings, logger,
+            sendSpeakerId: _speakerId.HasValue, openVoiceEnabled: openVoiceEnabled);
 
         _sharedSession = initResult.SharedSession;
         _isolatedSessionPool = initResult.SessionPool;
@@ -85,7 +87,9 @@ public partial class PiperRunner : IDisposable
     /// Dynamically selects the best available hardware based on compile-time flags.
     /// Returns a routing configuration determining if the engine should use a Shared Session or an Object Pool.
     /// </summary>
-    private static (InferenceSession? SharedSession, ConcurrentQueue<InferenceSession>? SessionPool, bool IsUsingGPU, bool IsUsingPool, int Capacity) InitializeSession(string modelPath, OnnxSettings onnxSettings, HardwareSettings hwSettings, ILogger<PiperRunner> logger, bool openVoiceEnabled)
+    private static (InferenceSession? SharedSession, ConcurrentQueue<InferenceSession>? SessionPool, bool IsUsingGPU, bool IsUsingPool, int Capacity) InitializeSession(
+        string modelPath, OnnxSettings onnxSettings, HardwareSettings hwSettings, ILogger<PiperRunner> logger,
+        bool sendSpeakerId, bool openVoiceEnabled)
     {
         // ====================================================================
         // GPU ACCELERATION BLOCK (Compiled when USE_CUDA, USE_DML, or USE_WEBGPU is set)
@@ -103,7 +107,7 @@ public partial class PiperRunner : IDisposable
                 try
                 {
                     // 'using' ensures the native SessionOptions handle is disposed immediately after session creation
-                    using var gpuOptions = new Microsoft.ML.OnnxRuntime.SessionOptions
+                    using var gpuOptions = new OrtSessionOptions
                     {
                         LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
                         GraphOptimizationLevel = onnxSettings.EnableGraphOptimization
@@ -117,7 +121,7 @@ public partial class PiperRunner : IDisposable
 #if USE_CUDA
                     // CUDA supports concurrent execution on a single session.
                     gpuOptions.AppendExecutionProvider_CUDA(deviceId);
-                    var session = new InferenceSession(modelPath, gpuOptions);
+                    var session = CreateValidatedSession(modelPath, gpuOptions, sendSpeakerId);
                     
                     OnnxHardwareDiagnostics.LogCudaDevice(logger, "Piper Model", deviceId);
 
@@ -137,7 +141,8 @@ public partial class PiperRunner : IDisposable
 
                     try
                     {
-                        for (int i = 0; i < poolSize; i++)
+                        pool.Enqueue(CreateValidatedSession(modelPath, gpuOptions, sendSpeakerId));
+                        for (int i = 1; i < poolSize; i++)
                         {
                             pool.Enqueue(new InferenceSession(modelPath, gpuOptions));
                         }
@@ -160,7 +165,7 @@ public partial class PiperRunner : IDisposable
                     return (null, pool, true, true, poolSize);
 #endif
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not PiperContractException)
                 {
                     logger.LogWarning(ex, "[WARNING] Piper failed to load on GPU {DeviceId}", deviceId);
                 }
@@ -175,7 +180,7 @@ public partial class PiperRunner : IDisposable
 #endif
 
         // FALLBACK / CPU EXECUTION
-        using var cpuOptions = new Microsoft.ML.OnnxRuntime.SessionOptions
+        using var cpuOptions = new OrtSessionOptions
         {
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
             GraphOptimizationLevel = onnxSettings.EnableGraphOptimization
@@ -186,12 +191,65 @@ public partial class PiperRunner : IDisposable
         // We apply a profile specifically for the CPU
         onnxSettings.Cpu.ApplyTo(cpuOptions);
 
-        var fallbackSession = new InferenceSession(modelPath, cpuOptions);
+        var fallbackSession = CreateValidatedSession(modelPath, cpuOptions, sendSpeakerId);
         OnnxHardwareDiagnostics.LogCpuDevice(logger, "Piper Model");
 
         // CPU supports concurrent execution on a single session.
         return (fallbackSession, null, false, false, int.MaxValue);
     }
+
+    private static InferenceSession CreateValidatedSession(string modelPath, OrtSessionOptions options, bool sendSpeakerId)
+    {
+        var session = new InferenceSession(modelPath, options);
+        try
+        {
+            var inputs = session.InputMetadata;
+            RequireModelTensor(inputs, "input", "input", TensorElementType.Int64, [1, -1]);
+            RequireModelTensor(inputs, "input_lengths", "input", TensorElementType.Int64, [1]);
+            RequireModelTensor(inputs, "scales", "input", TensorElementType.Float, [3]);
+            if (sendSpeakerId)
+                RequireModelTensor(inputs, "sid", "input", TensorElementType.Int64, [1]);
+
+            // The audio path flattens the samples, so the output rank can vary.
+            RequireModelTensor(session.OutputMetadata, "output", "output", TensorElementType.Float);
+            return session;
+        }
+        catch
+        {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    private static void RequireModelTensor(IReadOnlyDictionary<string, NodeMetadata> nodes, string name,
+        string direction, TensorElementType elementType, ReadOnlySpan<int> expectedDimensions = default)
+    {
+        if (!nodes.TryGetValue(name, out var metadata))
+            throw new PiperContractException($"missing {direction} '{name}'.");
+
+        if (metadata.OnnxValueType == OnnxValueType.ONNX_TYPE_OPTIONAL)
+            metadata = metadata.AsOptionalMetadata().ElementMeta;
+        if (!metadata.IsTensor || metadata.ElementDataType != elementType)
+            throw new PiperContractException($"{direction} '{name}' must be a {elementType} tensor.");
+
+        // Empty dimensions can represent an unspecified input shape in ONNX Runtime.
+        int[] dimensions = metadata.Dimensions;
+        if (expectedDimensions.IsEmpty || dimensions.Length == 0) return;
+        if (dimensions.Length != expectedDimensions.Length)
+            throw new PiperContractException($"{direction} '{name}' must have rank {expectedDimensions.Length}, found {dimensions.Length}.");
+
+        for (int i = 0; i < dimensions.Length; i++)
+        {
+            int expected = expectedDimensions[i];
+            int actual = dimensions[i];
+            if (expected < 0 || actual < 0 || expected == actual) continue;
+            throw new PiperContractException($"{direction} '{name}' must accept dimension {expected} at axis {i}, found {actual}.");
+        }
+    }
+
+    // A contract mismatch belongs to the model and cannot be fixed by retrying on another device.
+    private sealed class PiperContractException(string reason)
+        : InvalidOperationException($"Piper ONNX contract mismatch: {reason}");
 
     /// <summary>Resolves Piper's startup CPU override without changing the shared hardware configuration.</summary>
     private static bool ShouldRunOnCpu(HardwareSettings settings, bool openVoiceEnabled, ILogger<PiperRunner> logger)
@@ -217,9 +275,9 @@ public partial class PiperRunner : IDisposable
     }
 
     /// <summary>
-/// Runs Piper inference and returns pooled mono PCM with its valid sample count.
-/// The caller must return Buffer to ArrayPool&lt;float&gt;.Shared; session routing is handled here.
-/// </summary>
+    /// Runs Piper inference and returns pooled mono PCM with its valid sample count.
+    /// The caller must return Buffer to ArrayPool&lt;float&gt;.Shared; session routing is handled here.
+    /// </summary>
     public (float[] Buffer, int Length) SynthesizeAudioRaw(string phonemes, bool isContinuation = false, bool isFinished = true, float speed = 1.0f, float? requestNoiseScale = null, float? requestNoiseW = null) =>
         SynthesizeAudioRaw(new PhonemeSequence(phonemes), isContinuation, isFinished, speed, requestNoiseScale, requestNoiseW);
 
