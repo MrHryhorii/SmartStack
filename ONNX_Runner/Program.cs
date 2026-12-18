@@ -494,42 +494,15 @@ builder.Services.AddSingleton(sp =>
 {
     var hwConfig = sp.GetRequiredService<HardwareSettings>();
     var piperSvc = sp.GetService<PiperRunner>();
-    int cr = 1;
-    if (piperSvc != null)
-    {
-        int logicalProcessors = Math.Max(1, Environment.ProcessorCount);
-        cr = InferenceConcurrencyLimits.ForBackend(piperSvc.IsUsingGPU, piperSvc.ConcurrencyCapacity,
-            hwConfig, onnxConfig, logicalProcessors);
-        if (piperSvc.IsUsingGPU)
-        {
-            // GPU: Combines the engine's technical concurrency limit (Capacity)
-            // with the user-defined concurrency limit from config (Policy) to prevent OOM.
-            Console.WriteLine($"[SYSTEM] GPU request limit: {cr} concurrent tasks (configured).");
-        }
-        else
-        {
-            // CPU request admission. Environment.ProcessorCount reports logical processors.
-            // In auto mode, account for the ONNX intra-op thread budget consumed by each request
-            // instead of assuming one request equals one hardware thread.
-            int requestedCpuLimit = hwConfig.MaxConcurrentCpuRequests;
-            if (requestedCpuLimit <= 0)
-            {
-                int effectiveIntraThreads = InferenceConcurrencyLimits.CpuIntraThreads(
-                    onnxConfig.Cpu.IntraOpNumThreads, logicalProcessors);
-                Console.WriteLine(
-                    $"[SYSTEM] CPU request limit: {cr} concurrent tasks " +
-                    $"(automatic; {effectiveIntraThreads} intra-op threads/request).");
-            }
-            else
-            {
-                // Explicit values remain user policy; only clamp impossible values to the
-                // number of logical processors and the engine's technical capacity.
-                Console.WriteLine(
-                    $"[SYSTEM] CPU request limit: {cr} concurrent tasks (configured).");
-            }
-        }
-    }
-    return new SemaphoreSlim(cr, cr);
+    if (piperSvc == null) return new SemaphoreSlim(1, 1);
+
+    bool piperUsesGpu = piperSvc.IsUsingGPU;
+    int limit = InferenceConcurrencyLimits.ForBackend(piperUsesGpu, piperSvc.ConcurrencyCapacity,
+        hwConfig, onnxConfig, Math.Max(1, Environment.ProcessorCount));
+    string device = piperUsesGpu ? "GPU" : "CPU";
+    string mode = !piperUsesGpu && hwConfig.MaxConcurrentCpuRequests <= 0 ? "automatic" : "configured";
+    Console.WriteLine($"[SYSTEM] Max concurrent synthesis requests: {limit} ({mode} for Piper on {device}).");
+    return new SemaphoreSlim(limit, limit);
 });
 // SpeechSynthesisService is the single shared entry point for every TTS-producing endpoint
 // (OpenAI-compatible, Tsubaki's extended one, and any future ones). It's safe to register
