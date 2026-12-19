@@ -119,6 +119,16 @@ internal static class ConfigurationChecks
             Require(dsp.LowPassCutoffFrequency == 11000 && dsp.LowPassQFactor == .577f && dsp.VolumeBoosterDb == 8 && cloner.ToneTemperature == .7f, "Accepted shipped defaults changed.");
             Require(new DspSettings() is { LowPassCutoffFrequency: 7500, LowPassQFactor: .707f, VolumeBoosterDb: 0 } && new ClonerSettings().ToneTemperature == 1, "Constructor fallback changed silently.");
         });
+        run.Check("Shipped, omitted and overridden phonemization slots", () =>
+        {
+            using var legacy = JsonConfig("""{"HardwareSettings":{"MaxConcurrentCpuRequests":1}}""");
+            using var configured = JsonConfig("""{"HardwareSettings":{"PhonemizeSlots":1}}""");
+            Require(new HardwareSettings().PhonemizeSlots == 2 &&
+                shipped["HardwareSettings:PhonemizeSlots"] == "2" &&
+                legacy.GetSection("HardwareSettings").Get<HardwareSettings>()?.PhonemizeSlots == 2 &&
+                configured.GetSection("HardwareSettings").Get<HardwareSettings>()?.PhonemizeSlots == 1,
+                "Phonemization slots lost their default or configuration override.");
+        });
         ProviderPriority(run);
         ResponseDecisions(run);
         ValidationContracts(run, shipped);

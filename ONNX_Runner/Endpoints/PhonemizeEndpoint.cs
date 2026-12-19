@@ -4,6 +4,7 @@ using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services;
 using ONNX_Runner.Services.Text;
+using System.Threading.RateLimiting;
 
 namespace ONNX_Runner.Endpoints;
 
@@ -14,6 +15,24 @@ namespace ONNX_Runner.Endpoints;
 /// </summary>
 public static class PhonemizeEndpoint
 {
+    private const int MaxQueuedRequests = 16;
+
+    internal static ConcurrencyLimiter CreateWorkLimiter(int slots) => new(new ConcurrencyLimiterOptions
+    {
+        PermitLimit = Math.Max(1, slots),
+        QueueLimit = MaxQueuedRequests,
+        QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+    });
+
+    /// <summary>Acquires a work slot before the endpoint schedules phonemization.</summary>
+    internal static async ValueTask<object?> LimitConcurrentRequests(ConcurrencyLimiter limiter,
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        using var lease = await limiter.AcquireAsync(cancellationToken: context.HttpContext.RequestAborted);
+        if (!lease.IsAcquired) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        return await next(context);
+    }
+
     /// <summary>Validates and limits input, then returns the processed text and its phonemes without generating audio.</summary>
     public static async Task<IResult> HandlePhonemizeRequest(
         [FromBody] PhonemizeRequest request,

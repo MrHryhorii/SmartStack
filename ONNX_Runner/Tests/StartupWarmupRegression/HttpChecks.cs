@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -40,19 +41,32 @@ internal static class HttpChecks
                     Checks.Require(host.Lines.Any(line => line.Contains("[R0000]", StringComparison.Ordinal) && Detected(line)), "The automatic warm-up did not exercise Lingua detection.");
                     Checks.Require(!host.Lines.Any(line => line.Contains("[R-0001]", StringComparison.Ordinal) && Detected(line)), "The English warm-up unexpectedly used statistical detection.");
                 }
+                if (profile == "base-only") await CheckPhonemizeQuota(host);
                 using var first = await host.Send();
                 Checks.Require((int)first.StatusCode == (missing ? 500 : 200), "Warm-up consumed the only public rate-limit permit.");
                 byte[] body = await first.Content.ReadAsByteArrayAsync();
                 if (!missing)
                     Checks.Require(body.Length > 1024 && first.Content.Headers.ContentType?.MediaType == "audio/pcm" && first.Headers.Contains("X-Audio-Sample-Rate"), "The first user request did not return PCM audio.");
-                using var second = await host.Send();
-                Checks.Require((int)second.StatusCode == 429, "The public rate limiter was bypassed after startup.");
+                using var second = await host.Send("/v1/audio/speech");
+                Checks.Require(second.StatusCode == HttpStatusCode.TooManyRequests, "The speech routes did not share their public quota.");
+                if (profile == "modules-disabled") await CheckPhonemizeQuota(host);
                 await host.WaitFor(() => host.RequestIds.Length == 3, TimeSpan.FromSeconds(5));
                 Checks.Require(host.RequestIds.SequenceEqual(new long[] { -1, 0, 1 }), "Failed/successful warm-up changed the first public request ID.");
                 await host.Stop();
                 Checks.Require(OperatingSystem.IsWindows() || host.ExitCode == 0, "The server did not shut down cleanly.");
                 checks.Evidence.Add(new { HttpProfile = profile, WarmupIds = new long[] { -1, 0 }, WarmupVoices = host.RequestLines.Take(2).Select(line => Regex.Match(line, @"voice=(\S+)").Groups[1].Value).ToArray(), GenerationPlans = host.Lines.Where(line => line.Contains("Generation started |", StringComparison.Ordinal)).Take(2).ToArray(), LanguageDetectorExercised = profile == "cloning", WarmupSuccesses = missing ? 0 : 2, FirstUserId = 1, FirstUserStatus = (int)first.StatusCode, SecondUserStatus = (int)second.StatusCode, RateLimitPermits = 1, host.ExitCode, host.LogPath });
             });
+    }
+
+    private static async Task CheckPhonemizeQuota(Host host)
+    {
+        using var first = await host.Phonemize();
+        Checks.Require(first.StatusCode == HttpStatusCode.OK, "Phonemization lost its independent per-IP permit.");
+        using var json = JsonDocument.Parse(await first.Content.ReadAsByteArrayAsync());
+        Checks.Require(!string.IsNullOrWhiteSpace(json.RootElement.GetProperty("phonemes").GetString()),
+            "An admitted phonemization did not return IPA.");
+        using var second = await host.Phonemize();
+        Checks.Require(second.StatusCode == HttpStatusCode.TooManyRequests, "The phonemization quota was not enforced.");
     }
 
     private sealed class Host : IAsyncDisposable
@@ -136,11 +150,14 @@ internal static class HttpChecks
             }
         }
 
-        internal async Task<HttpResponseMessage> Send()
+        internal async Task<HttpResponseMessage> Send(string route = "/tsbk/audio/speech")
         {
             using var content = new StringContent(JsonSerializer.Serialize(new { input = "The first ordinary speech request.", voice = "piper_base", response_format = "pcm", stream = false, language = "en" }), Encoding.UTF8, "application/json");
-            return await _client.PostAsync("/tsbk/audio/speech", content);
+            return await _client.PostAsync(route, content);
         }
+
+        internal Task<HttpResponseMessage> Phonemize() =>
+            _client.PostAsJsonAsync("/tsbk/audio/phonemize", new { input = "The first ordinary phonemization request." });
 
         internal async Task Stop()
         {

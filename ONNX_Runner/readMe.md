@@ -1194,7 +1194,7 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 
 ### Resource Management
 
-- **`HardwareSettings`** — Tells the server's internal queueing system how many generation requests are allowed to run at the same time, and handles hardware routing. **For home use, you can completely ignore this section and leave the defaults.**
+- **`HardwareSettings`** — Sets concurrency limits for synthesis and standalone phonemization, and handles hardware routing. **For home use, you can leave the defaults.**
 
 ```json
 "HardwareSettings": {
@@ -1202,7 +1202,8 @@ supplementary symbols and whitespace-separated code constructs are outside this 
   "MaxConcurrentCpuRequests": 2,
   "PiperGpuDeviceId": 0,
   "OpenVoiceGpuDeviceId": 0,
-  "ForcePiperToCpu": true
+  "ForcePiperToCpu": true,
+  "PhonemizeSlots": 2
 }
 ```
 
@@ -1213,10 +1214,13 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 | `PiperGpuDeviceId`         | Hardware index (starting at `0`) of the GPU used to execute the base Piper neural network. |
 | `OpenVoiceGpuDeviceId`     | Hardware index (starting at `0`) of the GPU used for OpenVoice. See the WebGPU note below. |
 | `ForcePiperToCpu`          | Forces base Piper synthesis onto the CPU, including in GPU builds. Default: `true`. |
+| `PhonemizeSlots`           | Maximum active requests to `/tsbk/audio/phonemize` across all clients. Defaults to two slots. Values below one use one slot. Up to 16 requests can wait for a slot. A full queue returns HTTP 429. |
 
 > **WebGPU note:** Models running on WebGPU share one GPU within a server process. If cloning is enabled and their configured GPU IDs differ, Piper runs on CPU with a startup warning; OpenVoice keeps its configured GPU selection. WebGPU's adapter order may differ from DirectML.
 
 - **`RateLimitSettings`** — Provides basic per-IP request throttling by limiting how many requests are accepted within a fixed time window and how many excess requests may queue. It helps control accidental or abusive request bursts, but it is not a substitute for a reverse proxy, firewall, or network-level DDoS protection on a public deployment.
+
+> Standalone phonemization has its own per-IP quota and window queue. The same settings apply to each group. Both speech routes share the standard API quota.
 
 ```json
 "RateLimitSettings": {

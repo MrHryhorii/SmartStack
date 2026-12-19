@@ -41,4 +41,7 @@ public class HardwareSettings
     /// Enabled by default; set to false to allow GPU execution in GPU-enabled builds.
     /// </summary>
     public bool ForcePiperToCpu { get; set; } = true;
+
+    /// <summary>Maximum active requests on the standalone phonemization endpoint. Values below one use one slot.</summary>
+    public int PhonemizeSlots { get; set; } = 2;
 }

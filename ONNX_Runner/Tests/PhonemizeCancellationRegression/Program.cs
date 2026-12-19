@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -170,6 +171,33 @@ try
             && value.GetProperty("phonemes").GetString() == "abc" && fixture.Bridge.Calls.IsEmpty,
             "Cancellation support changed input limiting or raw-IPA routing.");
     });
+    foreach (var (slots, expected) in new[] { (int.MinValue, 1), (0, 1), (1, 1), (2, 2), (4, 4) })
+        await Check($"Phonemization work limiter honors the slot count {slots}", () =>
+        {
+            using var limiter = PhonemizeEndpoint.CreateWorkLimiter(slots);
+            Require(limiter.GetStatistics()?.CurrentAvailablePermits == expected,
+                "The work limiter did not honor the configured slots or the minimum of one.");
+            return Task.CompletedTask;
+        });
+    await Check("Two phonemization slots share a sixteen-position work queue", async () =>
+    {
+        using var limiter = PhonemizeEndpoint.CreateWorkLimiter(2);
+        using var first = limiter.AttemptAcquire();
+        using var second = limiter.AttemptAcquire();
+        Require(first.IsAcquired && second.IsAcquired, "The two active slots were not available.");
+        using var cancellation = new CancellationTokenSource();
+        Task<RateLimitLease>[] waiting = Enumerable.Range(0, 17)
+            .Select(_ => limiter.AcquireAsync(cancellationToken: cancellation.Token).AsTask()).ToArray();
+        try
+        {
+            Require(limiter.GetStatistics()?.CurrentQueuedCount == 16 && waiting[^1].IsCompletedSuccessfully,
+                "The phonemization work queue did not cap waiting requests at sixteen.");
+            using var rejected = await waiting[^1];
+            Require(!rejected.IsAcquired, "The full work queue accepted another request.");
+        }
+        finally { cancellation.Cancel(); }
+        await Canceled(Task.WhenAll(waiting[..^1]));
+    });
     await HttpChecks();
 }
 finally { Directory.Delete(directory, true); }
@@ -222,6 +250,10 @@ async Task HttpChecks()
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Services.AddSingleton(fixture.Phonemizer).AddSingleton(fixture.Chunker).AddSingleton(new ApiSettings());
+    builder.Services.AddSingleton(_ => new ConcurrencyLimiter(new ConcurrencyLimiterOptions
+    {
+        PermitLimit = 1, QueueLimit = 1, QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+    }));
     await using var app = builder.Build();
     var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -231,7 +263,9 @@ async Task HttpChecks()
         try { await next(context); }
         finally { finished.TrySetResult(); }
     });
-    app.MapPost("/phonemize", PhonemizeEndpoint.HandlePhonemizeRequest);
+    var limiter = app.Services.GetRequiredService<ConcurrencyLimiter>();
+    app.MapPost("/phonemize", PhonemizeEndpoint.HandlePhonemizeRequest)
+        .AddEndpointFilter((context, next) => PhonemizeEndpoint.LimitConcurrentRequests(limiter, context, next));
     await app.StartAsync();
     string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
     using var client = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(10) };
@@ -265,7 +299,71 @@ async Task HttpChecks()
         Require(response.StatusCode == HttpStatusCode.OK && value.GetProperty("text").GetString() == "Recovered."
             && value.GetProperty("phonemes").GetString() == "Recovered.", "HTTP recovery changed the normal contract.");
     });
+    await Check("The phonemization queue rejects overflow and releases a canceled position", async () =>
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Bridge.OnCall = call =>
+        {
+            if (!call.Text.Contains("Holding", StringComparison.Ordinal)) return;
+            entered.TrySetResult();
+            Require(release.Wait(TimeSpan.FromSeconds(6)), "The active request was not released.");
+        };
+        using var cancelQueued = new CancellationTokenSource();
+        Task<HttpResponseMessage> inFlight = client.PostAsJsonAsync("/phonemize", new { input = "Holding." });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Task<HttpResponseMessage> queued = client.PostAsJsonAsync("/phonemize", new { input = "Queued." }, cancelQueued.Token);
+            await WaitForQueue(1);
+            using var overflow = await client.PostAsJsonAsync("/phonemize", new { input = "Overflow." });
+            Require(overflow.StatusCode == HttpStatusCode.TooManyRequests, "A full queue admitted another request.");
+            cancelQueued.Cancel();
+            await Canceled(queued);
+            await WaitForQueue(0);
+
+            Task<HttpResponseMessage> replacement = client.PostAsJsonAsync("/phonemize", new { input = "Replacement." });
+            await WaitForQueue(1);
+            release.Set();
+            using var replacementResponse = await replacement;
+            Require(replacementResponse.StatusCode == HttpStatusCode.OK, "The released queue position could not be reused.");
+            Require(fixture.Bridge.Calls.All(call => !call.Text.Contains("Queued", StringComparison.Ordinal) &&
+                !call.Text.Contains("Overflow", StringComparison.Ordinal)),
+                "Canceled or rejected work reached the phonemizer.");
+        }
+        finally
+        {
+            fixture.Bridge.OnCall = null;
+            release.Set();
+        }
+        using var active = await inFlight;
+        Require(active.StatusCode == HttpStatusCode.OK, "The running request did not finish successfully.");
+        Require(limiter.GetStatistics() is { CurrentAvailablePermits: 1, CurrentQueuedCount: 0 },
+            "The completed jobs retained a queue position or a work slot.");
+    });
+
+    await Check("A phonemization failure releases its work slot", async () =>
+    {
+        fixture.Bridge.OnCall = _ => throw new InvalidOperationException("Controlled phonemization failure.");
+        try
+        {
+            using var failed = await client.PostAsJsonAsync("/phonemize", new { input = "Failed." });
+            Require(failed.StatusCode == HttpStatusCode.InternalServerError, "The endpoint lost its processing error.");
+            Require(limiter.GetStatistics() is { CurrentAvailablePermits: 1, CurrentQueuedCount: 0 },
+                "The failed job retained its work slot.");
+        }
+        finally { fixture.Bridge.OnCall = null; }
+        using var recovered = await client.PostAsJsonAsync("/phonemize", new { input = "Recovered." });
+        Require(recovered.StatusCode == HttpStatusCode.OK, "The next operation could not acquire the slot.");
+    });
     await app.StopAsync();
+
+    async Task WaitForQueue(int length)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        while (limiter.GetStatistics()?.CurrentQueuedCount != length)
+            await Task.Delay(10, timeout.Token);
+    }
 }
 
 async Task Canceled(Task task)

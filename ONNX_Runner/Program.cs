@@ -465,26 +465,29 @@ builder.Services.AddCors(options =>
 });
 var startupWarmup = new StartupWarmupState();
 builder.Services.AddSingleton(startupWarmup);
-// Protect the API from spam and DDoS attacks using IP-based limits
+RateLimitPartition<string> LimitByIp(HttpContext context)
+{
+    if (startupWarmup.IsStartupRequest(context.Request))
+        return RateLimitPartition.GetNoLimiter("startup-warmup");
+
+    return RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            AutoReplenishment = true,
+            PermitLimit = rateLimitConfig.PermitLimit,
+            Window = TimeSpan.FromSeconds(rateLimitConfig.WindowSeconds),
+            QueueLimit = rateLimitConfig.QueueLimit
+        });
+}
+// Named policies keep separate per-IP windows with the same configured limits.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("ip_limit", httpContext =>
-    {
-        if (startupWarmup.IsStartupRequest(httpContext.Request))
-            return RateLimitPartition.GetNoLimiter("startup-warmup");
-        return RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: partition => new FixedWindowRateLimiterOptions
-            {
-                AutoReplenishment = true,
-                // Use values from configuration, allowing dynamic tuning without code changes
-                PermitLimit = rateLimitConfig.PermitLimit,
-                Window = TimeSpan.FromSeconds(rateLimitConfig.WindowSeconds),
-                QueueLimit = rateLimitConfig.QueueLimit
-            });
-    });
+    options.AddPolicy("ip_limit", LimitByIp);
+    options.AddPolicy("phonemize_ip_limit", LimitByIp);
 });
+builder.Services.AddSingleton(_ => PhonemizeEndpoint.CreateWorkLimiter(hardwareConfig.PhonemizeSlots));
 // =================================================================
 // DYNAMIC REQUEST QUEUE (REQUEST CONCURRENCY GATE)
 // =================================================================
@@ -588,9 +591,11 @@ app.MapPost("/tsbk/audio/speech", SpeechEndpoint.HandleTsubakiHttpRequest)
    .WithName("GetSpeechExtended")
    .RequireRateLimiting("ip_limit");
 
+var phonemizeLimiter = app.Services.GetRequiredService<ConcurrencyLimiter>();
 app.MapPost("/tsbk/audio/phonemize", PhonemizeEndpoint.HandlePhonemizeRequest)
    .WithName("GetPhonemes")
-   .RequireRateLimiting("ip_limit");
+   .AddEndpointFilter((context, next) => PhonemizeEndpoint.LimitConcurrentRequests(phonemizeLimiter, context, next))
+   .RequireRateLimiting("phonemize_ip_limit");
 app.MapGet("/health", InfoEndpoints.GetHealth)
    .WithName("GetHealth");
 // No rate limit here on purpose — monitoring/load-balancer health probes need reliable,
