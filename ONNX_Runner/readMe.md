@@ -1220,8 +1220,6 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 
 - **`RateLimitSettings`** — Provides basic per-IP request throttling by limiting how many requests are accepted within a fixed time window and how many excess requests may queue. It helps control accidental or abusive request bursts, but it is not a substitute for a reverse proxy, firewall, or network-level DDoS protection on a public deployment.
 
-> Standalone phonemization has its own per-IP quota and window queue. The same settings apply to each group. Both speech routes share the standard API quota.
-
 ```json
 "RateLimitSettings": {
   "PermitLimit": 20,
@@ -1229,6 +1227,8 @@ supplementary symbols and whitespace-separated code constructs are outside this 
   "QueueLimit": 5
 }
 ```
+
+> Standalone phonemization has its own per-IP quota and window queue. The same settings apply to each group. Both speech routes share the standard API quota.
 
 ---
 
