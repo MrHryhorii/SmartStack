@@ -97,7 +97,7 @@ To try voice cloning, select an available bundled voice such as `alloy` and gene
 
 **[Tsubaki TTS Engine packaged builds (GitHub Releases)](https://github.com/MrHryhorii/SmartStack/releases)**
 
-The Windows and Linux packages include a Piper model and sample voices for cloning. Choose a build for the work you want to run.
+The Windows and Linux x64 packages include a Piper model and sample voices for cloning. Choose a build for the work you want to run.
 
 | Build | Platform | When to choose it |
 | --- | --- | --- |
@@ -1224,7 +1224,9 @@ With automatic sizing, Tsubaki divides the logical processor count by the config
 
 ## Building From Source
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download). The source repository does not include the large Piper and OpenVoice model weights. Before running a source build, place a matching [Piper model pair](#what-to-download) in `Model/` or allow the fallback download. For voice cloning, restore the [OpenVoice files](#openvoice-cloning-models) or let startup download them. For an offline release, restore all required model and data files before packaging.
+To use Tsubaki without compiling it, download a [packaged release](#download). Building from source requires Git, the [.NET 10 SDK](https://dotnet.microsoft.com/download), and access to NuGet packages during restore.
+
+The source repository includes voice fingerprints and phoneme data, but not the large Piper and OpenVoice model weights. Place a matching [Piper model pair](#what-to-download) in `Model/` and, if needed, the [OpenVoice files](#openvoice-cloning-models) in `Cloner/` before publishing to include them in the output. You can also add them after publishing or allow startup to download the fallback Piper model and missing OpenVoice weights, according to your configuration.
 
 ### Clone Only the ONNX_Runner Folder (Recommended)
 
@@ -1277,7 +1279,7 @@ dotnet publish ONNX_Runner.csproj -c Release -r win-x64 -p:CpuOnly=true --self-c
 
 #### 4. Linux (WebGPU + CPU) — Recommended for Voice Cloning
 
-WebGPU requires a working Vulkan driver on Linux. If GPU initialization fails, the affected model falls back to the CPU.
+WebGPU requires a working Vulkan driver on Linux. If GPU initialization fails, Tsubaki attempts to run the affected model on the CPU.
 
 ```bash
 dotnet publish ONNX_Runner.csproj -c Release -r linux-x64 -p:UseWebGpu=true --self-contained true -p:PublishSingleFile=true -o ./bin/publish/tsubaki-tts-engine-linux-x64-webgpu
@@ -1301,10 +1303,17 @@ dotnet publish ONNX_Runner.csproj -c Release -r linux-x64 --self-contained true 
 
 For a CPU container, use the provided `Dockerfile` and [Docker Compose command](#docker-recommended-for-servers). Compose also mounts the model and voice folders.
 
+### Running the Published Build
+
+Open the output directory specified by `-o` in your publish command (for example, `bin/publish/tsubaki-tts-engine-windows-x64-cpu/`). Any models added after publishing must go into the appropriate folders in that output directory, and server settings must be changed in its `appsettings.json`.
+
+Follow [Run the Server](#3-run-the-server) to install any required Linux libraries and launch the executable. A self-contained published build does not require the .NET SDK on the target machine.
+
 ### Packaging a Binary Release
 
-For a downloadable release with license notices, run this command from
-`ONNX_Runner`. For a ready-to-run binary, use the [packaged release](#download).
+For distributing binaries with license notices and corresponding source materials, use the release packaging script instead of a plain publish. It requires the .NET SDK, PowerShell, Git, and `tar`, with network access to obtain missing packages and upstream sources.
+
+Before running it, place at least one Piper model and its matching configuration in the source project's `Model/` folder. Keep the PHOIBLE data and its license, the release notices, and the OpenVoice models if cloning is enabled in the shipped configuration. Run the script from `ONNX_Runner`:
 
 Windows:
 
@@ -1322,7 +1331,7 @@ pwsh -File ./tools/Publish-WithLicenses.ps1 -Variant All
 use `-Variant Windows-CPU`, `Windows-DML`, `Windows-WebGPU`, `Linux-CPU`,
 `Linux-CUDA`, or `Linux-WebGPU`. The binary ZIPs and one separate
 `Tsubaki-Corresponding-Sources-*.tar.gz` package are written to
-`Publish-Licensed/<timestamp>/`. The script checks the required Piper model, PHOIBLE data, OpenVoice files (when cloning is enabled), and release notices before publishing.
+`Publish-Licensed/<timestamp>/`. The script checks the required assets and notices before publishing and prepares or reuses the corresponding-source cache as needed.
 
 Upload the corresponding-source package once alongside the binary ZIPs. It is
 kept separate so the same source archive is not duplicated inside every build.
@@ -1339,11 +1348,15 @@ With Docker and the Compose plugin installed, run the following command from `ON
 docker compose up --build -d
 ```
 
+Open [http://localhost:5045](http://localhost:5045) after startup. Use `docker compose logs -f tts-server` to follow the startup log and `docker compose down` to stop the server.
+
 Docker Compose mounts `Model/`, `Cloner/`, and `Voices/` from the project directory, so downloaded models and voice data persist there between container recreations. The Docker image enables `ModelSettings__AutoDownloadFallbackModel=true` and disables `StartupSettings__OpenBrowserOnStart`, so a missing fallback model can be recovered without an interactive prompt and no browser is launched inside the container.
+
+The included Compose configuration exposes port 5045 on all host interfaces and uses the Development environment. For local-only access, change the port mapping to `127.0.0.1:5045:5045`. For a production deployment, set `ASPNETCORE_ENVIRONMENT=Production`.
 
 ### Bare-Metal Linux (CPU)
 
-For bare-metal Linux, **eSpeak NG is required** for phonemization. LAME is optional and only needed for `mp3` and `b64_json`; without it, `wav`, `flac`, `opus`, `aac`, and `pcm` remain available.
+All native Linux builds (CPU, WebGPU, and CUDA) require **eSpeak NG** for phonemization. LAME is optional and only needed for `mp3` and `b64_json`; without it, `wav`, `flac`, `opus`, `aac`, and `pcm` remain available. On Debian or Ubuntu:
 
 ```bash
 sudo apt-get update
@@ -1351,7 +1364,7 @@ sudo apt-get install -y espeak-ng
 sudo apt-get install -y libmp3lame0   # optional, but recommended for MP3 client compatibility
 ```
 
-Tsubaki detects these native libraries at startup and reports which audio formats are available.
+See [Run the Server](#3-run-the-server) for Arch Linux and launch instructions. Tsubaki checks LAME at startup; the [server status endpoint](#server-status) reports the supported audio formats.
 
 ### Bare-Metal Linux (CUDA GPU) — Not Recommended
 
@@ -1360,7 +1373,7 @@ Tsubaki supports NVIDIA CUDA acceleration on Linux. For a first deployment, use 
 - **Larger Runtime Bundle:** The CUDA provider adds native libraries; the size difference depends on the ONNX Runtime version and release contents.
 - **Host Dependencies:** The matching NVIDIA driver, CUDA, and cuDNN runtimes must be installed separately. Performance and power use depend on the workload and hardware.
 
-For the current CUDA build, the host system must provide:
+For the current CUDA build, install the following host dependencies, matching the bundled ONNX Runtime GPU package. See the [ONNX Runtime CUDA requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html) for version compatibility:
 
 - NVIDIA Linux driver with CUDA 13.x support
 - NVIDIA CUDA 13.x runtime libraries / CUDA Toolkit 13.x
@@ -1368,7 +1381,7 @@ For the current CUDA build, the host system must provide:
 
 CUDA and cuDNN libraries must also be discoverable by the Linux dynamic linker, typically through the system library path or `LD_LIBRARY_PATH`.
 
-> If CUDA or cuDNN is missing, incompatible, or cannot be loaded, the ONNX Runtime CUDA provider may fail to initialize and Tsubaki will fall back to CPU execution.
+> If the CUDA provider cannot initialize, Tsubaki attempts CPU execution. Missing or incompatible native libraries can still prevent startup; use the CPU-only build if the required GPU dependencies cannot be installed.
 
 ---
 
