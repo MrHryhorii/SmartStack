@@ -1,25 +1,31 @@
 # Tsubaki TTS Engine v1.0.12
 
-**Tsubaki is an open-source local text-to-speech (TTS) engine with zero-shot voice cloning and an OpenAI-compatible API.** It combines Piper (VITS) speech synthesis with OpenVoice V2 to reproduce the vocal character of a short reference recording without training or replacing the base TTS model. Add a clean WAV sample, let Tsubaki create a reusable voice fingerprint, and select that voice whenever you need it.
+**Tsubaki is an open-source local text-to-speech (TTS) engine with zero-shot voice cloning and an OpenAI-compatible API.**
 
-Even a single-language Piper voice can approximate speech in other languages through automatic language detection and phoneme adaptation. Combine voice effects, equalizer profiles, and room acoustics to give each character or scene its own sound.
+A Piper (VITS) model provides the base voice and its inventory of speech sounds. Tsubaki builds on that foundation to offer **interchangeable voices, cross-language pronunciation, and audio control**. Keep the same Piper model while changing the voice, adapting pronunciation to other languages, or shaping the sound for a particular character, device, or environment.
 
-Built with **C# (.NET 10)** and **ONNX Runtime**, Tsubaki runs locally on Windows and Linux with CPU or GPU acceleration. Packaged builds include the .NET runtime; no Python environment or .NET SDK is required. Once the models and native dependencies are installed, synthesis and voice cloning work offline.
+Built with **C# (.NET 10)** and **ONNX Runtime**, Tsubaki runs locally on Windows and Linux with CPU or GPU acceleration. Packaged builds include the .NET runtime and need no Python environment or .NET SDK. Once the models and native dependencies are installed, speech synthesis and voice cloning work offline.
 
-**[Download Tsubaki](https://github.com/MrHryhorii/SmartStack/releases)** · **[Quick Start](#quick-start)** · **[Connect an OpenAI-compatible client](#openai-api-compatibility)** · **[Clone a voice](#voice-cloning-openvoice-v2)**
+**[Download Tsubaki](https://github.com/MrHryhorii/SmartStack/releases)** · **[Quick Start](#quick-start)** · **[Connect a client](#openai-api-compatibility)** · **[Clone a voice](#voice-cloning-openvoice-v2)**
+
+## Web Dashboard
+
+![Dashboard preview](tsubaki-tts.png)
+
+Open the built-in dashboard at [http://localhost:5045](http://localhost:5045) after startup. Try different voices and pronunciation options, adjust pitch, volume, effects, and room acoustics, then listen to the result as it streams in supported formats or save it as a file. No separate client or API integration is needed.
 
 ## Key Features
 
-- **Zero-shot voice cloning** — reuse a voice from a clean [5–15 second recording](#adding-a-voice), with adjustable blending and lightweight voice fingerprints.
-- **Multilingual pronunciation** — automatic [language detection and phoneme adaptation](#cross-language-pronunciation), inline IPA, and [phonemization API](#phonemize-text).
-- **Real-time audio streaming** — progressive playback via [HTTP or Server-Sent Events (SSE)](#real-time-streaming).
-- **Voice and spatial effects** — combine [character effects, room acoustics, and device equalizers](#audio--dsp), with pitch and volume controls.
-- **Browser dashboard and HTTP API** — try voices and sound settings without writing code, or integrate with an [OpenAI-compatible client](#openai-api-compatibility).
-- **Hardware resource controls** — [CPU and GPU backends, concurrency, and request limits](#resource-management) for personal and shared servers.
+- **Zero-shot voice cloning (OpenVoice V2)** — create a compact, reusable voice fingerprint from a clean [5–15 second WAV recording](#adding-a-voice), adjust the blend with the base voice, and select cloned voices without training or replacing the Piper model.
+- **Cross-language pronunciation** — approximate speech in different languages with the same Piper model through [automatic or explicit language selection and phoneme adaptation](#cross-language-pronunciation). Use inline IPA or the [phonemization API](#phonemize-text) for additional pronunciation control.
+- **Voice and spatial effects** — combine [character effects, room acoustics, and device equalizers](#audio--dsp) to shape the voice and its acoustic setting, with adjustable pitch and volume.
+- **OpenAI-compatible speech API** — [connect existing TTS clients](#openai-api-compatibility) or use the [extended Tsubaki endpoint](#tsubaki-endpoint) to control pronunciation, synthesis, cloning, and effects per request.
+- **Real-time streaming** — start playback before synthesis finishes using [HTTP streaming or Server-Sent Events (SSE)](#real-time-streaming) with supported response formats.
+- **Hardware resource controls** — choose a [CPU, WebGPU, DirectML, or CUDA build](#download) and configure [concurrency and request limits](#resource-management) for personal use or shared servers.
 
 ## Who Is This For?
 
-Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developers, and home voice servers. Connect compatible applications such as SillyTavern and Open WebUI, or use the speech API in LangChain, AutoGen, and custom services.
+Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developers, and home voice servers. Use it with TTS-capable clients such as SillyTavern or local LLM frontends such as Open WebUI, or integrate the speech API into LangChain, AutoGen, and custom applications.
 
 ## Documentation
 
@@ -100,14 +106,6 @@ The Windows and Linux packages include a Piper model and sample voices for cloni
 | CUDA | Linux | Use an NVIDIA GPU on a host with the [required CUDA and cuDNN libraries](#bare-metal-linux-cuda-gpu--not-recommended). |
 
 By default, Piper starts on the CPU even in GPU builds. To let it use the GPU too, see [`ForcePiperToCpu`](#resource-management).
-
----
-
-## Web Dashboard
-
-![Dashboard preview](tsubaki-tts.png)
-
-Open [the dashboard](http://localhost:5045) after startup to test a Piper voice or check a new clone. Adjust pitch, volume, effects, and room acoustics, then play the result as it streams or save it as a file.
 
 ---
 
