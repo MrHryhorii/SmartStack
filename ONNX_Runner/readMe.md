@@ -31,8 +31,8 @@ Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developer
 
 - **Get started** — [Quick Start](#quick-start) · [Choose a Build](#download) · [Dashboard](#web-dashboard) · [Essential Settings](#essential-settings)
 - **Pronunciation** — [Cross-Language Pronunciation](#cross-language-pronunciation) · [Inline IPA](#inline-phoneme-input) · [Phonemize](#phonemize-text)
+- **Connect a client** — [OpenAI](#openai-api-compatibility) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [API Endpoints](#api-endpoints) · [Server Status](#server-status)
 - **Choose a voice** — [Cloning](#voice-cloning-openvoice-v2) · [Piper Voices](#piper-voice-models) · [Model Management](#installation--model-management)
-- **Connect a client** — [API Endpoints](#api-endpoints) · [OpenAI](#openai-api-compatibility) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [Server Status](#server-status)
 - **Configure the server** — [Settings Index](#server-configuration-appsettingsjson) · [Languages](#language-detection-configuration) · [Network](#network--access) · [Formats and Text Limits](#api-settings) · [Text Processing](#text-processing) · [Slots and Queues](#resource-management) · [Per-IP Limits](#per-ip-rate-limits)
 - **Adjust the sound** — [DSP Defaults](#server-side-dsp-defaults) · [Pitch and Volume](#default-pitch-volume--sample-rate) · [Effects](#available-effects) · [Environments](#available-environments) · [Equalizers](#available-equalizer-profiles)
 - **Tune and deploy** — [ONNX Runtime](#onnx-runtime-optimization) · [Build From Source](#building-from-source) · [Tests](Tests/README.md) · [Docker and Linux](#docker--linux-deployment)
@@ -178,6 +178,212 @@ curl http://localhost:5045/tsbk/audio/phonemize \
 ```
 
 The response contains the `text` after applying [`MaxTextLength`](#api-settings) and the `phonemes` adapted to the active Piper model. To synthesize the returned phonemes in Tsubaki, wrap them in [`[[...]]`](#inline-phoneme-input) inside the speech request's `input`. The phonemes describe pronunciation but do not preserve the full sentence context or all prosodic information. Other synthesis engines may use different phoneme inventories or punctuation conventions. This route has its own [slots and queue](#resource-management).
+
+---
+
+## OpenAI API Compatibility
+
+Connect OpenAI-compatible TTS clients such as SillyTavern or Open WebUI to your local Tsubaki server without changing their speech request format. In most cases, changing the API base URL is enough. Both speech endpoints use the same synthesis engine and accept the standard request fields with a string `voice` ID.
+
+| Client setting | OpenAI route | Extended Tsubaki route |
+| --- | --- | --- |
+| Base URL (client appends `/audio/speech`) | `http://localhost:5045/v1` | `http://localhost:5045/tsbk` |
+| Full speech URL | `http://localhost:5045/v1/audio/speech` | `http://localhost:5045/tsbk/audio/speech` |
+| API key | Not required; use `local` if the client requires a value. | Same |
+| Model | `tts-1` | `tts-1` |
+| Voice | `piper_base` or a loaded [voice ID](#adding-a-voice) | Same |
+
+Use the `/v1` base URL if the client also calls `/models`. Tsubaki exposes `tts-1` for compatibility, but always uses the locally loaded Piper model; change `voice` to select the base or a cloned voice. Only `/v1/audio/speech` accepts the object form of `voice`. Tsubaki implements speech and model-discovery compatibility, not the complete OpenAI API.
+
+Both routes inherit the server's [effects and room](#default-equalizer-effects--environments), [pitch, volume, and output rate](#default-pitch-volume--sample-rate), and [cloning settings](#fine-tuning-cloning-behavior). You can configure these defaults even for clients that only send standard OpenAI fields. The standard route ignores extra fields such as `effect` and `pitch`; use [`/tsbk/audio/speech`](#tsubaki-endpoint) to override them for individual requests.
+
+### Standard Request
+
+With the server running, copy this command into a Bash-compatible shell to create `speech.wav`. The example uses the base Piper voice, so neither LAME nor voice cloning is required. The same request body works at `/tsbk/audio/speech`. To save MP3 instead, use `"response_format": "mp3"` and the filename `speech.mp3` (requires LAME).
+
+```bash
+curl -o speech.wav http://localhost:5045/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "tts-1",
+    "input": "Text to synthesize.",
+    "voice": "piper_base",
+    "response_format": "wav",
+    "speed": 1.0
+  }'
+```
+
+### Standard Parameters
+
+These fields apply to both speech endpoints, with the voice-object difference noted below. Only `input` is required. The examples in the final column illustrate alternatives, not additional defaults.
+
+| Field | Type | If omitted | Purpose and examples |
+| --- | --- | --- | --- |
+| `model` | string | Active Piper model | Compatibility-only model selector. Use `"tts-1"`; both routes ignore the name and always use the loaded Piper model. |
+| `input` | string | Required | Text to synthesize. Supply nonempty text, for example `"Hello world."`. |
+| `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). Use `"piper_base"` for Piper or `"alloy"` for the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
+| `response_format` | string | `ApiSettings.DefaultResponseFormat` after startup validation | Selects the audio encoding or response representation: `mp3`, `wav`, `opus`, `flac`, `aac`, `pcm`, or `b64_json`. Omitted or unrecognized formats use the startup-validated default. Use `"wav"` without LAME; Explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
+| `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Control the sound with voice selection, server defaults, or Tsubaki request parameters. |
+| `speed` | float | `1.0` | Controls speech speed from `0.25` to `4.0`. At `1.0`, the model's normal speed is unchanged. Use `0.9` for slower speech or `1.2` for faster speech. |
+| `stream_format` | string | `"audio"` | Selects response framing, independently of delivery timing. `"audio"` uses the normal binary audio or JSON body; `"sse"` wraps it in Server-Sent Events. Unrecognized values use `"audio"`. |
+| `stream` | bool | `StreamSettings.EnableStreaming` | Controls delivery timing (Tsubaki extension). Use `true` to start delivery during synthesis for streamable formats, or `false` to wait for completion. WAV always waits for completion. See [streaming settings](#streaming-settings). |
+
+#### Base64 JSON Response
+
+Set `"response_format": "b64_json"` when a client needs audio embedded in JSON instead of a binary audio response.
+
+```json
+{
+  "audioContent": "<base64-encoded MP3>"
+}
+```
+
+`b64_json` is a response representation, not a separate audio codec: Tsubaki generates MP3 audio and Base64-encodes those bytes into the `audioContent` field. It works with both `"stream": false` and `"stream": true`. With the default `"stream_format": "audio"`, streaming emits one continuous JSON/Base64 response progressively as audio becomes available, although clients that use a normal whole-document JSON parser still need the closing JSON suffix before parsing the complete object.
+
+With `"stream_format": "sse"`, `b64_json` uses SSE events instead of one continuous JSON document. Each `speech.audio.delta` event contains an independently Base64-encoded MP3 chunk in `audioContent`:
+
+```text
+data: {"type":"speech.audio.delta","audioContent":"<base64-encoded MP3 chunk>"}
+```
+
+Clients should Base64-decode each `audioContent` value separately and concatenate the decoded MP3 bytes; the Base64 strings themselves should not be concatenated. `"stream": true` sends these delta events progressively during synthesis, while `"stream": false` generates the complete audio first and then returns it using the same SSE framing.
+
+---
+
+## Tsubaki Endpoint
+
+Use `/tsbk/audio/speech` when an AI agent, game, or custom client needs to change how each utterance sounds without editing the server configuration. It accepts the [core speech request fields](#standard-parameters) and adds [effects](#dsp-effect-parameters), [pronunciation and synthesis controls](#synthesis-parameters), and [cloning controls](#cloning-parameters). Only `input` is required. Use a string `voice` ID if selecting a voice; omitted optional settings inherit the server or model defaults.
+
+### First Tsubaki Request
+
+With global effects enabled, this example creates a WAV file with telephone coloration using the base Piper voice. No cloned voice or LAME library is needed. The additional fields change only this request.
+
+```bash
+curl -o speech.wav http://localhost:5045/tsbk/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"input":"This message is coming from an old intercom.","voice":"piper_base","response_format":"wav","effect":"Telephone","effect_intensity":0.8}'
+```
+
+### Full Request Example
+
+This expanded example shows how to combine the optional parameters in a single request. These values are examples, not the engine's defaults or a required combination. It selects the bundled `"alloy"` fingerprint when cloning is available, and combines a telephone effect with room acoustics and playback profiles. Check [`/tsbk/audio/voices`](http://localhost:5045/tsbk/audio/voices) for available IDs; use `"piper_base"` without cloning. MP3 requires LAME; otherwise change `response_format` to `"wav"` and save to `speech.wav`.
+
+```bash
+curl -o speech.mp3 http://localhost:5045/tsbk/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "tts-1",
+    "input": "This message is coming from an old intercom.",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "samplerate": 22050,
+    "speed": 1.0,
+    "stream": true,
+    "stream_format": "audio",
+    "early_split": true,
+    "language": "auto",
+
+    "equalizer": ["handset-class-device", "telephony-class-application"],
+
+    "effect": "Telephone",
+    "effect_intensity": 0.8,
+
+    "environment": "ConcreteHall",
+    "environment_intensity": 0.3,
+    "extend_reverb_tail": true,
+
+    "pitch": 0.9,
+    "volume": 1.5,
+
+    "noise_scale": 0.667,
+    "noise_w": 0.8,
+
+    "clone_intensity": 0.85,
+    "tone_temperature": 0.7,
+    "low_pass_q_factor": 0.707
+  }'
+```
+
+### DSP Effect Parameters
+
+On `/tsbk/audio/speech`, omit a field or send `null` to inherit its [server default](#default-equalizer-effects--environments). `EffectsSettings.EnableGlobalEffects: false` bypasses all three layers even when the request specifies effects.
+
+| Parameter | Type | If omitted | Purpose and examples |
+| --- | --- | --- | --- |
+| `equalizer` | string[] | `EffectsSettings.DefaultEqualizer` | Selects an ordered list of [playback profiles](#available-equalizer-profiles). Only the first 16 entries count; unknown IDs are skipped. Use `["handset-class-device"]` for a phone speaker or `[]` to bypass EQ. A nonempty list with no recognized profile inherits the server preset. |
+| `effect` | string | `EffectsSettings.DefaultEffect` | Selects a [character effect](#available-effects). Try `"Telephone"` for a narrow telephone sound; `"None"` bypasses the configured effect for this request. |
+| `effect_intensity` | float | `EffectsSettings.DefaultIntensity` | Controls the selected character effect from `0.0` (off) to `1.0` (full strength). Try `0.5` for a milder effect. |
+| `environment` | string | `EffectsSettings.DefaultEnvironment` | Selects a [spatial environment](#available-environments). Try `"LivingRoom"` for soft reflections or `"None"` to bypass this layer. |
+| `environment_intensity` | float | `EffectsSettings.DefaultEnvironmentIntensity` | Controls room strength from `0.0` (off) to `1.0` (full strength). Try `0.25` for subtle reflections. |
+| `extend_reverb_tail` | bool | `EffectsSettings.ExtendReverbTailOnFinish` | Controls whether the active environment's final echoes [fade after speech](#reverb-tail-extension); does not extend character effects. Use `false` for intermediate fragments sent as separate requests and `true` for the last fragment. |
+
+### Synthesis Parameters
+
+| Parameter | Type | If omitted | Purpose and examples |
+| --- | --- | --- | --- |
+| `samplerate` | int | `DspSettings.DefaultSampleRate` | Sets the output rate in Hz. Use `24000` for 24 kHz PCM or `0` for the normal model/codec rate. Other values are clamped to `8000`–`48000` and adjusted to supported codec rates; `null` inherits the server rate. |
+| `early_split` | bool | `ChunkerSettings.EarlySplit` | Enables one conservative first-clause split to reduce time to first audio. Set `false` to avoid this extra split when first-sentence intonation matters; later chunks follow the normal sentence and length rules. |
+| `language` | string | Automatic routing | Forces [pronunciation rules](#cross-language-pronunciation) for a language or eSpeak dialect without changing the selected voice. Use `"uk"` for Ukrainian, `"fr-ca"` for Canadian French, or `"auto"` for configured automatic routing. |
+| `pitch` | float | `DspSettings.DefaultPitch` | Controls pitch from `0.5` to `2.0`. Try `0.9` for a lower voice, `1.1` for a higher voice, or `1.0` for the original pitch. |
+| `volume` | float | `DspSettings.DefaultVolume` | Controls output gain from `0.0` to `4.0`. Use `0.0` to mute or `1.0` for unscaled volume. The server boost and final peak protection still apply. |
+| `noise_scale` | float | Piper model's `inference.noise_scale` | Controls pronunciation and intonation variation from `0.0` to `1.0`. Try a lower value such as `0.5` for less variation; `null` uses the model value (`0.667` in the [configured fallback model's JSON](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json)). |
+| `noise_w` | float | Piper model's `inference.noise_w` | Controls phoneme duration and rhythm variation from `0.0` to `1.0`. Try `0.5` for less variation; `null` uses the model value (`0.8` in the configured fallback model's JSON). |
+
+Resampling is applied after effects and voice cloning, before output encoding.
+Lower sample rates reduce high-frequency detail; increasing the rate does not restore it.
+
+> **Format limits:** WAV, PCM, and FLAC use the requested rate within the allowed range. MP3, AAC, and the MP3 inside `b64_json` use the nearest supported codec rate. Opus uses the nearest supported encoder rate; Ogg Opus is reported as `48000` Hz regardless of its encoder input rate. Use the response's `X-Audio-Sample-Rate` header for the actual output rate.
+
+### Cloning Parameters
+
+Choose a [loaded voice](#adding-a-voice) other than `"piper_base"` to use these controls. OpenAI clients inherit the [server settings](#fine-tuning-cloning-behavior).
+
+| Parameter | Type | If omitted | Purpose and examples |
+| --- | --- | --- | --- |
+| `clone_intensity` | float | `ClonerSettings.CloneIntensity` | Controls the blend between the base and target voice. Use `0.0` to skip cloning, `0.5` for an even blend, or `1.0` for the target voice. Values up to `2.0` can exaggerate its character. |
+| `tone_temperature` | float | `ClonerSettings.ToneTemperature` | Controls OpenVoice variation (`tau`) from `0.1` to `2.0`. Try `0.5` if the voice warbles; the effect depends on the converter model. |
+| `low_pass_q_factor` | float | `DspSettings.LowPassQFactor` | Shapes the cloned voice's [low-pass filter response](#lowpassqfactor) when enabled (range `0.1`–`1.0`). Use `0.577` for a gradual roll-off or `0.707` for a flatter passband. |
+
+---
+
+## Real-Time Streaming
+
+Both speech endpoints support progressive HTTP delivery and Server-Sent Events (SSE), allowing AI companions and other real-time clients to begin playback while the rest of the speech is synthesized. Choose a [streamable format](#streaming-settings) such as `opus` or `pcm` and add this field to an existing speech request.
+
+```json
+{
+  "stream": true
+}
+```
+
+For an SSE client, add both fields.
+
+```json
+{
+  "stream": true,
+  "stream_format": "sse"
+}
+```
+
+`stream` controls **when** audio is delivered, while `stream_format` controls **how** the response is framed. `"audio"` keeps the usual binary or JSON body. `"sse"` sends `speech.audio.delta` events with Base64-encoded audio in `audio` (or `audioContent` for [`b64_json`](#base64-json-response)), followed by `speech.audio.done`. Decode each delta separately and concatenate the decoded bytes in order. Set `stream` to `false` to generate the complete result before sending it using the chosen framing. WAV is always buffered.
+
+### Streaming Settings
+
+`StreamSettings` in `appsettings.json` sets the default delivery timing for both speech routes. `mp3`, `opus`, `flac`, `aac`, `pcm`, and `b64_json` can stream progressively. Tsubaki buffers WAV to write the final size into its header. SSE can frame a completed WAV.
+
+```json
+"StreamSettings": {
+  "EnableStreaming": true,
+  "FlushAfterEachSentence": true,
+  "MinChunkSizeKb": 8
+}
+```
+
+| Parameter | Default | Purpose and examples |
+| --- | --- | --- |
+| `EnableStreaming` | `true` | Controls default delivery timing. Set `false` for clients that need a complete response. A request's `stream` takes precedence; WAV always waits for completion. |
+| `FlushAfterEachSentence` | `true` | Controls whether encoded data is flushed after each internal chunk, including the first [early split](#text-processing). Set `false` to reduce forced flushes at boundaries; this may delay playback. |
+| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. Try `4` to send smaller amounts more often. An end-of-chunk flush may send less. `0` uses a minimum-sized buffer. |
 
 ---
 
@@ -448,198 +654,6 @@ Both `GET /health` and `GET /v1/health` return HTTP `200` with `status: "ok"` wh
 ### Swagger UI
 
 In the Development environment, open [Swagger UI](http://localhost:5045/swagger) to inspect the request schema, including pitch, volume, noise scales, and clone intensity. The OpenAPI document is at [`/openapi/v1.json`](http://localhost:5045/openapi/v1.json).
-
----
-
-## OpenAI API Compatibility
-
-Both speech endpoints accept standard OpenAI text-to-speech requests with a string `voice` ID and return audio from the same synthesis engine. Use the standard route for OpenAI-compatible clients such as SillyTavern or Open WebUI, or the extended Tsubaki route for additional sound and pronunciation controls.
-
-| Client setting | OpenAI route | Extended Tsubaki route |
-| --- | --- | --- |
-| Base URL (client appends `/audio/speech`) | `http://localhost:5045/v1` | `http://localhost:5045/tsbk` |
-| Full speech URL | `http://localhost:5045/v1/audio/speech` | `http://localhost:5045/tsbk/audio/speech` |
-| API key | Not required; use `local` if the client requires a value. | Same |
-
-Use the `/v1` base URL when your client also calls `/models`. The model listing exposes `tts-1` for compatibility; select the desired voice with `voice`. Only `/v1/audio/speech` accepts the object form of `voice`. Tsubaki implements speech and model-discovery compatibility, not the complete OpenAI API.
-
-Choose a voice with `voice`. Both routes inherit the server's [effects and room](#default-equalizer-effects--environments), [pitch, volume, and output rate](#default-pitch-volume--sample-rate), and [cloning settings](#fine-tuning-cloning-behavior). The standard route ignores extra fields such as `effect` and `pitch`. Use [`/tsbk/audio/speech`](#tsubaki-endpoint) to override them for one utterance.
-
-### Standard Request
-
-Run the following command in a Bash-compatible shell. This example uses the base Piper voice and WAV, so LAME and voice cloning are not required. The same request body works at `/tsbk/audio/speech`. For MP3, set `"response_format": "mp3"` and save to `speech.mp3` (requires LAME).
-
-```bash
-curl -o speech.wav http://localhost:5045/v1/audio/speech \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "tts-1",
-    "input": "Text to synthesize.",
-    "voice": "piper_base",
-    "response_format": "wav",
-    "speed": 1.0
-  }'
-```
-
-### Standard Parameters
-
-| Field | Type | If omitted | Purpose and examples |
-| --- | --- | --- | --- |
-| `model` | string | Active Piper model | Compatibility-only model selector. Use `"tts-1"`; both routes ignore the name and always use the loaded Piper model. |
-| `input` | string | Required | Text to synthesize. Supply nonempty text, for example `"Hello world."`. |
-| `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). Use `"piper_base"` for Piper or `"alloy"` for the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. An unavailable voice falls back to Piper. |
-| `response_format` | string | `ApiSettings.DefaultResponseFormat` after startup validation | Selects the audio encoding or response representation: `mp3`, `wav`, `opus`, `flac`, `aac`, `pcm`, or `b64_json`. Use `"wav"` without LAME; MP3 and Base64 JSON require it. See [fallback behavior](#api-settings). |
-| `instructions` | string | No effect | Compatibility-only instructions field. Both routes ignore it; control the sound with voice selection, server defaults, or Tsubaki request parameters. |
-| `speed` | float | `1.0` | Controls speech speed from `0.25` to `4.0`. Try `0.9` for slower speech or `1.2` for faster speech. |
-| `stream_format` | string | `"audio"` | Selects response framing. `"audio"` uses the normal audio or JSON body; `"sse"` wraps it in Server-Sent Events. |
-| `stream` | bool | `StreamSettings.EnableStreaming` | Controls delivery timing (Tsubaki extension). Use `true` to start delivery during synthesis or `false` to wait for completion. See [streaming and WAV behavior](#streaming-settings). |
-
-#### Base64 JSON Response
-
-Set `"response_format": "b64_json"` when a client needs audio embedded in JSON instead of a binary audio response.
-
-```json
-{
-  "audioContent": "<base64-encoded MP3>"
-}
-```
-
-`b64_json` is a response representation, not a separate audio codec: Tsubaki generates MP3 audio and Base64-encodes those bytes into the `audioContent` field. It works with both `"stream": false` and `"stream": true`. With the default `"stream_format": "audio"`, streaming emits one continuous JSON/Base64 response progressively as audio becomes available, although clients that use a normal whole-document JSON parser still need the closing JSON suffix before parsing the complete object.
-
-With `"stream_format": "sse"`, `b64_json` uses SSE events instead of one continuous JSON document. Each `speech.audio.delta` event contains an independently Base64-encoded MP3 chunk in `audioContent`:
-
-```text
-data: {"type":"speech.audio.delta","audioContent":"<base64-encoded MP3 chunk>"}
-```
-
-Clients should Base64-decode each `audioContent` value separately and concatenate the decoded MP3 bytes; the Base64 strings themselves should not be concatenated. `"stream": true` sends these delta events progressively during synthesis, while `"stream": false` generates the complete audio first and then returns it using the same SSE framing.
-
----
-
-## Tsubaki Endpoint
-
-Send `input` to `/tsbk/audio/speech` to use the same synthesis engine and [core speech request fields](#standard-parameters) as the OpenAI route. Only `input` is required; `voice`, when supplied, must be a string. Add [effects](#dsp-effect-parameters), [pronunciation and synthesis settings](#synthesis-parameters), or [cloning controls](#cloning-parameters) for this request. Omitted options use the configured or model defaults.
-
-### Full Request Example
-
-Use a string voice ID. This example uses the bundled `"alloy"` fingerprint with cloning enabled and applies a telephone effect, room acoustics, and playback profiles. Check [`/tsbk/audio/voices`](http://localhost:5045/tsbk/audio/voices) for available IDs; use `"piper_base"` without cloning. This example requires LAME for MP3. Without it, change `response_format` to `"wav"` and save to `speech.wav`.
-
-```bash
-curl -o speech.mp3 http://localhost:5045/tsbk/audio/speech \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "tts-1",
-    "input": "This message is coming from an old intercom.",
-    "voice": "alloy",
-    "response_format": "mp3",
-    "samplerate": 22050,
-    "speed": 1.0,
-    "stream": true,
-    "stream_format": "audio",
-    "early_split": true,
-    "language": "auto",
-
-    "equalizer": ["handset-class-device", "telephony-class-application"],
-
-    "effect": "Telephone",
-    "effect_intensity": 0.8,
-
-    "environment": "ConcreteHall",
-    "environment_intensity": 0.3,
-    "extend_reverb_tail": true,
-
-    "pitch": 0.9,
-    "volume": 1.5,
-
-    "noise_scale": 0.667,
-    "noise_w": 0.8,
-
-    "clone_intensity": 0.85,
-    "tone_temperature": 0.7,
-    "low_pass_q_factor": 0.707
-  }'
-```
-
-### DSP Effect Parameters
-
-On `/tsbk/audio/speech`, omit a field or send `null` to inherit its [server default](#default-equalizer-effects--environments). The server can disable all three layers with `EnableGlobalEffects`.
-
-| Parameter | Type | If omitted | Purpose and examples |
-| --- | --- | --- | --- |
-| `equalizer` | string[] | `EffectsSettings.DefaultEqualizer` | Selects an ordered list of [playback profiles](#available-equalizer-profiles). Use `["handset-class-device"]` for a phone speaker or `[]` to bypass EQ. A nonempty list with no recognized profile among the first 16 entries inherits the server preset. |
-| `effect` | string | `EffectsSettings.DefaultEffect` | Selects a [character effect](#available-effects). Try `"Telephone"` for a narrow telephone sound; `"None"` bypasses the configured effect for this request. |
-| `effect_intensity` | float | `EffectsSettings.DefaultIntensity` | Controls the selected character effect from `0.0` (off) to `1.0` (full strength). Try `0.5` for a milder effect. |
-| `environment` | string | `EffectsSettings.DefaultEnvironment` | Selects a [spatial environment](#available-environments). Try `"LivingRoom"` for soft reflections or `"None"` to bypass this layer. |
-| `environment_intensity` | float | `EffectsSettings.DefaultEnvironmentIntensity` | Controls room strength from `0.0` (off) to `1.0` (full strength). Try `0.25` for subtle reflections. |
-| `extend_reverb_tail` | bool | `EffectsSettings.ExtendReverbTailOnFinish` | Controls whether the final spatial echoes [fade after speech](#reverb-tail-extension). Use `false` for intermediate requests and `true` for the final fragment. |
-
-### Synthesis Parameters
-
-| Parameter | Type | If omitted | Purpose and examples |
-| --- | --- | --- | --- |
-| `samplerate` | int | `DspSettings.DefaultSampleRate` | Sets the output rate in Hz. Use `24000` for 24 kHz PCM or `0` for the normal model/codec rate. Other values are clamped to `8000`–`48000` and adjusted to supported codec rates; `null` inherits the server rate. |
-| `early_split` | bool | `ChunkerSettings.EarlySplit` | Controls the first conservative clause break for earlier audio. Set `false` to preserve the first sentence's rhythm. Later chunks follow normal rules. |
-| `language` | string | Automatic routing | Selects pronunciation rules. Use `"uk"` for Ukrainian, `"fr-ca"` for Canadian French, or `"auto"` for configured automatic routing. |
-| `pitch` | float | `DspSettings.DefaultPitch` | Controls pitch from `0.5` to `2.0`. Try `0.9` for a lower voice, `1.1` for a higher voice, or `1.0` for the original pitch. |
-| `volume` | float | `DspSettings.DefaultVolume` | Controls output gain from `0.0` to `4.0`. Use `0.0` to mute or `1.0` for unscaled volume. The server boost and final peak protection still apply. |
-| `noise_scale` | float | Piper model's `inference.noise_scale` | Controls pronunciation and intonation variation from `0.0` to `1.0`. Try a lower value such as `0.5` for less variation; `null` uses the model value (`0.667` in the [configured fallback model's JSON](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json)). |
-| `noise_w` | float | Piper model's `inference.noise_w` | Controls phoneme duration and rhythm variation from `0.0` to `1.0`. Try `0.5` for less variation; `null` uses the model value (`0.8` in the configured fallback model's JSON). |
-
-Resampling is applied after effects and voice cloning, before output encoding.
-Lower sample rates reduce high-frequency detail; increasing the rate does not restore it.
-
-> **Format limits:** WAV, PCM, and FLAC use the requested rate within the allowed range. MP3, AAC, and the MP3 inside `b64_json` use the nearest supported codec rate. Opus uses the nearest supported encoder rate; Ogg Opus is reported as `48000` Hz regardless of its encoder input rate. Use the response's `X-Audio-Sample-Rate` header for the actual output rate.
-
-### Cloning Parameters
-
-Choose a [loaded voice](#adding-a-voice) other than `"piper_base"` to use these controls. OpenAI clients inherit the [server settings](#fine-tuning-cloning-behavior).
-
-| Parameter | Type | If omitted | Purpose and examples |
-| --- | --- | --- | --- |
-| `clone_intensity` | float | `ClonerSettings.CloneIntensity` | Controls the blend between the base and target voice. Use `0.0` to skip cloning, `0.5` for an even blend, or `1.0` for the target voice. Values up to `2.0` can exaggerate its character. |
-| `tone_temperature` | float | `ClonerSettings.ToneTemperature` | Controls OpenVoice variation (`tau`) from `0.1` to `2.0`. Try `0.5` if the voice warbles; the effect depends on the converter model. |
-| `low_pass_q_factor` | float | `DspSettings.LowPassQFactor` | Shapes the cloned voice's [low-pass filter response](#lowpassqfactor) when enabled (range `0.1`–`1.0`). Use `0.577` for a gradual roll-off or `0.707` for a flatter passband. |
-
----
-
-## Real-Time Streaming
-
-Both speech routes support HTTP chunked streaming and Server-Sent Events (SSE). To begin playback before synthesis finishes, add this field to a speech request with a [streamable format](#streaming-settings).
-
-```json
-{
-  "stream": true
-}
-```
-
-For an SSE client, add both fields.
-
-```json
-{
-  "stream": true,
-  "stream_format": "sse"
-}
-```
-
-`stream_format` selects the response body. `"audio"` keeps the usual binary or JSON format. `"sse"` sends `speech.audio.delta` events followed by `speech.audio.done`. Set `stream` to `false` to generate the complete result first while keeping either response format.
-
-### Streaming Settings
-
-`StreamSettings` in `appsettings.json` sets the default delivery timing for both speech routes. `mp3`, `opus`, `flac`, `aac`, `pcm`, and `b64_json` can stream progressively. Tsubaki buffers WAV to write the final size into its header. SSE can frame a completed WAV.
-
-```json
-"StreamSettings": {
-  "EnableStreaming": true,
-  "FlushAfterEachSentence": true,
-  "MinChunkSizeKb": 8
-}
-```
-
-| Parameter | Default | Purpose and examples |
-| --- | --- | --- |
-| `EnableStreaming` | `true` | Controls default delivery timing. Set `false` for clients that need a complete response. A request's `stream` takes precedence; WAV always waits for completion. |
-| `FlushAfterEachSentence` | `true` | Controls whether encoded data is flushed after each internal chunk, including the first [early split](#text-processing). Set `false` to reduce forced flushes at boundaries; this may delay playback. |
-| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. Try `4` to send smaller amounts more often. An end-of-chunk flush may send less. `0` uses a minimum-sized buffer. |
 
 ---
 
