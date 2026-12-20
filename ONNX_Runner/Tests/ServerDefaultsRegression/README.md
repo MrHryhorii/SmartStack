@@ -23,10 +23,10 @@ The current request policy favors successful speech:
 - Missing, null or unusable optional values inherit their applicable defaults. Unusable values include non-finite numbers, incompatible JSON types, unknown effect/environment names and profile lists without a recognized entry.
 - Valid finite numbers retain the declared clamps. Numeric strings are accepted when they parse as the target float or integer type; boolean strings accept true/false without case sensitivity. Other optional values inherit defaults.
 - Zero, false, None and an empty equalizer array remain explicit controls. Invalid fields do not discard other valid fields.
-- Unsupported output format/framing falls back to MP3/audio. OpenAI requests continue to ignore Tsubaki-only extensions.
+- A missing or unrecognized output format uses the validated server default. Startup uses WAV if the configured default is invalid or unavailable. An explicit MP3 or `b64_json` request without LAME receives HTTP `503`. A missing or unrecognized stream framing uses `audio`. The OpenAI endpoint continues to use server defaults for Tsubaki-only controls.
 - Input strings are used as text; other non-null JSON input values use their JSON text representation. Missing, null or blank input, malformed JSON and unsupported media types cannot be synthesized. Model/native availability checks still apply.
 - Unsafe global configuration is diagnosed at startup, with the setting path. Global configuration changes require a restart; request overrides remain local to a single synthesis.
 
-Declared class fallbacks and the shipped preset are recorded separately. In particular, the shipped preset deliberately uses 11000 Hz cleanup, Q 0.577, +8 dB baseline gain and tone temperature 0.7; absent configuration uses the class fallbacks. No DSP coefficients or authored profiles are modified by this work.
+The tests distinguish the shipped preset from the fallback for an omitted setting. The preset uses 11000 Hz cleanup, Q 0.577, +8 dB baseline gain and tone temperature 0.7. The corresponding class fallbacks are 7500 Hz, Q 0.707, 0 dB and tone temperature 1.0. The suite also covers both work-queue limits, including absent keys, nonpositive values, and malformed configuration values.
 
 The reader parses one JsonDocument, reads supported fields explicitly and disposes the document before synthesis. It has no custom HTTP field converters or metadata resolver. Checks also cover input coercion in both APIs, quoted scalar controls, duplicate/case-insensitive fields and UTF-16 request transcoding.

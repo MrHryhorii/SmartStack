@@ -4,6 +4,8 @@ Regression and integration tests for [Tsubaki TTS Engine](../readMe.md), a local
 
 Run commands from the `ONNX_Runner` directory. The order starts with everyday text/server checks and ends with specialist audio, hardware and distribution checks.
 
+Start with [text and language checks](#1-text-chunking-and-language-handling) for pronunciation changes, [server and HTTP checks](#2-server-configuration-pronunciation-and-http) for API changes, or [audio and resampling checks](#3-shared-audio-pipeline-and-resampling) for output changes.
+
 ## Prerequisites
 
 - Use the .NET 10 SDK and Release builds.
@@ -42,7 +44,7 @@ The `Phoneme context` category checks case-free raw blocks, external sentence co
 
 ## 2. Server configuration, pronunciation and HTTP
 
-The configuration runner checks defaults, capabilities and DSP contracts. Native pronunciation needs a compatible Piper JSON and eSpeak NG. The HTTP runners start isolated production servers on temporary ports, disable browser launch and write reports.
+The configuration runner checks defaults, capabilities and DSP contracts. Native pronunciation needs a compatible Piper JSON and eSpeak NG. ServerDefaultsRegression and StartupWarmupRegression start isolated production servers in HTTP mode. They use temporary ports, disable browser launch, and can write reports.
 
 ```shell
 dotnet run --project Tests/ServerConfigurationRegression -c Release -p:CpuOnly=true -- --failures-only
@@ -62,6 +64,15 @@ The first two paths enable Piper synthesis; the optional `Cloner Voices` pair ad
 ServerDefaultsRegression covers provider priority, tolerant optional fields, input coercion, API isolation, codecs, streaming/SSE, fragmented bodies and unsafe startup configuration. Its HTTP comparisons use temporary deterministic model JSON; shipped configuration is preserved. Omit `--synthesis`/`--http` for fast reader/adapter checks.
 
 StartupWarmupRegression covers cloned warmups, active DSP, English/automatic language routing, markers, numbering, rate-limit isolation, global switches and failure/cancellation. Its default mode omits child HTTP servers. Longer passages increase startup/test time.
+
+For [work queue limits](../readMe.md#resource-management), run these focused checks:
+
+```shell
+dotnet run --project Tests/PhonemizeCancellationRegression -c Release
+dotnet run --project Tests/StreamingResponseRegression -c Release -p:CpuOnly=true
+```
+
+PhonemizeCancellationRegression uses an eSpeak test double to check waiting limits, overflow responses, and cancellation. StreamingResponseRegression uses a small CPU ONNX fixture and native eSpeak NG to check the shared speech queue, streamed and buffered responses, and recovery after failed or canceled requests. It includes extra MP3 and Base64 JSON cases when LAME is available.
 
 See [defaults/override details](ServerDefaultsRegression/README.md) and [startup profiles](StartupWarmupRegression/README.md). Report paths need an existing parent directory when HTTP mode is omitted.
 

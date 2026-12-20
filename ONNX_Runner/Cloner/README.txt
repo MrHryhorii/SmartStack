@@ -1,4 +1,4 @@
-OpenVoice V2 model files can be placed in this directory manually.
+Place the OpenVoice V2 models here to install them manually.
 
 Required files:
 
@@ -6,4 +6,9 @@ Required files:
 - tone_color.onnx
 - tone_config.json
 
-If the required model files are not present, Tsubaki TTS Engine may download them automatically when voice cloning is enabled.
+When ClonerSettings.EnableCloning is true, Tsubaki attempts to download
+missing OpenVoice files at startup. Put reference WAVs and generated voice
+fingerprints in Voices/, next to Cloner/.
+
+Model downloads and voice setup:
+https://github.com/MrHryhorii/SmartStack/blob/main/ONNX_Runner/readMe.md#voice-cloning-openvoice-v2
