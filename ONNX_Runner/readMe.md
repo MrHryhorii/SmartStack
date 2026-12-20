@@ -30,8 +30,9 @@ Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developer
 ## Documentation
 
 - **Get started** — [Quick Start](#quick-start) · [Choose a Build](#download) · [Dashboard](#web-dashboard) · [Essential Settings](#essential-settings)
+- **Pronunciation** — [Cross-Language Pronunciation](#cross-language-pronunciation) · [Inline IPA](#inline-phoneme-input) · [Phonemize](#phonemize-text)
 - **Choose a voice** — [Cloning](#voice-cloning-openvoice-v2) · [Piper Voices](#piper-voice-models) · [Model Management](#installation--model-management)
-- **Connect a client** — [API Endpoints](#api-endpoints) · [OpenAI](#openai-api-compatibility) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [Phonemize](#phonemize-text) · [Server Status](#server-status)
+- **Connect a client** — [API Endpoints](#api-endpoints) · [OpenAI](#openai-api-compatibility) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [Server Status](#server-status)
 - **Configure the server** — [Settings Index](#server-configuration-appsettingsjson) · [Languages](#language-detection-configuration) · [Network](#network--access) · [Formats and Text Limits](#api-settings) · [Text Processing](#text-processing) · [Slots and Queues](#resource-management) · [Per-IP Limits](#per-ip-rate-limits)
 - **Adjust the sound** — [DSP Defaults](#server-side-dsp-defaults) · [Pitch and Volume](#default-pitch-volume--sample-rate) · [Effects](#available-effects) · [Environments](#available-environments) · [Equalizers](#available-equalizer-profiles)
 - **Tune and deploy** — [ONNX Runtime](#onnx-runtime-optimization) · [Build From Source](#building-from-source) · [Tests](Tests/README.md) · [Docker and Linux](#docker--linux-deployment)
@@ -125,6 +126,58 @@ To change a default, edit the matching block in `appsettings.json` next to the e
 | Bypass effects for all clients | Set [`EffectsSettings.EnableGlobalEffects`](#default-equalizer-effects--environments) to `false`. Pitch, volume, and the low-pass filter still work. |
 
 See [Server Configuration](#server-configuration-appsettingsjson) for the settings index.
+
+---
+
+## Cross-Language Pronunciation
+
+Use the same Piper voice for multilingual dialogue, foreign names, or mixed-language AI responses. Tsubaki selects eSpeak NG pronunciation rules for the intended language and adapts unsupported sounds to the phoneme inventory of the active Piper model. This works with both the base voice and cloned voices; cloning does not expand the model's sound inventory.
+
+`text → language selection → target-language phonemes → model phoneme adaptation → Piper`
+
+This is pronunciation adaptation, not translation or native multilingual synthesis. Foreign speech may retain an accent or lose distinctions the model cannot produce. For a more natural pronunciation, choose a Piper model trained for the target language.
+
+### Choosing the Language
+
+- **Automatic:** select **Auto** in the dashboard's Pronunciation dropdown or leave the request language unset. The server uses its configured language routing. Use this for mixed-language text, such as the [Quick Start example](#4-test-speech-synthesis).
+- **Explicit:** choose the intended language in the dashboard, or set `"language": "fr"` in a [Tsubaki speech request](#tsubaki-endpoint) to use French pronunciation rules. This changes pronunciation, not the selected voice.
+
+The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language. For other languages you expect in mixed-language text, add their codes to `PhonemizerSettings.SupportedLanguages` in `appsettings.json` and restart. For example, add `"uk"` for Ukrainian. Script-based routing can recognize Cyrillic, but script alone does not always identify the intended language. Keep the candidate list focused on the languages you actually use.
+
+See [Language Detection Configuration](#language-detection-configuration) for the full settings and advanced tuning.
+
+### Inline Phoneme Input
+
+Use the International Phonetic Alphabet (IPA) directly in normal text when spelling alone cannot express the intended pronunciation, for example with names, unfamiliar words, or fictional languages.
+
+- **`[[...]]` is an explicit raw-phoneme block.** Its contents are always treated as phonemes and bypass normal text phonemization and language detection. The phonemes are still validated against the active Piper model, so sounds that the model does not support are adapted to the closest available alternatives.
+- **`[...]` and `/.../` are compatibility forms rather than strict commands.** They require clear IPA notation throughout the block and appropriate boundaries outside words or technical syntax. Letters shared with ordinary writing, such as `ø`, `æ`, or `ç`, are insufficient on their own. Use `[[...]]` for ambiguous phoneme input.
+
+For example:
+
+```text
+The word is [[həˈloʊ]].
+```
+
+explicitly supplies phonemes, while:
+
+```text
+The word is [hello].
+```
+
+does not automatically bypass normal text pronunciation merely because brackets were used.
+
+### Phonemize Text
+
+Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as `input`; the server uses its configured language routing.
+
+```bash
+curl http://localhost:5045/tsbk/audio/phonemize \
+  -H "Content-Type: application/json" \
+  -d '{"input":"Text to phonemize."}'
+```
+
+The response contains the `text` after applying [`MaxTextLength`](#api-settings) and the `phonemes` adapted to the active Piper model. To synthesize the returned phonemes in Tsubaki, wrap them in [`[[...]]`](#inline-phoneme-input) inside the speech request's `input`. The phonemes describe pronunciation but do not preserve the full sentence context or all prosodic information. Other synthesis engines may use different phoneme inventories or punctuation conventions. This route has its own [slots and queue](#resource-management).
 
 ---
 
@@ -359,18 +412,6 @@ The paths below are relative to the server's base URL (`http://localhost:5045` b
 | `GET`  | `/tsbk/audio/environments` | List available acoustic environments                |
 | `GET`  | `/tsbk/server/status`      | [Version, initialized capabilities, and current defaults](#server-status) |
 | `GET`  | `/health`                  | [Liveness, version, and synthesis readiness](#health-and-readiness) |
-
-### Phonemize Text
-
-Send an `input` string to `/tsbk/audio/phonemize` to inspect the pronunciation available to the loaded Piper voice. This route returns text and phonemes without generating audio.
-
-```bash
-curl http://localhost:5045/tsbk/audio/phonemize \
-  -H "Content-Type: application/json" \
-  -d '{"input":"Text to phonemize."}'
-```
-
-The response contains the `text` after applying [`MaxTextLength`](#api-settings) and the `phonemes` adapted to the active model. To synthesize them, wrap the returned phoneme string in [`[[...]]`](#inline-phoneme-input) inside `input`. This route has its own [slots and queue](#resource-management).
 
 ### Server Status
 
@@ -627,37 +668,7 @@ Edit the matching block of `appsettings.json` next to the executable and restart
 
 ### Phonemizer & Language Settings
 
-#### Cross-Language Pronunciation
-
-Tsubaki approximates other languages with the active Piper voice. It selects eSpeak
-pronunciation rules automatically or follows the request's `language`, then maps
-unsupported sounds to the model's phoneme inventory. Foreign speech can retain an
-accent or lose distinctions the model cannot produce.
-
-`text → language selection → target-language phonemes → model phoneme adaptation → Piper`
-
-The [Quick Start example](#4-test-speech-synthesis) mixes English, Spanish, French, and Ukrainian with technical text. The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language; script-based routing can recognize Cyrillic, but the intended language is not always unambiguous. For Ukrainian, add `"uk"` to [`SupportedLanguages`](#language-detection-configuration).
-
-#### Inline Phoneme Input
-
-Tsubaki can also accept phonemes directly inside normal input text.
-
-- **`[[...]]` is an explicit raw-phoneme block.** Its contents are always treated as phonemes and bypass normal text phonemization and language detection. The phonemes are still validated against the active Piper model, so sounds that the model does not support are adapted to the closest available alternatives.
-- **`[...]` and `/.../` are compatibility forms rather than strict commands.** They require clear IPA notation throughout the block and appropriate boundaries outside words or technical syntax. Letters shared with ordinary writing, such as `ø`, `æ`, or `ç`, are insufficient on their own. Use `[[...]]` for ambiguous phoneme input.
-
-For example:
-
-```text
-The word is [[həˈloʊ]].
-```
-
-explicitly supplies phonemes, while:
-
-```text
-The word is [hello].
-```
-
-does not automatically bypass normal text pronunciation merely because brackets were used.
+For practical language selection, inline IPA, and phoneme extraction, see [Cross-Language Pronunciation](#cross-language-pronunciation). The settings below control pronunciation and automatic language detection across requests.
 
 #### Language Detection Configuration
 
