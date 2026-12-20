@@ -220,11 +220,29 @@ Both speech endpoints accept these fields. Only `input` is required; see the `vo
 | `model` | string | Active Piper model | Compatibility-only model selector. Use `"tts-1"`; both routes ignore the name and always use the loaded Piper model. |
 | `input` | string | Required | Text to synthesize. Supply nonempty text, for example `"Hello world."`. |
 | `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). Use `"piper_base"` for Piper or `"alloy"` for the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
-| `response_format` | string | `ApiSettings.DefaultResponseFormat` after startup validation | Selects the audio encoding or response representation: `mp3`, `wav`, `opus`, `flac`, `aac`, `pcm`, or `b64_json`. Omitted or unrecognized formats use the startup-validated default. Use `"wav"` without LAME; explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
+| `response_format` | string | `ApiSettings.DefaultResponseFormat` after startup validation | Selects a supported [audio format or response representation](#audio-formats). Omitted or unrecognized formats use the startup-validated default. Use `"wav"` without LAME; explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
 | `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Control the sound with voice selection, server defaults, or Tsubaki request parameters. |
 | `speed` | float | `1.0` | Controls speech speed from `0.25` to `4.0`. At `1.0`, the model's normal speed is unchanged. Use `0.9` for slower speech or `1.2` for faster speech. |
 | `stream_format` | string | `"audio"` | Selects response framing, independently of delivery timing. `"audio"` uses the normal binary audio or JSON body; `"sse"` wraps it in Server-Sent Events. Unrecognized values use `"audio"`. |
 | `stream` | bool | `StreamSettings.EnableStreaming` | Controls delivery timing (Tsubaki extension). Use `true` to start delivery during synthesis for streamable formats, or `false` to wait for completion. WAV always waits for completion. See [streaming settings](#streaming-settings). |
+
+#### Audio Formats
+
+Both speech endpoints produce mono audio. The following content types apply to successful responses with `"stream_format": "audio"`.
+
+| `response_format` | Content-Type | Audio data |
+| --- | --- | --- |
+| `wav` | `audio/wav` | WAVE file containing signed 16-bit PCM. |
+| `mp3` | `audio/mpeg` | MP3 bitstream (requires LAME). |
+| `opus` | `audio/ogg; codecs=opus` | Opus audio in an Ogg container. |
+| `flac` | `audio/flac` | Losslessly compressed 16-bit audio. |
+| `aac` | `audio/aac` | AAC-LC audio with ADTS framing. |
+| `pcm` | `audio/pcm` | Raw signed 16-bit little-endian PCM, without a file header. |
+| `b64_json` | `application/json` | [Base64-encoded MP3 in JSON](#base64-json-response) (requires LAME). |
+
+Successful speech responses include `X-Audio-Codec` (the format name, except `b64_json` reports `mp3`) and `X-Audio-Sample-Rate` in Hz. Use the latter to play raw PCM at the correct rate. Ogg Opus always reports `48000`. With automatic sample-rate selection (`samplerate: 0` or an inherited rate of `0`), the sample-rate header reports the rate supplied to LAME, which may differ from the encoded MP3 rate. Read the MP3 frame headers if the exact rate is required.
+
+With `"stream_format": "sse"`, the content type is `text/event-stream`; the audio format is unchanged. See [Real-Time Streaming](#real-time-streaming) for event framing and delivery.
 
 #### Base64 JSON Response
 
@@ -330,7 +348,7 @@ On `/tsbk/audio/speech`, omit a field or send `null` to inherit its [server defa
 Resampling is applied after effects and voice cloning, before output encoding.
 Lower sample rates reduce high-frequency detail; increasing the rate does not restore it.
 
-> **Format limits:** WAV, PCM, and FLAC use the requested rate within the allowed range. MP3, AAC, and the MP3 inside `b64_json` use the nearest supported codec rate. Opus uses the nearest supported encoder rate; Ogg Opus is reported as `48000` Hz regardless of its encoder input rate. Use the response's `X-Audio-Sample-Rate` header for the actual output rate.
+> **Format limits:** WAV, PCM, and FLAC use an explicitly requested rate within the allowed range. MP3, AAC, Opus, and the MP3 inside `b64_json` use the nearest supported encoder rate when an output rate is explicitly set. See [Audio Formats](#audio-formats) for response metadata and automatic-rate behavior.
 
 ### Cloning Parameters
 
@@ -788,7 +806,7 @@ Open [`GET /tsbk/server/status`](http://localhost:5045/tsbk/server/status) to se
 | `language.supportedLanguages`, `language.detectionLanguages` | Configured extra candidates versus distinct recognized runtime candidates, including the model language. Aliases and dialect duplicates count once. Script fallbacks can still handle scripts outside this candidate list. |
 | `language.tuning` | The nine effective detector tuning values, using camelCase field names. Their effects are explained under [Language Detection Configuration](#language-detection-configuration). |
 | `chunking` | Effective `earlySplit`, `maxChunkLength`, and `sentencePauseSeconds` defaults. |
-| `dsp.defaultSampleRate` | Configured output sample rate in Hz; `0` keeps the normal model/codec rate. The actual rate for a speech response is given by `X-Audio-Sample-Rate`. |
+| `dsp.defaultSampleRate` | Configured output sample rate in Hz; `0` keeps the normal model/codec rate. See [Audio Formats](#audio-formats) for interpreting the response sample-rate header. |
 | `dsp.defaultPitch`, `dsp.defaultVolume` | Pitch and volume multipliers inherited by OpenAI-compatible clients. |
 | `dsp.lowPassFilterEnabled`, `dsp.lowPassCutoffHz`, `dsp.lowPassQFactor` | Filter settings for cloned speech. |
 | `dsp.volumeBoosterDb`, `dsp.defaultTotalGainDb` | Configured gain boost and combined default gain in dB; the latter is `null` when default volume is muted. |
