@@ -33,8 +33,8 @@ Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developer
 - **Pronunciation** — [Cross-Language Pronunciation](#cross-language-pronunciation) · [Inline IPA](#inline-phoneme-input) · [Phonemize](#phonemize-text)
 - **Connect a client** — [OpenAI](#openai-api-compatibility) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [API Endpoints](#api-endpoints) · [Server Status](#server-status)
 - **Choose a voice** — [Cloning](#voice-cloning-openvoice-v2) · [Piper Voices](#piper-voice-models) · [Model Management](#installation--model-management)
-- **Configure the server** — [Settings Index](#server-configuration-appsettingsjson) · [Languages](#language-detection-configuration) · [Network](#network--access) · [Formats and Text Limits](#api-settings) · [Text Processing](#text-processing) · [Slots and Queues](#resource-management) · [Per-IP Limits](#per-ip-rate-limits)
 - **Adjust the sound** — [DSP Defaults](#server-side-dsp-defaults) · [Pitch and Volume](#default-pitch-volume--sample-rate) · [Effects](#available-effects) · [Environments](#available-environments) · [Equalizers](#available-equalizer-profiles)
+- **Configure the server** — [Settings Index](#server-configuration-appsettingsjson) · [Network](#network--access) · [Formats and Text Limits](#api-settings) · [Languages](#language-detection-configuration) · [Text Processing](#text-processing) · [Slots and Queues](#resource-management) · [Per-IP Limits](#per-ip-rate-limits)
 - **Tune and deploy** — [ONNX Runtime](#onnx-runtime-optimization) · [Build From Source](#building-from-source) · [Tests](Tests/README.md) · [Docker and Linux](#docker--linux-deployment)
 
 ---
@@ -112,7 +112,7 @@ By default, Piper starts on the CPU even in GPU builds. To let it use the GPU to
 
 ## Essential Settings
 
-To change a default, edit the matching block in `appsettings.json` next to the executable and restart Tsubaki. Open [server status](http://localhost:5045/tsbk/server/status) to check the active model, voices, audio settings, and supported formats.
+The shipped configuration is ready to use without advanced tuning. To change a default, edit the matching block in `appsettings.json` next to the executable and restart Tsubaki. Open [server status](http://localhost:5045/tsbk/server/status) to check the active model, voices, audio settings, and supported formats.
 
 | Goal | First setting to check |
 | --- | --- |
@@ -459,7 +459,7 @@ Use `ClonerSettings` in `appsettings.json` to control voice loading and how clon
 | `EnableCloning` | `true` | Controls whether OpenVoice and the voices in `Voices/` are initialized at startup. Set `false` for Piper only; this skips OpenVoice downloads, loading, and fingerprint processing. |
 | `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. Set `true` to use free global slots for several chunks in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
 | `CloneIntensity` | `1.0` | Controls the blend between the base and target voice. Use `0.5` for an even blend, `0.0` to skip cloning, or `1.0` for the target voice. Values above `1.0` up to `2.0` exaggerate the difference from Piper. |
-| `ToneTemperature` | `0.7` | Controls variation in OpenVoice (`tau`, range `0.1`–`2.0`). Try `0.5` if the clone warbles. Higher values can add variation or artifacts, depending on the model. An omitted key uses `1.0`. |
+| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. Try `0.5` if a clone warbles. Higher values can add variation or artifacts depending on the model. `1.0` is standard OpenVoice behavior and the built-in value if the key is omitted. |
 | `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
 
 ### Cloned Voice Volume
@@ -593,6 +593,161 @@ Tsubaki uses Piper model configurations with `"phoneme_type": "espeak"`. If the 
 
 ---
 
+## Server-Side DSP Defaults
+
+Set sound defaults for all clients in `appsettings.json`, including standard OpenAI clients that cannot send Tsubaki-specific controls. Use [`EffectsSettings`](#default-equalizer-effects--environments) for effects and rooms or [`DspSettings`](#default-pitch-volume--sample-rate) for pitch, volume, and sample rate. Extended Tsubaki requests can override supported defaults for individual utterances.
+
+### Default Equalizer, Effects & Environments
+
+Both speech routes inherit `EffectsSettings` if the client does not specify a sound setting. The shipped settings enable processing but select no effect, equalizer, or environment. Restart Tsubaki after changing these defaults.
+
+```json
+"EffectsSettings": {
+  "EnableGlobalEffects": true,
+  "DefaultEqualizer": [],
+  "DefaultEffect": "None",
+  "DefaultIntensity": 1.0,
+  "DefaultEnvironment": "None",
+  "DefaultEnvironmentIntensity": 0.25,
+  "ExtendReverbTailOnFinish": true,
+  "ReverbTailSilenceFloor": 0.005
+}
+```
+
+| Parameter | Default | Purpose and examples |
+| --- | --- | --- |
+| `EnableGlobalEffects` | `true` | Controls all three sound layers (equalizer, character effect, environment) and their reverb tails. Set `false` to bypass them for every client, even when a request asks for effects. Pitch, gain, volume, resampling, and low-pass filtering still work. |
+| `DefaultEqualizer` | `[]` | Sets the default ordered [playback profiles](#available-equalizer-profiles) for requests without an EQ override. Set `["handset-class-device"]` for phone-speaker coloration or `["telephony-class-application"]` for telephone-line bandwidth. Only the first 16 entries count; unknown IDs are skipped. `[]` or `null` disables the preset. |
+| `DefaultEffect` | `"None"` | Sets the default [character effect](#available-effects). With global effects enabled, setting `"Telephone"` applies telephone coloration to all speech requests unless a Tsubaki request overrides it. Use `"LoFiTape"` for cassette coloration (combine with the handset profile and `"LivingRoom"` for playback in a room). `"None"` disables only the default character effect. |
+| `DefaultIntensity` | `1.0` | Controls the default strength of an active character effect, from `0.0` (off) to `1.0` (full strength). If you select `"Telephone"`, set `0.8` for a less pronounced effect. Has no effect when no character effect is selected. |
+| `DefaultEnvironment` | `"None"` | Sets the default [spatial environment](#available-environments) for requests without an override. With global effects enabled, set `"LivingRoom"` for soft reflections on those requests or `"ConcreteHall"` for longer reverb. `"None"` disables only the default environment. |
+| `DefaultEnvironmentIntensity` | `0.25` | Controls the default room strength from `0.0` (off) to `1.0` (full strength). If an environment is selected, set `0.1` for subtler reflections. Has no effect when no environment is selected. |
+| `ExtendReverbTailOnFinish` | `true` | Controls whether the final spatial echoes decay after speech. Set `false` for back-to-back clips that should end immediately. The request field `extend_reverb_tail` overrides it. |
+| `ReverbTailSilenceFloor` | `0.005` | Sets the linear amplitude threshold below which the tail can end (`0.0`–`1.0`, server only). The default is about −46 dBFS. Try `0.01` to end sooner or `0.001` for a longer fade. |
+
+On [`/tsbk/audio/speech`](#dsp-effect-parameters), omitted or `null` fields inherit the server defaults. A recognized `equalizer` list replaces the default preset rather than appending to it. Send `"effect": "None"`, `"environment": "None"`, or `"equalizer": []` to bypass the corresponding layer for one request. The dashboard sends `[]` when no profiles are selected.
+
+#### Reverb Tail Extension
+
+The extension applies only to the spatial environment. It ends when the sound stays below the silence floor or the environment reaches its time limit. `Hangar` and `Cathedral` can add noticeable time at high intensity. Lowering the intensity can shorten the fade, depending on the final sound. This setting leaves sentence pauses and character effects such as `Telephone` and `LoFiTape` unchanged.
+
+Send a complete turn as one request so Tsubaki carries the room sound across internal chunks. If your client sends each fragment as a separate request, each can add a tail and delay the next fragment. On `/tsbk/audio/speech`, send `"extend_reverb_tail": false` on intermediate fragments and `true` on the last one. For clients without this control, use a room with a short decay or disable the extension on the server.
+
+---
+
+### Default Pitch, Volume & Sample Rate
+
+Use `DspSettings` in `appsettings.json` to set pitch, loudness, and output rate for both speech routes. Restart Tsubaki after editing. OpenAI clients use these values directly. The [Tsubaki endpoint](#synthesis-parameters) can override the fields named in the table for one request. The low-pass filter applies only to cloned voices.
+
+```json
+"DspSettings": {
+  "DefaultSampleRate": 0,
+  "EnableLowPassFilter": true,
+  "LowPassCutoffFrequency": 11000.0,
+  "LowPassQFactor": 0.577,
+  "DefaultPitch": 1.0,
+  "DefaultVolume": 1.0,
+  "VolumeBoosterDb": 8.0
+}
+```
+
+| Parameter | Default | Purpose and examples |
+| --- | --- | --- |
+| <a name="defaultsamplerate"></a>`DefaultSampleRate` | `0` | Sets the default output sample rate in Hz. Use `24000` for a client that expects 24 kHz PCM, or `0` for the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#synthesis-parameters). Send `"samplerate": 0` to restore the normal rate for one request. |
+| `EnableLowPassFilter` | `true` | Controls the filter used to reduce high-frequency artifacts from cloning. Set `false` to hear the unfiltered clone. |
+| `LowPassCutoffFrequency` | `11000.0` | Sets the low-pass cutoff frequency in Hz for cloned speech. Try `7500` to soften more high-frequency noise. The value must be positive and defaults to `7500` if omitted. |
+| `LowPassQFactor` | `0.577` | Shapes the [filter response](#lowpassqfactor) around the cutoff. Try `0.707` for a flatter passband. Range `0.1`–`1.0`. If omitted, the value is `0.707`. Request field `low_pass_q_factor`. |
+| <a name="defaultpitch"></a>`DefaultPitch` | `1.0` | Sets the default pitch multiplier. Try `0.9` for a slightly lower voice; `1.0` preserves the original pitch. The limits `0.5` and `2.0` shift the voice down and up one octave. Request field `pitch`. |
+| <a name="defaultvolume"></a>`DefaultVolume` | `1.0` | Sets the default output volume multiplier, independently of `VolumeBoosterDb`. At `1.0` no extra volume gain is applied; use `0.0` to mute, `0.5` for about −6 dB, `2.0` for about +6 dB, or `4.0` for about +12 dB before the fixed boost and peak protection. Request field `volume`. |
+| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Sets baseline output gain in dB, including requests with their own `volume`. The shipped `8.0` compensates for quiet output; `0` disables this correction. Omitting the key gives `0` dB. Server only; use `volume` for individual requests. |
+
+Tsubaki applies volume and boost together after effects, equalization, and resampling, then protects against clipping before encoding. [Server status](#server-status) reports the boost and combined default gain.
+
+#### LowPassQFactor
+
+Use the same cloned sample to compare the two curves. The difference is usually subtle and easiest to hear on metallic high-frequency noise.
+
+- **`0.577` (Bessel)** gives a smooth, gradual roll-off with no resonant peak.
+- **`0.707` (Butterworth)** keeps more energy just below the cutoff and rolls off more sharply. It can leave more high-frequency artifacts audible.
+
+---
+
+### Audio & DSP
+
+Use these names in [`EffectsSettings`](#default-equalizer-effects--environments) for the server or in [`/tsbk/audio/speech`](#dsp-effect-parameters) for one request. Select one character effect and one environment. Equalizer profiles take an ordered list.
+
+#### Available Effects
+
+| Value | Description |
+| --- | --- |
+| `None` | No character effect; other enabled processing still applies. |
+| `Telephone` | Narrow, vintage telephone sound with light grit and line noise. |
+| `Overdrive` | Warm saturation that adds a rough, driven edge to the voice. |
+| `Bitcrusher` | Progressively rougher digital sound with reduced detail and metallic artifacts. |
+| `RingModulator` | Pulsing tremolo at moderate strength, becoming a metallic Dalek-style voice. |
+| `Harmonizer` | Three-voice harmony that adds a fuller, chord-like sound. |
+| `Robot` | Synthetic, robotic speech with a regular electronic pulse. |
+| `Flanger` | A sweeping, hollow or jet-like sound from a moving short delay. |
+| `Chorus` | A fuller ensemble sound, as if several voices were speaking together. |
+| `DecoderGlitch` | Intermittent stutters and repeated fragments, like damaged digital playback. |
+| `TacticalRadio` | Rough, compressed two-way radio sound with a sharp, barking character. |
+| `LoFiTape` | Cassette warmth, pitch wobble and hiss; stronger settings suggest a worn tape. |
+| `FmRadio` | Voice-radio coloration with focused mids and a softened high end. |
+| `G711MuLaw` | G.711 mu-law telephone sound with narrow bandwidth and digital coloration. |
+| `G711ALaw` | G.711 A-law telephone sound with a slightly different digital texture. |
+
+Lower intensity brings the voice closer to its original sound; higher intensity makes the chosen character more pronounced. Each effect develops differently: cassette wear grows, while decoder glitches become more frequent and longer.
+
+#### Available Environments
+
+| Value | Description |
+| --- | --- |
+| `None` | No spatial effect. |
+| `Room` | Small room with short, clear reflections. |
+| `LivingRoom` | Furnished room with short, soft reflections and a warm, muted sound. |
+| `Bathroom` | Small tiled room with bright, close reflections. |
+| `Stage` | Wooden performance hall with warm, delayed reflections. |
+| `ConcreteHall` | Large hall with long, dense reverberation. |
+| `Hangar` | Vast empty enclosure with a long, dark, booming tail. |
+| `Cathedral` | Vast domed interior with distant reflections and lingering reverberation. |
+| `Stadium` | Large empty stadium with distant reflections and a sustained low-end tail. |
+| `Dungeon` | Compact stone chamber with close, dense reflections. |
+| `Tunnel` | Enclosed tunnel with delayed, hollow reflections. |
+| `Cave` | Rocky cavern with broad reflections and a long, resonant tail. |
+| `SewerPipe` | Hollow sewer pipe with strong, close reflections and a dark tail. |
+| `Alley` | Narrow outdoor passage with scattered, clear reflections. |
+| `Forest` | Scattered, softened outdoor echoes with distinct delayed returns. |
+| `Canyon` | Distant canyon echoes with a broader, lingering decay. |
+| `SwimmingPool` | Indoor pool with bright, ringing reflections above the water. |
+| `Underwater` | Muffled voice with wavering, watery reflections. |
+| `DeepWater` | Deeply muffled underwater sound with darkened reflections. |
+| `Muffled` | Muted voice as if heard through a wall or earplugs, without echoes. |
+| `InnerVoice` | Close, dark inner monologue with a soft, subtle tail. |
+| `Reverb` | Dense, neutral reverberation without a specific location. |
+| `Echo` | Regularly spaced repeats that become quieter and darker. |
+| `DualEcho` | Two distinct echoes followed by a fading, repeating pattern. |
+
+#### Available Equalizer Profiles
+
+Tsubaki applies profiles in order after cloning, character effects, and spatial processing, including reverb tails. Repeating an ID applies that profile again. Only the first 16 entries count, including unknown IDs and `null` entries. Final gain and output resampling follow equalization.
+
+| Profile ID | Playback device | Filter settings |
+| --- | --- | --- |
+| `wearable-class-device` | Wearable speaker | HP 350 Hz; LP 5 kHz; 2.5 kHz +3 dB |
+| `handset-class-device` | Phone speaker | HP 180 Hz; LP 8 kHz; 400 Hz -2 dB; 1.5 kHz +3 dB |
+| `headphone-class-device` | Headphones | HP 40 Hz; LP 18 kHz; 120 Hz +1.5 dB; 4.5 kHz +1.5 dB |
+| `small-bluetooth-speaker-class-device` | Small Bluetooth speaker | HP 120 Hz; LP 10 kHz; 250 Hz +3 dB; 800 Hz -2 dB |
+| `medium-bluetooth-speaker-class-device` | Medium Bluetooth speaker | HP 70 Hz; LP 14 kHz; 180 Hz +2 dB; 4 kHz +1 dB |
+| `large-home-entertainment-class-device` | Home entertainment system | HP 30 Hz; LP 20 kHz; 100 Hz +2 dB; 900 Hz -1.5 dB; 6 kHz +2 dB |
+| `large-automotive-class-device` | Car speakers | HP 90 Hz; LP 12 kHz; 180 Hz +3 dB; 3 kHz -2 dB |
+| `telephony-class-application` | Telephone line | HP 300 Hz; LP 3.4 kHz; 1 kHz +3 dB |
+
+HP/LP are high-pass/low-pass cutoff frequencies; the other values are tonal-band centers and gain. Settings adapt to the available frequency range of the audio.
+
+> These IDs match Google's public audio-profile names; the filters are Tsubaki's own device approximations. Usually select one profile. Use `GET /tsbk/audio/equalizers` to list the IDs available on a running server.
+
+---
+
 ## API Endpoints
 
 The paths below are relative to the server's base URL (`http://localhost:5045` by default).
@@ -659,7 +814,7 @@ In the Development environment, open [Swagger UI](http://localhost:5045/swagger)
 
 ## Server Configuration (appsettings.json)
 
-Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. The index follows the file order. Each JSON example shows the named block to edit inside the existing file; keep the other blocks. **Default** shows the shipped value, not necessarily the value used when a key is missing. Each table explains what a setting controls before giving valid alternatives and their effects.
+Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index follows the configuration file order and links to each block's reference. JSON examples are blocks inside the existing file; keep the other settings intact. **Default** shows the shipped value; missing keys may use different built-in values where noted. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
 
 | Configuration block | What it controls |
 | --- | --- |
@@ -677,6 +832,90 @@ Edit the matching block of `appsettings.json` next to the executable and restart
 | [`EffectsSettings`](#default-equalizer-effects--environments) | Voice effects, playback profiles, rooms, and final echoes |
 | [`ClonerSettings`](#fine-tuning-cloning-behavior) | Cloning strength, parallel processing, and reference loudness |
 | [`RateLimitSettings`](#per-ip-rate-limits) | Request quotas and waiting per IP address |
+
+---
+
+### Network & Access
+
+#### Listening Address
+
+Use `Kestrel` to choose the listening address and port. The shipped address allows local-network clients to connect; use the loopback alternative below for local-only access.
+
+```json
+"Kestrel": {
+  "Endpoints": {
+    "Http": {
+      "Url": "http://+:5045"
+    }
+  }
+}
+```
+
+| Parameter | Default | Purpose and examples |
+| --- | --- | --- |
+| `Endpoints.Http.Url` | `"http://+:5045"` | Sets the listening address and port. `"http://+:5045"` listens on every interface; use `"http://127.0.0.1:5045"` for this machine only. Update client URLs if you change the port. |
+
+#### Dashboard Startup
+
+`StartupSettings` controls whether Tsubaki opens a browser after warm-up. The dashboard is also available at `http://localhost:5045` with the shipped listening address.
+
+```json
+"StartupSettings": {
+  "OpenBrowserOnStart": true
+}
+```
+
+| Parameter | Default | Purpose and examples |
+| --- | --- | --- |
+| `OpenBrowserOnStart` | `true` | Controls automatic dashboard opening after startup. Set `false` for services or manual opening. Linux skips opening without a graphical session. Docker sets it to `false`. |
+
+#### Browser Origins
+
+`CorsSettings` controls cross-origin calls from browsers. Direct HTTP clients can still reach an exposed server regardless of CORS. Use the [listening address](#listening-address) to restrict the server to this machine.
+
+```json
+"CorsSettings": {
+  "AllowAnyOrigin": true,
+  "AllowedOrigins": [
+    "http://localhost:3000", "http://127.0.0.1:3000",
+    "http://localhost:8000", "http://127.0.0.1:8000",
+    "http://localhost:5001", "http://127.0.0.1:5001",
+    "http://localhost:11434", "http://127.0.0.1:11434",
+    "http://localhost:7860", "http://127.0.0.1:7860",
+    "http://localhost:1234", "http://127.0.0.1:1234",
+    "http://localhost:8080", "http://127.0.0.1:8080",
+    "http://localhost:3001", "http://127.0.0.1:3001",
+    "http://localhost:3210", "http://127.0.0.1:3210",
+    "http://localhost:1337", "http://127.0.0.1:1337",
+    "http://localhost:5173", "http://127.0.0.1:5173",
+    "https://hoppscotch.io",
+    "https://chat.openai.com"
+  ]
+}
+```
+
+| Parameter | Default | Purpose and examples |
+| --- | --- | --- |
+| `AllowAnyOrigin` | `true` | Controls whether any browser origin may access the server. Set `false` to restrict cross-origin browser access to `AllowedOrigins`. |
+| `AllowedOrigins` | List in the example | Lists permitted browser origins when `AllowAnyOrigin` is `false`. Use `["http://localhost:3000"]` for one frontend. Match scheme, hostname, and port. An omitted list permits no cross-origin browser requests in this mode. |
+
+### API Settings
+
+Use `ApiSettings` to choose a format for clients that omit `response_format` and to limit the total text in a request. For shorter pieces of audio without losing text, change [`MaxChunkLength`](#text-processing) instead.
+
+```json
+"ApiSettings": {
+  "DefaultResponseFormat": "mp3",
+  "MaxTextLength": 0
+}
+```
+
+| Parameter | Default | Purpose and examples |
+| --- | --- | --- |
+| `DefaultResponseFormat` | `"mp3"` | Sets the output format for clients that omit `response_format` or send an unrecognized value. Choose `"wav"` for buffered audio without LAME or `"opus"` for streamable Opus. Invalid or unavailable defaults fall back to WAV at startup. |
+| `MaxTextLength` | `0` | Limits total accepted input for synthesis and phonemization, in complete Unicode text elements (graphemes). Set `2000` to truncate after at most 2,000 graphemes without breaking combined emoji. `0` or less disables the limit (suitable for trusted personal use). |
+
+An explicit [supported format](#standard-parameters) takes precedence. If a client explicitly requests `mp3` or `b64_json` without LAME, the server returns HTTP `503`. Retry with `wav` or another available format.
 
 ---
 
@@ -760,7 +999,7 @@ These scores illustrate the rules; they are not fixed outputs for particular wor
 - **Short foreign validation:** a 4-letter foreign winner with raw confidence `0.55`, versus `0.45` for the model language, passes both local floors. The default model bonus produces a competing score of `0.45 × 1.6 = 0.72`, so short-foreign validation prevents direct local acceptance. Without applicable sentence context, adjusted scoring selects the model language. Reducing `MaxBonusMultiplier` to `0.20` gives `0.45 × 1.2 = 0.54`, allowing the foreign winner to pass. Setting `ForeignValidationMaxLetters` to `0` also removes this extra local check.
 - **Reliability:** an ambiguous selected winner with raw confidence `0.50` cannot supply neighboring technical context at the default threshold; `0.51` can. This gate does not change the ordinary phrase's selected language.
 
-Enable `Debug` logging for `ONNX_Runner` and inspect `LANG-DEBUG` lines: `LOCAL DETECTOR` means accepted local evidence, `SENTENCE OVERRIDE` means sentence inheritance, and `AMBIGUOUS LOCAL` means adjusted scoring. Start with defaults, change one parameter at a time, restart, and repeat the same ordinary and foreign examples. An accepted local winner is unaffected by sentence tuning; the model bonus affects it only through short-foreign validation when that check applies.
+Set `Logging.LogLevel.ONNX_Runner` to `"Debug"` in `appsettings.json` and inspect `LANG-DEBUG` lines: `LOCAL DETECTOR` means accepted local evidence, `SENTENCE OVERRIDE` means sentence inheritance, and `AMBIGUOUS LOCAL` means adjusted scoring. Start with defaults, change one parameter at a time, restart, and repeat the same ordinary and foreign examples. An accepted local winner is unaffected by sentence tuning; the model bonus affects it only through short-foreign validation when that check applies.
 
 A script does not uniquely identify a language. Without statistical comparison, same-script prose uses the model language, and romaji remains Latin rather than automatically becoming Japanese. Short names and mixed-language phrases can remain ambiguous; pass `language` when it is known.
 
@@ -768,93 +1007,9 @@ A script does not uniquely identify a language. Without statistical comparison, 
 
 ---
 
-### Network & Access
-
-#### Listening Address
-
-Use `Kestrel` to choose which devices can reach Tsubaki and which port clients connect to.
-
-```json
-"Kestrel": {
-  "Endpoints": {
-    "Http": {
-      "Url": "http://+:5045"
-    }
-  }
-}
-```
-
-| Parameter | Default | Purpose and examples |
-| --- | --- | --- |
-| `Endpoints.Http.Url` | `"http://+:5045"` | Sets the listening address and port. `"http://+:5045"` listens on every interface; use `"http://127.0.0.1:5045"` for this machine only. Update client URLs if you change the port. |
-
-#### Dashboard Startup
-
-`StartupSettings` controls whether Tsubaki opens a browser after warm-up. The dashboard is also available at `http://localhost:5045` with the shipped listening address.
-
-```json
-"StartupSettings": {
-  "OpenBrowserOnStart": true
-}
-```
-
-| Parameter | Default | Purpose and examples |
-| --- | --- | --- |
-| `OpenBrowserOnStart` | `true` | Controls automatic dashboard opening after startup. Set `false` for services or manual opening. Linux skips opening without a graphical session. Docker sets it to `false`. |
-
-#### Browser Origins
-
-`CorsSettings` controls cross-origin calls from browsers. Direct HTTP clients can still reach an exposed server regardless of CORS. Use the [listening address](#listening-address) to restrict the server to this machine.
-
-```json
-"CorsSettings": {
-  "AllowAnyOrigin": true,
-  "AllowedOrigins": [
-    "http://localhost:3000", "http://127.0.0.1:3000",
-    "http://localhost:8000", "http://127.0.0.1:8000",
-    "http://localhost:5001", "http://127.0.0.1:5001",
-    "http://localhost:11434", "http://127.0.0.1:11434",
-    "http://localhost:7860", "http://127.0.0.1:7860",
-    "http://localhost:1234", "http://127.0.0.1:1234",
-    "http://localhost:8080", "http://127.0.0.1:8080",
-    "http://localhost:3001", "http://127.0.0.1:3001",
-    "http://localhost:3210", "http://127.0.0.1:3210",
-    "http://localhost:1337", "http://127.0.0.1:1337",
-    "http://localhost:5173", "http://127.0.0.1:5173",
-    "https://hoppscotch.io",
-    "https://chat.openai.com"
-  ]
-}
-```
-
-| Parameter | Default | Purpose and examples |
-| --- | --- | --- |
-| `AllowAnyOrigin` | `true` | Controls whether any browser origin may access the server. Set `false` to restrict cross-origin browser access to `AllowedOrigins`. |
-| `AllowedOrigins` | List in the example | Lists permitted browser origins when `AllowAnyOrigin` is `false`. Use `["http://localhost:3000"]` for one frontend. Match scheme, hostname, and port. An omitted list permits no origins in this mode. |
-
-### API Settings
-
-Use `ApiSettings` to choose a format for clients that omit `response_format` and to limit the total text in a request. For shorter pieces of audio without losing text, change [`MaxChunkLength`](#text-processing) instead.
-
-```json
-"ApiSettings": {
-  "DefaultResponseFormat": "mp3",
-  "MaxTextLength": 0
-}
-```
-
-| Parameter | Default | Purpose and examples |
-| --- | --- | --- |
-| `DefaultResponseFormat` | `"mp3"` | Sets the output format for clients that omit `response_format` or send an unrecognized value. Choose `"wav"` for buffered audio without LAME or `"opus"` for streamable Opus. Invalid or unavailable defaults fall back to WAV at startup. |
-| `MaxTextLength` | `0` | Limits total accepted input for synthesis and phonemization, in complete Unicode text elements (graphemes). Set `2000` to truncate after at most 2,000 graphemes without breaking combined emoji. `0` or less disables the limit. |
-
-An explicit [supported format](#standard-parameters) takes precedence. If a client explicitly requests `mp3` or `b64_json` without LAME, the server returns HTTP `503`. Retry with `wav` or another available format.
-
----
-
 ### Text Processing
 
-`ChunkerSettings` controls how Tsubaki divides long text for synthesis. It normally splits at sentence boundaries and keeps all text accepted under [`MaxTextLength`](#api-settings).
+`ChunkerSettings` controls how Tsubaki divides text for synthesis. It normally splits at sentence boundaries and keeps the text accepted under [`MaxTextLength`](#api-settings); shortening chunks does not truncate input.
 
 ```json
 "ChunkerSettings": {
@@ -866,8 +1021,8 @@ An explicit [supported format](#standard-parameters) takes precedence. If a clie
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `MaxChunkLength` | `200` | Sets the target length of internal text chunks in graphemes, splitting long sentences without dropping text. Try `150` for shorter chunks. Protected technical or phonetic units may exceed the target. Values below `1` use `200`. |
-| `EarlySplit` | `true` | Controls one early clause break for faster initial audio. Set `false` to preserve the first sentence's rhythm, especially for buffered output. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
+| `MaxChunkLength` | `200` | Sets the emergency chunk length for unusually long sentences, in graphemes. Use `150` for shorter chunks. Tsubaki prefers natural pauses or word boundaries, and preserves technical and phonetic units where possible; indivisible units may exceed the target. Values below `1` use `200`. |
+| `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. Set `false` to avoid changing first-sentence rhythm with this extra split, especially for buffered output. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
 | `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. Try `0.15` for quicker transitions or `0` for no added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
 
 Tsubaki reads supported symbols by name in identifiers, URLs, emails, paths, and attached operators. Ordinary punctuation and numbers keep their normal reading. Symbol and emoji names follow the model's language and dialect even when a request specifies another language. [`ReadEmojis`](#language-detection-configuration) controls emoji reading. Unsupported emoji are skipped without losing nearby punctuation. Emoji do not trigger sentence breaks or language changes.
@@ -959,7 +1114,7 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 
 ### Resource Management
 
-In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and waiting limits across all clients. An active request occupies one request slot. When the slots are busy, new requests wait in arrival order. Only waiting requests count toward the queue limit. Speech and standalone phonemization have separate slots and queues; cloning also has a shared, separate chunk budget.
+In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and waiting limits across all clients. For personal use, start with the shipped settings; change them when you need different hardware routing or concurrency. An active request occupies one request slot. When the slots are busy, new requests wait in arrival order. Only waiting requests count toward the queue limit. Speech and standalone phonemization have separate slots and queues; cloning also has a shared, separate chunk budget.
 
 ```json
 "HardwareSettings": {
@@ -976,7 +1131,7 @@ In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and wa
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `MaxConcurrentGpuRequests` | `3` | Limits simultaneous GPU synthesis requests and, separately, GPU cloning chunks. Try `1` to reduce VRAM use with DirectML or WebGPU session pools. CUDA uses shared sessions. Values below `1` give one slot. |
+| `MaxConcurrentGpuRequests` | `3` | Limits simultaneous GPU synthesis requests and, separately, GPU cloning chunks. Try `1` to reduce VRAM use with DirectML or WebGPU session pools; increasing their size requires more VRAM. CUDA uses shared sessions. Values below `1` give one slot. |
 | `MaxConcurrentCpuRequests` | `2` | Limits simultaneous CPU synthesis requests and, separately, CPU cloning chunks. Use `1` for one active CPU request. Positive values are capped by logical processors; `0` or less sizes the budget from logical processors and `OnnxSettings.Cpu.IntraOpNumThreads`. Automatic threads (`0`) give one automatic slot. |
 | `PiperGpuDeviceId` | `0` | Selects the GPU device for Piper when GPU execution is enabled. Use `0` for the first device, or `1` for the second if available. |
 | `OpenVoiceGpuDeviceId` | `0` | Selects the GPU device for OpenVoice cloning. Use `0` for the first device, or `1` for the second if available. See the WebGPU restriction below. |
@@ -1011,164 +1166,9 @@ Tsubaki does not authenticate clients. For public deployments, restrict access w
 
 ---
 
-## Server-Side DSP Defaults
-
-Set the sound for all clients in `appsettings.json`. Use [`EffectsSettings`](#default-equalizer-effects--environments) for effects and rooms or [`DspSettings`](#default-pitch-volume--sample-rate) for pitch, volume, and sample rate.
-
-### Default Equalizer, Effects & Environments
-
-Both speech routes inherit `EffectsSettings` if the client does not specify a sound setting. The shipped settings enable processing but select no effect, equalizer, or environment. Restart Tsubaki after changing these defaults.
-
-```json
-"EffectsSettings": {
-  "EnableGlobalEffects": true,
-  "DefaultEqualizer": [],
-  "DefaultEffect": "None",
-  "DefaultIntensity": 1.0,
-  "DefaultEnvironment": "None",
-  "DefaultEnvironmentIntensity": 0.25,
-  "ExtendReverbTailOnFinish": true,
-  "ReverbTailSilenceFloor": 0.005
-}
-```
-
-| Parameter | Default | Purpose and examples |
-| --- | --- | --- |
-| `EnableGlobalEffects` | `true` | Controls all three sound layers (equalizer, character effect, environment) and their reverb tails. Set `false` to bypass them for every client, even when a request asks for effects. Pitch, gain, volume, resampling, and low-pass filtering still work. |
-| `DefaultEqualizer` | `[]` | Sets the default ordered [playback profiles](#available-equalizer-profiles). Try `["handset-class-device"]` for a phone speaker or `["telephony-class-application"]` for telephone-line bandwidth. Only the first 16 entries count; unknown IDs are skipped. `[]` or `null` disables the preset. |
-| `DefaultEffect` | `"None"` | Sets the default [character effect](#available-effects) for speech requests without an override. Try `"Telephone"` for a narrow telephone sound with light line noise, or `"LoFiTape"` for cassette coloration (combine with the handset profile and `"LivingRoom"` for playback in a room). `"None"` disables the layer. |
-| `DefaultIntensity` | `1.0` | Controls the default strength of the selected character effect, from `0.0` (off) to `1.0` (full strength). Try `0.8` for a less pronounced telephone sound. |
-| `DefaultEnvironment` | `"None"` | Sets the default [spatial environment](#available-environments). Try `"LivingRoom"` for soft reflections or `"ConcreteHall"` for longer reverb. `"None"` disables the layer. |
-| `DefaultEnvironmentIntensity` | `0.25` | Controls the default room strength from `0.0` (off) to `1.0` (full strength). Try `0.1` to keep room reflections in the background. |
-| `ExtendReverbTailOnFinish` | `true` | Controls whether the final spatial echoes decay after speech. Set `false` for back-to-back clips that should end immediately. The request field `extend_reverb_tail` overrides it. |
-| `ReverbTailSilenceFloor` | `0.005` | Sets the linear amplitude threshold below which the tail can end (`0.0`–`1.0`, server only). The default is about −46 dBFS. Try `0.01` to end sooner or `0.001` for a longer fade. |
-
-On [`/tsbk/audio/speech`](#dsp-effect-parameters), omitted or `null` fields inherit the server defaults. Send `"effect": "None"`, `"environment": "None"`, or `"equalizer": []` to bypass the corresponding layer for one request. The dashboard sends `[]` when no profiles are selected.
-
-#### Reverb Tail Extension
-
-The extension applies only to the spatial environment. It ends when the sound stays below the silence floor or the environment reaches its time limit. `Hangar` and `Cathedral` can add noticeable time at high intensity. Lowering the intensity can shorten the fade, depending on the final sound. This setting leaves sentence pauses and character effects such as `Telephone` and `LoFiTape` unchanged.
-
-Send a complete turn as one request so Tsubaki carries the room sound across internal chunks. If your client sends each fragment as a separate request, each can add a tail and delay the next fragment. On `/tsbk/audio/speech`, send `"extend_reverb_tail": false` on intermediate fragments and `true` on the last one. For clients without this control, use a room with a short decay or disable the extension on the server.
-
----
-
-### Default Pitch, Volume & Sample Rate
-
-Use `DspSettings` in `appsettings.json` to set pitch, loudness, and output rate for both speech routes. Restart Tsubaki after editing. OpenAI clients use these values directly. The [Tsubaki endpoint](#synthesis-parameters) can override the fields named in the table for one request. The low-pass filter applies only to cloned voices.
-
-```json
-"DspSettings": {
-  "DefaultSampleRate": 0,
-  "EnableLowPassFilter": true,
-  "LowPassCutoffFrequency": 11000.0,
-  "LowPassQFactor": 0.577,
-  "DefaultPitch": 1.0,
-  "DefaultVolume": 1.0,
-  "VolumeBoosterDb": 8.0
-}
-```
-
-| Parameter | Default | Purpose and examples |
-| --- | --- | --- |
-| <a name="defaultsamplerate"></a>`DefaultSampleRate` | `0` | Sets the default output sample rate in Hz. Use `24000` for a client that expects 24 kHz PCM, or `0` for the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#synthesis-parameters). Send `"samplerate": 0` to restore the normal rate for one request. |
-| `EnableLowPassFilter` | `true` | Controls the filter used to reduce high-frequency artifacts from cloning. Set `false` to hear the unfiltered clone. |
-| `LowPassCutoffFrequency` | `11000.0` | Sets the low-pass cutoff frequency in Hz for cloned speech. Try `7500` to soften more high-frequency noise. The value must be positive and defaults to `7500` if omitted. |
-| `LowPassQFactor` | `0.577` | Shapes the [filter response](#lowpassqfactor) around the cutoff. Try `0.707` for a flatter passband. Range `0.1`–`1.0`. If omitted, the value is `0.707`. Request field `low_pass_q_factor`. |
-| <a name="defaultpitch"></a>`DefaultPitch` | `1.0` | Sets the default pitch multiplier. Try `0.9` for a slightly lower voice; `1.0` preserves the original pitch. The limits `0.5` and `2.0` shift the voice down and up one octave. Request field `pitch`. |
-| <a name="defaultvolume"></a>`DefaultVolume` | `1.0` | Sets the default output volume multiplier. Use `0.0` to mute, `0.5` for about −6 dB, `2.0` for about +6 dB, or `4.0` for the maximum multiplier (about +12 dB). Request field `volume`. |
-| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Adds fixed gain in dB to every voice, including requests with their own `volume`. Use `0` to remove the boost. Omitting the key also gives `0` dB. Server only. |
-
-Tsubaki applies volume and boost together after effects, equalization, and resampling, then protects against clipping before encoding. [Server status](#server-status) reports the boost and combined default gain.
-
-#### LowPassQFactor
-
-Use the same cloned sample to compare the two curves. The difference is usually subtle and easiest to hear on metallic high-frequency noise.
-
-- **`0.577` (Bessel)** gives a smooth, gradual roll-off with no resonant peak.
-- **`0.707` (Butterworth)** keeps more energy just below the cutoff and rolls off more sharply. It can leave more high-frequency artifacts audible.
-
----
-
-### Audio & DSP
-
-Use these names in [`EffectsSettings`](#default-equalizer-effects--environments) for the server or in [`/tsbk/audio/speech`](#dsp-effect-parameters) for one request. Select one character effect and one environment. Equalizer profiles take an ordered list.
-
-#### Available Effects
-
-| Value | Description |
-| --- | --- |
-| `None` | No character effect; other enabled processing still applies. |
-| `Telephone` | Narrow, vintage telephone sound with light grit and line noise. |
-| `Overdrive` | Warm saturation that adds a rough, driven edge to the voice. |
-| `Bitcrusher` | Progressively rougher digital sound with reduced detail and metallic artifacts. |
-| `RingModulator` | Pulsing tremolo at moderate strength, becoming a metallic Dalek-style voice. |
-| `Harmonizer` | Three-voice harmony that adds a fuller, chord-like sound. |
-| `Robot` | Synthetic, robotic speech with a regular electronic pulse. |
-| `Flanger` | A sweeping, hollow or jet-like sound from a moving short delay. |
-| `Chorus` | A fuller ensemble sound, as if several voices were speaking together. |
-| `DecoderGlitch` | Intermittent stutters and repeated fragments, like damaged digital playback. |
-| `TacticalRadio` | Rough, compressed two-way radio sound with a sharp, barking character. |
-| `LoFiTape` | Cassette warmth, pitch wobble and hiss; stronger settings suggest a worn tape. |
-| `FmRadio` | Voice-radio coloration with focused mids and a softened high end. |
-| `G711MuLaw` | G.711 mu-law telephone sound with narrow bandwidth and digital coloration. |
-| `G711ALaw` | G.711 A-law telephone sound with a slightly different digital texture. |
-
-Lower intensity brings the voice closer to its original sound; higher intensity makes the chosen character more pronounced. Each effect develops differently: cassette wear grows, while decoder glitches become more frequent and longer.
-
-#### Available Environments
-
-| Value | Description |
-| --- | --- |
-| `None` | No spatial effect. |
-| `Room` | Small room with short, clear reflections. |
-| `LivingRoom` | Furnished room with short, soft reflections and a warm, muted sound. |
-| `Bathroom` | Small tiled room with bright, close reflections. |
-| `Stage` | Wooden performance hall with warm, delayed reflections. |
-| `ConcreteHall` | Large hall with long, dense reverberation. |
-| `Hangar` | Vast empty enclosure with a long, dark, booming tail. |
-| `Cathedral` | Vast domed interior with distant reflections and lingering reverberation. |
-| `Stadium` | Large empty stadium with distant reflections and a sustained low-end tail. |
-| `Dungeon` | Compact stone chamber with close, dense reflections. |
-| `Tunnel` | Enclosed tunnel with delayed, hollow reflections. |
-| `Cave` | Rocky cavern with broad reflections and a long, resonant tail. |
-| `SewerPipe` | Hollow sewer pipe with strong, close reflections and a dark tail. |
-| `Alley` | Narrow outdoor passage with scattered, clear reflections. |
-| `Forest` | Scattered, softened outdoor echoes with distinct delayed returns. |
-| `Canyon` | Distant canyon echoes with a broader, lingering decay. |
-| `SwimmingPool` | Indoor pool with bright, ringing reflections above the water. |
-| `Underwater` | Muffled voice with wavering, watery reflections. |
-| `DeepWater` | Deeply muffled underwater sound with darkened reflections. |
-| `Muffled` | Muted voice as if heard through a wall or earplugs, without echoes. |
-| `InnerVoice` | Close, dark inner monologue with a soft, subtle tail. |
-| `Reverb` | Dense, neutral reverberation without a specific location. |
-| `Echo` | Regularly spaced repeats that become quieter and darker. |
-| `DualEcho` | Two distinct echoes followed by a fading, repeating pattern. |
-
-#### Available Equalizer Profiles
-
-Tsubaki applies profiles in order after cloning, character effects, and spatial processing, including reverb tails. Repeating an ID applies that profile again. Only the first 16 entries count, including unknown IDs and `null` entries. Final gain and output resampling follow equalization.
-
-| Profile ID | Playback device | Filter settings |
-| --- | --- | --- |
-| `wearable-class-device` | Wearable speaker | HP 350 Hz; LP 5 kHz; 2.5 kHz +3 dB |
-| `handset-class-device` | Phone speaker | HP 180 Hz; LP 8 kHz; 400 Hz -2 dB; 1.5 kHz +3 dB |
-| `headphone-class-device` | Headphones | HP 40 Hz; LP 18 kHz; 120 Hz +1.5 dB; 4.5 kHz +1.5 dB |
-| `small-bluetooth-speaker-class-device` | Small Bluetooth speaker | HP 120 Hz; LP 10 kHz; 250 Hz +3 dB; 800 Hz -2 dB |
-| `medium-bluetooth-speaker-class-device` | Medium Bluetooth speaker | HP 70 Hz; LP 14 kHz; 180 Hz +2 dB; 4 kHz +1 dB |
-| `large-home-entertainment-class-device` | Home entertainment system | HP 30 Hz; LP 20 kHz; 100 Hz +2 dB; 900 Hz -1.5 dB; 6 kHz +2 dB |
-| `large-automotive-class-device` | Car speakers | HP 90 Hz; LP 12 kHz; 180 Hz +3 dB; 3 kHz -2 dB |
-| `telephony-class-application` | Telephone line | HP 300 Hz; LP 3.4 kHz; 1 kHz +3 dB |
-
-HP/LP are high-pass/low-pass cutoff frequencies; the other values are tonal-band centers and gain. Settings adapt to the available frequency range of the audio.
-
-> These IDs match Google's public audio-profile names; the filters are Tsubaki's own device approximations. Usually select one profile. Use `GET /tsbk/audio/equalizers` to list the IDs available on a running server.
-
----
-
 ## ONNX Runtime Optimization
 
-`OnnxSettings` configures graph optimization and independent CPU and GPU inference profiles. The shipped values are a starting point for the Piper and OpenVoice workload. Use these controls when measuring latency, memory, or contention on your hardware.
+`OnnxSettings` configures graph optimization and independent CPU and GPU inference profiles. The shipped values are intended for the Piper and OpenVoice workload. Leave them unchanged unless you are measuring latency, memory, or contention and need to tune inference performance.
 
 ```json
 "OnnxSettings": {
