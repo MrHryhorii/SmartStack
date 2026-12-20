@@ -15,15 +15,6 @@ namespace ONNX_Runner.Endpoints;
 /// </summary>
 public static class PhonemizeEndpoint
 {
-    private const int MaxQueuedRequests = 16;
-
-    internal static ConcurrencyLimiter CreateWorkLimiter(int slots) => new(new ConcurrencyLimiterOptions
-    {
-        PermitLimit = Math.Max(1, slots),
-        QueueLimit = MaxQueuedRequests,
-        QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-    });
-
     /// <summary>Acquires a work slot before the endpoint schedules phonemization.</summary>
     internal static async ValueTask<object?> LimitConcurrentRequests(ConcurrencyLimiter limiter,
         EndpointFilterInvocationContext context, EndpointFilterDelegate next)

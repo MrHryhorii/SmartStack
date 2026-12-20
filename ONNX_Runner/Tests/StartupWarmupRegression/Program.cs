@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -131,7 +132,7 @@ await checks.RunAsync("Warm-up failures do not advance normal request numbering"
 {
     object state = State(); var logger = new CaptureLogger();
     using var services = new ServiceCollection().AddSingleton(new ApiSettings()).AddSingleton(stateType, state).BuildServiceProvider();
-    using var gate = new SemaphoreSlim(1, 1);
+    using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
     var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), logger);
     SynthesisRequest Request() => new() { Input = "A request-numbering fixture.", Voice = "piper_base", Format = AudioFormat.Pcm, Speed = 1 };
     for (int pass = 0; pass < 2; pass++)
@@ -145,7 +146,7 @@ await checks.RunAsync("Skipped startup preserves positive unique IDs under paral
 {
     object state = State(); Complete(state); var logger = new CaptureLogger();
     using var services = new ServiceCollection().AddSingleton(new ApiSettings()).AddSingleton(stateType, state).BuildServiceProvider();
-    using var gate = new SemaphoreSlim(1, 1);
+    using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
     var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), logger);
     await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(() => synthesis.SynthesizeAsync(new SynthesisRequest { Input = "Numbering fixture.", Voice = "piper_base", Speed = 1, Format = AudioFormat.Pcm }, Context(), CancellationToken.None))));
     Checks.Require(logger.Ids.Count == 32 && logger.Ids.All(id => id > 0) && logger.Ids.Distinct().Count() == 32, "Normal request IDs collided or became nonpositive.");

@@ -151,7 +151,7 @@ var chunkerConfig = builder.Configuration.GetSection("ChunkerSettings").Get<Chun
 var chunkerRules = TextChunkerRules.LoadForApplication(
     builder.Environment.ContentRootPath, AppContext.BaseDirectory);
 builder.Services.AddSingleton(chunkerRules);
-var hardwareConfig = builder.Configuration.GetSection("HardwareSettings").Get<HardwareSettings>() ?? new HardwareSettings();
+var hardwareConfig = HardwareSettingsReader.Read(builder.Configuration, startupLog.CreateLogger<HardwareSettings>());
 var dspConfig = builder.Configuration.GetSection("DspSettings").Get<DspSettings>() ?? new DspSettings();
 var streamConfig = builder.Configuration.GetSection("StreamSettings").Get<StreamSettings>() ?? new StreamSettings();
 var onnxConfig = builder.Configuration.GetSection("OnnxSettings").Get<OnnxSettings>() ?? new OnnxSettings();
@@ -487,7 +487,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("ip_limit", LimitByIp);
     options.AddPolicy("phonemize_ip_limit", LimitByIp);
 });
-builder.Services.AddSingleton(_ => PhonemizeEndpoint.CreateWorkLimiter(hardwareConfig.PhonemizeSlots));
+const string phonemizeLimiterKey = "phonemize";
+builder.Services.AddKeyedSingleton(phonemizeLimiterKey, (_, _) =>
+    RequestWorkLimiter.Create(hardwareConfig.PhonemizeSlots, hardwareConfig.PhonemizeQueueLimit));
 // =================================================================
 // DYNAMIC REQUEST QUEUE (REQUEST CONCURRENCY GATE)
 // =================================================================
@@ -497,7 +499,7 @@ builder.Services.AddSingleton(sp =>
 {
     var hwConfig = sp.GetRequiredService<HardwareSettings>();
     var piperSvc = sp.GetService<PiperRunner>();
-    if (piperSvc == null) return new SemaphoreSlim(1, 1);
+    if (piperSvc == null) return RequestWorkLimiter.Create(1, hwConfig.SynthesisQueueLimit);
 
     bool piperUsesGpu = piperSvc.IsUsingGPU;
     int limit = InferenceConcurrencyLimits.ForBackend(piperUsesGpu, piperSvc.ConcurrencyCapacity,
@@ -505,7 +507,7 @@ builder.Services.AddSingleton(sp =>
     string device = piperUsesGpu ? "GPU" : "CPU";
     string mode = !piperUsesGpu && hwConfig.MaxConcurrentCpuRequests <= 0 ? "automatic" : "configured";
     Console.WriteLine($"[SYSTEM] Max concurrent synthesis requests: {limit} ({mode} for Piper on {device}).");
-    return new SemaphoreSlim(limit, limit);
+    return RequestWorkLimiter.Create(limit, hwConfig.SynthesisQueueLimit);
 });
 // SpeechSynthesisService is the single shared entry point for every TTS-producing endpoint
 // (OpenAI-compatible, Tsubaki's extended one, and any future ones). It's safe to register
@@ -556,7 +558,7 @@ using (var scope = app.Services.CreateScope())
 
 // Resolve the existing admission gate before listening so its diagnostic precedes warm-up.
 Console.WriteLine();
-_ = app.Services.GetRequiredService<SemaphoreSlim>();
+_ = app.Services.GetRequiredService<ConcurrencyLimiter>();
 
 // =================================================================
 // ENABLE STATIC FILES (WEB UI HOSTING)
@@ -591,7 +593,7 @@ app.MapPost("/tsbk/audio/speech", SpeechEndpoint.HandleTsubakiHttpRequest)
    .WithName("GetSpeechExtended")
    .RequireRateLimiting("ip_limit");
 
-var phonemizeLimiter = app.Services.GetRequiredService<ConcurrencyLimiter>();
+var phonemizeLimiter = app.Services.GetRequiredKeyedService<ConcurrencyLimiter>(phonemizeLimiterKey);
 app.MapPost("/tsbk/audio/phonemize", PhonemizeEndpoint.HandlePhonemizeRequest)
    .WithName("GetPhonemes")
    .AddEndpointFilter((context, next) => PhonemizeEndpoint.LimitConcurrentRequests(phonemizeLimiter, context, next))

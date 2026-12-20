@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -10,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.ML.OnnxRuntime;
+using ONNX_Runner.Endpoints;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
@@ -49,7 +52,8 @@ async Task Verify()
     var punctuation = new DynamicPunctuationMapper(config);
     var phonemizer = new UnifiedPhonemizer(espeak, punctuation, config, settings: new PhonemizerSettings { UseLanguageDetector = false });
     var chunker = new ChunkerSettings { MaxChunkLength = 4, EarlySplit = false, SentencePauseSeconds = 0 };
-    using var gate = new SemaphoreSlim(1, 1);
+    using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1, QueueLimit = 1 });
+    var api = new ApiSettings();
     // Keep the fixture independent of appsettings.json in the launch directory.
     var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
     {
@@ -61,7 +65,8 @@ async Task Verify()
         .AddSingleton(new TextChunker(chunker, punctuation.Rules, config.PhonemeIdMap))
         .AddSingleton(new ClonerSettings { EnableCloning = false })
         .AddSingleton(new DspSettings { EnableLowPassFilter = false, VolumeBoosterDb = 0 })
-        .AddSingleton(new EffectsSettings { EnableGlobalEffects = false }).AddSingleton(new ApiSettings())
+        .AddSingleton(new EffectsSettings { EnableGlobalEffects = false }).AddSingleton(api)
+        .AddSingleton(new ResponseFormatDefaults(api, native))
         .AddSingleton(new StreamSettings { EnableStreaming = true, FlushAfterEachSentence = true, MinChunkSizeKb = 1 })
         .AddSingleton(native).AddSingleton(gate).AddSingleton<SpeechSynthesisService>();
     await using var app = builder.Build();
@@ -78,6 +83,12 @@ async Task Verify()
         }
         finally { scenario.Completed.TrySetResult(); }
     }));
+    app.MapPost("/v1/audio/speech", (HttpContext context,
+        SpeechSynthesisService synthesis, ResponseFormatDefaults formats, CancellationToken token) =>
+        SpeechEndpoint.HandleOpenAiHttpRequest(context, synthesis, formats, token));
+    app.MapPost("/tsbk/audio/speech", (HttpContext context,
+        SpeechSynthesisService synthesis, ResponseFormatDefaults formats, CancellationToken token) =>
+        SpeechEndpoint.HandleTsubakiHttpRequest(context, synthesis, formats, token));
     await app.StartAsync();
     string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
     using var client = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(10) };
@@ -170,7 +181,8 @@ async Task Verify()
                 cancellation.Cancel();
                 response.Dispose();
                 await scenario.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Require(gate.CurrentCount == 0, "The request permit was released before active synthesis returned.");
+                Require(gate.GetStatistics()?.CurrentAvailablePermits == 0,
+                    "The request permit was released before active synthesis returned.");
                 scenario.Release.TrySetResult();
             }
             finally
@@ -181,6 +193,45 @@ async Task Verify()
         });
         await Check($"Request after {framing} client cancellation succeeds", async () =>
             Require((await Success(AudioFormat.Pcm, false, SpeechStreamFormat.Audio)).Length > 0, "Canceled request blocked recovery."));
+    }
+
+    await Check("Both speech routes share the synthesis queue and recover a canceled position", async () =>
+    {
+        var input = new { input = "[[a a a a]]", response_format = "pcm", stream = false };
+        Start(AudioFormat.Pcm, false, SpeechStreamFormat.Audio);
+        using var held = gate.AttemptAcquire();
+        Require(held.IsAcquired, "The fixture could not occupy the active slot.");
+        using var canceled = new CancellationTokenSource();
+        var waiting = client.PostAsJsonAsync("/v1/audio/speech", input, canceled.Token);
+        await WaitForQueue(1);
+        using var overflow = await client.PostAsJsonAsync("/tsbk/audio/speech", input);
+        Require(overflow.StatusCode == HttpStatusCode.TooManyRequests && !overflow.Headers.Contains("X-Audio-Codec"),
+            "The second speech route did not reject the full queue before audio started.");
+
+        canceled.Cancel();
+        try
+        {
+            using var response = await waiting;
+            throw new InvalidOperationException("The queued request completed despite cancellation.");
+        }
+        catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+        await WaitForQueue(0);
+
+        var replacement = client.PostAsJsonAsync("/tsbk/audio/speech", input);
+        await WaitForQueue(1);
+        held.Dispose();
+        using var recovered = await replacement;
+        Require(recovered.StatusCode == HttpStatusCode.OK && (await recovered.Content.ReadAsByteArrayAsync()).Length > 0,
+            "The replacement request did not produce audio.");
+        Require(gate.GetStatistics() is { CurrentAvailablePermits: 1, CurrentQueuedCount: 0 },
+            "The completed request retained its slot or queue position.");
+    });
+
+    async Task WaitForQueue(int length)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (gate.GetStatistics()?.CurrentQueuedCount != length)
+            await Task.Delay(10, timeout.Token);
     }
 
     Scenario Start(AudioFormat format, bool streaming, SpeechStreamFormat framing, int failureAt = 0, bool hold = false)
@@ -199,7 +250,7 @@ async Task Verify()
     async Task Finished(Scenario scenario)
     {
         await scenario.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Require(gate.CurrentCount == 1, "The completed request retained its concurrency permit.");
+        Require(gate.GetStatistics()?.CurrentAvailablePermits == 1, "The completed request retained its concurrency permit.");
     }
     async Task<byte[]> Success(AudioFormat format, bool streaming, SpeechStreamFormat framing)
     {

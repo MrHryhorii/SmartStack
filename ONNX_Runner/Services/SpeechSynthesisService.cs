@@ -1,5 +1,6 @@
 using ONNX_Runner.Services.Infrastructure;
 using System.Diagnostics;
+using System.Threading.RateLimiting;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
@@ -17,7 +18,7 @@ namespace ONNX_Runner.Services;
 /// pipeline or touch the request gate directly; they should only ever call SynthesizeAsync.
 /// </summary>
 public partial class SpeechSynthesisService(
-    SemaphoreSlim requestGate,
+    ConcurrencyLimiter requestGate,
     IServiceProvider services,
     NativeAudioDependencies nativeAudioDependencies,
     ILogger<SpeechSynthesisService> logger)
@@ -99,7 +100,7 @@ public partial class SpeechSynthesisService(
 
         ResponsePipeline.State response = default;
         ResponsePipeline.Plan responsePlan = default;
-        bool gateAcquired = false;
+        RateLimitLease? workLease = null;
         bool generationStarted = false;
 
         long generationStartedTimestamp = 0;
@@ -107,15 +108,15 @@ public partial class SpeechSynthesisService(
         try
         {
             // =================================================================
-            // CONCURRENCY CONTROL (SEMAPHORE PATTERN)
+            // REQUEST SLOTS AND QUEUE ADMISSION
             // =================================================================
             // Measure only time actually spent waiting for a concurrency slot. Request parsing,
             // validation, and response setup are deliberately excluded from this queue metric.
             long queueStartedTimestamp = Stopwatch.GetTimestamp();
-            await requestGate.WaitAsync(cancellationToken);
+            workLease = await requestGate.AcquireAsync(cancellationToken: cancellationToken);
+            if (!workLease.IsAcquired) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
 
             queueElapsed = Stopwatch.GetElapsedTime(queueStartedTimestamp);
-            gateAcquired = true;
             // =================================================================
             // REQUEST CONTEXT
             // =================================================================
@@ -245,7 +246,7 @@ public partial class SpeechSynthesisService(
 
             logger.LogWarning(
                 "Request canceled | stage={Stage} | total={TotalSeconds:F3} s",
-                GetStage(gateAcquired, generationStarted),
+                GetStage(workLease?.IsAcquired == true, generationStarted),
                 totalElapsed.TotalSeconds);
             return Results.Empty;
         }
@@ -259,7 +260,7 @@ public partial class SpeechSynthesisService(
             logger.LogError(
                 ex,
                 "Request failed | stage={Stage} | total={TotalSeconds:F3} s",
-                GetStage(gateAcquired, generationStarted),
+                GetStage(workLease?.IsAcquired == true, generationStarted),
                 totalElapsed.TotalSeconds);
             if (httpContext.Response.HasStarted)
             {
@@ -272,13 +273,13 @@ public partial class SpeechSynthesisService(
         }
         finally
         {
-            ResponsePipeline.Dispose(ref response);
-
-            // CRITICAL: Only release the request gate if WaitAsync actually acquired it.
-            // A cancellation while still waiting must never increment the request gate count.
-            if (gateAcquired)
+            try
             {
-                requestGate.Release();
+                ResponsePipeline.Dispose(ref response);
+            }
+            finally
+            {
+                workLease?.Dispose();
             }
         }
     }

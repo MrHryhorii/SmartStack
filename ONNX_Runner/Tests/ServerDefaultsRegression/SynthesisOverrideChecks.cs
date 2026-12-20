@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,7 +68,7 @@ internal static class SynthesisOverrideChecks
         using var services = new ServiceCollection().AddSingleton(model).AddSingleton(piper).AddSingleton(phonemizer)
             .AddSingleton(openVoice).AddSingleton(new AudioProcessor(tone)).AddSingleton(dsp).AddSingleton(effects)
             .AddSingleton(cloner).AddSingleton(chunker).AddSingleton(api).AddSingleton(stream).AddSingleton(new TextChunker(chunker)).BuildServiceProvider();
-        using var gate = new SemaphoreSlim(1, 1);
+        using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
         var synthesis = new SpeechSynthesisService(gate, services, native, NullLogger<SpeechSynthesisService>.Instance);
 
         async Task<byte[]> Read(Action<SynthesisRequest>? change = null, string text = "Hello.")
@@ -77,7 +78,7 @@ internal static class SynthesisOverrideChecks
             var context = new DefaultHttpContext { RequestServices = services };
             IResult result = await synthesis.SynthesizeAsync(request, context, CancellationToken.None);
             Require(result is FileContentHttpResult, "The native fixture failed or did not return buffered WAV.");
-            Require(gate.CurrentCount == 1, "A defaults test retained the request permit.");
+            Require(gate.GetStatistics()?.CurrentAvailablePermits == 1, "A defaults test retained the request permit.");
             return ((FileContentHttpResult)result).FileContents.ToArray();
         }
         byte[] dry = await Read();
@@ -214,7 +215,7 @@ internal static class SynthesisOverrideChecks
                 {
                     Input = "[[abc]]", Voice = "piper_base", Speed = 1, Format = AudioFormat.Wav
                 }, new DefaultHttpContext { RequestServices = services }, CancellationToken.None);
-                Require(result is IStatusCodeHttpResult { StatusCode: 400 } && gate.CurrentCount == 1,
+                Require(result is IStatusCodeHttpResult { StatusCode: 400 } && gate.GetStatistics()?.CurrentAvailablePermits == 1,
                     "An empty limited request entered synthesis or retained the permit.");
             }
             finally { api.MaxTextLength = 0; }

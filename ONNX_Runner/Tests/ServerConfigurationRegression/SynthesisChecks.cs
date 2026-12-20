@@ -3,6 +3,7 @@ using ONNX_Runner.Services.Text;
 using ONNX_Runner.Services.Text.Phonemization;
 using ONNX_Runner.Services.Infrastructure;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +43,7 @@ internal static class SynthesisChecks
             .AddSingleton(cloner).AddSingleton(dsp).AddSingleton(chunker).AddSingleton(languages)
             .AddSingleton(effects).AddSingleton(api).AddSingleton(stream).AddSingleton(new TextChunker(chunker))
             .BuildServiceProvider();
-        using var gate = new SemaphoreSlim(1);
+        using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
         var synthesis = new SpeechSynthesisService(gate, services, native, NullLogger<SpeechSynthesisService>.Instance);
 
         // Runs a synthesis fixture into memory for comparisons of effect and environment behavior.

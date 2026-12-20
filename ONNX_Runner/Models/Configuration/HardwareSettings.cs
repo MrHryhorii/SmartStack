@@ -44,4 +44,10 @@ public class HardwareSettings
 
     /// <summary>Maximum active requests on the standalone phonemization endpoint. Values below one use one slot.</summary>
     public int PhonemizeSlots { get; set; } = 2;
+
+    /// <summary>Maximum waiting phonemization requests across clients. Nonpositive values disable the queue limit.</summary>
+    public int PhonemizeQueueLimit { get; set; } = 0;
+
+    /// <summary>Maximum waiting synthesis requests across both speech endpoints. Nonpositive values disable the queue limit.</summary>
+    public int SynthesisQueueLimit { get; set; } = 0;
 }

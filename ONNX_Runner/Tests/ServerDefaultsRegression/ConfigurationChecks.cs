@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 using ONNX_Runner.Endpoints;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Configuration;
@@ -119,21 +120,70 @@ internal static class ConfigurationChecks
             Require(dsp.LowPassCutoffFrequency == 11000 && dsp.LowPassQFactor == .577f && dsp.VolumeBoosterDb == 8 && cloner.ToneTemperature == .7f, "Accepted shipped defaults changed.");
             Require(new DspSettings() is { LowPassCutoffFrequency: 7500, LowPassQFactor: .707f, VolumeBoosterDb: 0 } && new ClonerSettings().ToneTemperature == 1, "Constructor fallback changed silently.");
         });
-        run.Check("Shipped, omitted and overridden phonemization slots", () =>
-        {
-            using var legacy = JsonConfig("""{"HardwareSettings":{"MaxConcurrentCpuRequests":1}}""");
-            using var configured = JsonConfig("""{"HardwareSettings":{"PhonemizeSlots":1}}""");
-            Require(new HardwareSettings().PhonemizeSlots == 2 &&
-                shipped["HardwareSettings:PhonemizeSlots"] == "2" &&
-                legacy.GetSection("HardwareSettings").Get<HardwareSettings>()?.PhonemizeSlots == 2 &&
-                configured.GetSection("HardwareSettings").Get<HardwareSettings>()?.PhonemizeSlots == 1,
-                "Phonemization slots lost their default or configuration override.");
-        });
+        RequestLimits(run, shipped, missing);
         ProviderPriority(run);
         ResponseDecisions(run);
         ValidationContracts(run, shipped);
         OptionalFallbacks(run);
         TextAndScalarConversions(run);
+    }
+
+    private static void RequestLimits(TestRun run, IConfiguration shipped, IConfiguration missing)
+    {
+        MethodInfo read = typeof(HardwareSettings).Assembly
+            .GetType("ONNX_Runner.Services.Infrastructure.HardwareSettingsReader")!.GetMethod("Read")!;
+        HardwareSettings Resolve(IConfiguration configuration) =>
+            (HardwareSettings)read.Invoke(null, [configuration, NullLogger.Instance])!;
+
+        run.Check("Request limits use the shipped defaults when omitted", () =>
+        {
+            using var legacy = JsonConfig("""{"HardwareSettings":{"MaxConcurrentCpuRequests":1}}""");
+            Require(new HardwareSettings() is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0 } &&
+                shipped["HardwareSettings:PhonemizeSlots"] == "2" &&
+                shipped["HardwareSettings:PhonemizeQueueLimit"] == "0" &&
+                shipped["HardwareSettings:SynthesisQueueLimit"] == "0" &&
+                Resolve(shipped) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0 } &&
+                Resolve(missing) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0 } &&
+                Resolve(legacy) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0, MaxConcurrentCpuRequests: 1 },
+                "Shipped or omitted values changed the defaults or displaced another hardware setting.");
+        });
+
+        foreach (var (value, expected) in new (string, int?)[]
+        {
+            ("0", 0), ("-10", -10), ("2147483647", int.MaxValue), ("2147483648", null),
+            ("2.5", null), ("\"invalid\"", null), ("\"\"", null), ("false", null), ("null", null),
+            ("[1]", null), ("{\"value\":2}", null), ("\"5\"", 5)
+        })
+        {
+            run.Check($"Request settings safely bind {value}", () =>
+            {
+                using var config = JsonConfig($$"""
+                {
+                    "HardwareSettings": {
+                        "PiperGpuDeviceId": 3,
+                        "ForcePiperToCpu": false,
+                        "PhonemizeSlots": {{value}},
+                        "PhonemizeQueueLimit": {{value}},
+                        "SynthesisQueueLimit": {{value}}
+                    }
+                }
+                """);
+                HardwareSettings settings = Resolve(config);
+                Require(settings.PhonemizeSlots == (expected ?? 2) &&
+                    settings.PhonemizeQueueLimit == (expected ?? 0) && settings.SynthesisQueueLimit == (expected ?? 0) &&
+                    settings is { PiperGpuDeviceId: 3, ForcePiperToCpu: false },
+                    "Request limit fallback or another hardware setting changed.");
+            });
+        }
+
+        run.Check("Command-line overrides apply to each queue independently", () =>
+        {
+            using var config = JsonConfig(
+                """{"HardwareSettings":{"PhonemizeSlots":1,"PhonemizeQueueLimit":16,"SynthesisQueueLimit":2}}""",
+                args: ["--HardwareSettings:SynthesisQueueLimit=64"]);
+            Require(Resolve(config) is { PhonemizeSlots: 1, PhonemizeQueueLimit: 16, SynthesisQueueLimit: 64 },
+                "The queue limits did not preserve independent values and provider priority.");
+        });
     }
 
     private static void OptionalFallbacks(TestRun run)

@@ -7,10 +7,10 @@ namespace ONNX_Runner.Endpoints;
 /// <summary>
 /// Thin HTTP endpoint handlers. Each one only validates the wire-specific request shape,
 /// adapts it into a SynthesisRequest, and delegates the actual work to
-/// SpeechSynthesisService — which is where the semaphore, streaming, and generation
+/// SpeechSynthesisService — which is where admission, streaming, and generation
 /// pipeline all live, shared across every endpoint. New external API shapes should follow
 /// the same two-line pattern: adapt, then delegate. Never call the service's internals
-/// directly from here, and never duplicate the semaphore/generation logic in a new handler.
+/// directly from here, and never duplicate the admission or generation logic in a new handler.
 /// </summary>
 public static class SpeechEndpoint
 {

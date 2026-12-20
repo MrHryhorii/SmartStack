@@ -16,6 +16,7 @@ using ONNX_Runner.Endpoints;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
 using ONNX_Runner.Models.Requests;
+using ONNX_Runner.Services.Infrastructure;
 using ONNX_Runner.Services.Text;
 using ONNX_Runner.Services.Text.Phonemization;
 
@@ -174,30 +175,41 @@ try
     foreach (var (slots, expected) in new[] { (int.MinValue, 1), (0, 1), (1, 1), (2, 2), (4, 4) })
         await Check($"Phonemization work limiter honors the slot count {slots}", () =>
         {
-            using var limiter = PhonemizeEndpoint.CreateWorkLimiter(slots);
+            using var limiter = RequestWorkLimiter.Create(slots, 0);
             Require(limiter.GetStatistics()?.CurrentAvailablePermits == expected,
                 "The work limiter did not honor the configured slots or the minimum of one.");
             return Task.CompletedTask;
         });
-    await Check("Two phonemization slots share a sixteen-position work queue", async () =>
+    foreach (int queueLimit in new[] { 0, -1, int.MinValue, 1, 16, 64, int.MaxValue })
     {
-        using var limiter = PhonemizeEndpoint.CreateWorkLimiter(2);
-        using var first = limiter.AttemptAcquire();
-        using var second = limiter.AttemptAcquire();
-        Require(first.IsAcquired && second.IsAcquired, "The two active slots were not available.");
-        using var cancellation = new CancellationTokenSource();
-        Task<RateLimitLease>[] waiting = Enumerable.Range(0, 17)
-            .Select(_ => limiter.AcquireAsync(cancellationToken: cancellation.Token).AsTask()).ToArray();
-        try
+        await Check($"The work limiter applies the queue setting {queueLimit}", async () =>
         {
-            Require(limiter.GetStatistics()?.CurrentQueuedCount == 16 && waiting[^1].IsCompletedSuccessfully,
-                "The phonemization work queue did not cap waiting requests at sixteen.");
-            using var rejected = await waiting[^1];
-            Require(!rejected.IsAcquired, "The full work queue accepted another request.");
-        }
-        finally { cancellation.Cancel(); }
-        await Canceled(Task.WhenAll(waiting[..^1]));
-    });
+            using var limiter = RequestWorkLimiter.Create(2, queueLimit);
+            using var first = limiter.AttemptAcquire();
+            using var second = limiter.AttemptAcquire();
+            Require(first.IsAcquired && second.IsAcquired, "Queue capacity reduced the active slots.");
+            using var cancellation = new CancellationTokenSource();
+            const int attempts = 65;
+            int expectedWaiting = queueLimit > 0 ? Math.Min(queueLimit, attempts) : attempts;
+            Task<RateLimitLease>[] waiting = Enumerable.Range(0, attempts)
+                .Select(_ => limiter.AcquireAsync(cancellationToken: cancellation.Token).AsTask()).ToArray();
+            try
+            {
+                Require(limiter.GetStatistics()?.CurrentQueuedCount == expectedWaiting &&
+                    waiting.Take(expectedWaiting).All(request => !request.IsCompleted),
+                    "The number of waiting requests did not match the configured limit.");
+                foreach (var request in waiting.Skip(expectedWaiting))
+                {
+                    Require(request.IsCompletedSuccessfully, "The full queue did not reject a request immediately.");
+                    using var rejected = await request;
+                    Require(!rejected.IsAcquired, "The full work queue accepted another request.");
+                }
+            }
+            finally { cancellation.Cancel(); }
+            await Canceled(Task.WhenAll(waiting.Take(expectedWaiting)));
+            Require(limiter.GetStatistics()?.CurrentQueuedCount == 0, "Canceled requests retained queue positions.");
+        });
+    }
     await HttpChecks();
 }
 finally { Directory.Delete(directory, true); }
@@ -250,10 +262,7 @@ async Task HttpChecks()
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Services.AddSingleton(fixture.Phonemizer).AddSingleton(fixture.Chunker).AddSingleton(new ApiSettings());
-    builder.Services.AddSingleton(_ => new ConcurrencyLimiter(new ConcurrencyLimiterOptions
-    {
-        PermitLimit = 1, QueueLimit = 1, QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-    }));
+    builder.Services.AddSingleton(_ => RequestWorkLimiter.Create(1, 1));
     await using var app = builder.Build();
     var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

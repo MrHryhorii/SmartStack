@@ -1194,7 +1194,7 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 
 ### Resource Management
 
-- **`HardwareSettings`** — Sets concurrency limits for synthesis and standalone phonemization, and handles hardware routing. **For home use, you can leave the defaults.**
+- **`HardwareSettings`** — Sets concurrency and queue limits for synthesis and standalone phonemization, and handles hardware routing. **For home use, you can leave the defaults.**
 
 ```json
 "HardwareSettings": {
@@ -1203,7 +1203,9 @@ supplementary symbols and whitespace-separated code constructs are outside this 
   "PiperGpuDeviceId": 0,
   "OpenVoiceGpuDeviceId": 0,
   "ForcePiperToCpu": true,
-  "PhonemizeSlots": 2
+  "PhonemizeSlots": 2,
+  "PhonemizeQueueLimit": 0,
+  "SynthesisQueueLimit": 0
 }
 ```
 
@@ -1214,7 +1216,11 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 | `PiperGpuDeviceId`         | Hardware index (starting at `0`) of the GPU used to execute the base Piper neural network. |
 | `OpenVoiceGpuDeviceId`     | Hardware index (starting at `0`) of the GPU used for OpenVoice. See the WebGPU note below. |
 | `ForcePiperToCpu`          | Forces base Piper synthesis onto the CPU, including in GPU builds. Default: `true`. |
-| `PhonemizeSlots`           | Maximum active requests to `/tsbk/audio/phonemize` across all clients. Defaults to two slots. Values below one use one slot. Up to 16 requests can wait for a slot. A full queue returns HTTP 429. |
+| `PhonemizeSlots`           | Maximum active requests to `/tsbk/audio/phonemize` across all clients. Defaults to two slots. Values below one use one slot. |
+| `PhonemizeQueueLimit`      | Maximum waiting requests to `/tsbk/audio/phonemize` across all clients. |
+| `SynthesisQueueLimit`      | Maximum waiting requests across both speech endpoints and all clients. |
+
+Both queue limits default to `0`. A value of `0` or less disables the queue limit. Set a positive limit, for example `16` for phonemization and `64` for synthesis, to return HTTP `429` when another request needs to wait and its queue is full. Slot limits and per-IP quotas still apply.
 
 > **WebGPU note:** Models running on WebGPU share one GPU within a server process. If cloning is enabled and their configured GPU IDs differ, Piper runs on CPU with a startup warning; OpenVoice keeps its configured GPU selection. WebGPU's adapter order may differ from DirectML.
 

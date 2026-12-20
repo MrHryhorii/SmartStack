@@ -1,4 +1,5 @@
 using ONNX_Runner.Services.Cloning;
+using System.Threading.RateLimiting;
 using ONNX_Runner.Services.Inference;
 using ONNX_Runner.Services.Text;
 using ONNX_Runner.Services.Text.Phonemization;
@@ -60,7 +61,7 @@ internal static class CloningChecks
             .AddSingleton(new PhonemizerSettings { UseLanguageDetector = false }).AddSingleton(new StreamSettings { EnableStreaming = false })
             .AddSingleton(new ApiSettings())
             .AddSingleton(new TextChunker(new ChunkerSettings())).BuildServiceProvider();
-        using var gate = new SemaphoreSlim(1);
+        using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
         var synthesis = new SpeechSynthesisService(gate, services, native, NullLogger<SpeechSynthesisService>.Instance);
 
         // Runs a configured synthesis request into memory for cloned-audio comparisons.

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -102,19 +103,28 @@ foreach (string scenario in new[] { "success", "cancel", "write-failure" })
     });
 await CheckAsync("Canceling a queued request does not invent a request permit", async () =>
 {
-    using var services = BasicServices(); using var gate = new SemaphoreSlim(0, 1); using var cancellation = new CancellationTokenSource();
+    using var services = BasicServices();
+    using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1, QueueLimit = 1 });
+    using var active = gate.AttemptAcquire();
+    using var cancellation = new CancellationTokenSource();
     var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), NullLogger<SpeechSynthesisService>.Instance);
     var context = new DefaultHttpContext { RequestAborted = cancellation.Token };
-    var pending = synthesis.SynthesizeAsync(Request(), context, cancellation.Token); cancellation.Cancel();
-    await pending.WaitAsync(TimeSpan.FromSeconds(5)); Require(gate.CurrentCount == 0, "A canceled waiter released another request's permit.");
+    var pending = synthesis.SynthesizeAsync(Request(), context, cancellation.Token);
+    Require(active.IsAcquired && gate.GetStatistics()?.CurrentQueuedCount == 1, "The request never entered the queue.");
+    cancellation.Cancel();
+    await pending.WaitAsync(TimeSpan.FromSeconds(5));
+    Require(gate.GetStatistics() is { CurrentAvailablePermits: 0, CurrentQueuedCount: 0 },
+        "A canceled waiter kept its queue position or released another request's permit.");
 });
 await CheckAsync("A request setup failure releases its acquired permit", async () =>
 {
-    using var services = BasicServices(); using var gate = new SemaphoreSlim(1, 1);
+    using var services = BasicServices();
+    using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
     var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), NullLogger<SpeechSynthesisService>.Instance);
     // Missing context services cause a failure after the request permit has been acquired.
     var result = await synthesis.SynthesizeAsync(Request(), new DefaultHttpContext(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-    Require(result is IStatusCodeHttpResult { StatusCode: 500 } && gate.CurrentCount == 1, "Failed setup leaked the permit.");
+    Require(result is IStatusCodeHttpResult { StatusCode: 500 } && gate.GetStatistics()?.CurrentAvailablePermits == 1,
+        "Failed setup leaked the permit.");
 });
 if (args.Length == 1) File.WriteAllText(args[0], JsonSerializer.Serialize(signatures, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks, Failures = failures, EncodedFormats = signatures.Count }));

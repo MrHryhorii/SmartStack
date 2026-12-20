@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -123,7 +124,7 @@ internal static class ResponseFormatChecks
             await run.CheckAsync($"HTTP handler rejects explicit unavailable {format}, OpenAI={openAi}", async () =>
             {
                 using var services = new ServiceCollection().BuildServiceProvider();
-                using var gate = new SemaphoreSlim(1, 1);
+                using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
                 var dependencies = Capabilities(false);
                 var defaults = new ResponseFormatDefaults(new ApiSettings(), dependencies);
                 var synthesis = new SpeechSynthesisService(gate, services, dependencies, NullLogger<SpeechSynthesisService>.Instance);
@@ -132,7 +133,7 @@ internal static class ResponseFormatChecks
                 IResult result = openAi
                     ? await SpeechEndpoint.HandleOpenAiHttpRequest(context, synthesis, defaults, CancellationToken.None)
                     : await SpeechEndpoint.HandleTsubakiHttpRequest(context, synthesis, defaults, CancellationToken.None);
-                Require(result is IStatusCodeHttpResult { StatusCode: 503 } && gate.CurrentCount == 1,
+                Require(result is IStatusCodeHttpResult { StatusCode: 503 } && gate.GetStatistics()?.CurrentAvailablePermits == 1,
                     "An explicit unavailable format was silently replaced or entered the synthesis gate.");
             });
     }
