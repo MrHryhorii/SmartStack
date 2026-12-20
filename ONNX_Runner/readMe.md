@@ -74,9 +74,15 @@ After startup and warm-up, Tsubaki opens the dashboard automatically when possib
 
 ### 4. Test Speech Synthesis
 
-Type some text in the dashboard and click **Generate**. You can play the result there or click **Download** to save it. No terminal command is needed for this first test.
+Open the dashboard, select the base voice (`piper_base`), and set **Pronunciation** to **Auto**. Paste the following text into the text box to try mixed-language speech, punctuation, and technical text with a single voice:
 
-Try `Hello! This is Tsubaki speaking.` with `piper_base`, then select an available bundled clone (for example `alloy`) and generate the same sentence again. To use your own recording, see [Adding a Voice](#adding-a-voice). For multilingual text, see the [pronunciation example](#cross-language-pronunciation).
+```text
+Maya checked config.prod.json—twice—and whispered, "No... esto no funciona; but maybe, demain, ça ira?", then added (almost laughing): Я перевірю ще раз — pero, please, don't restart https://example.com/api?v=2.3.1&mode=fast; if Dr. Smith replies, say "sí, d'accord", otherwise... wait.
+```
+
+Click **Generate**, then play the result or click **Download** to save it. Choose a specific language instead of **Auto** and generate the text again to hear the difference. See [Cross-Language Pronunciation](#cross-language-pronunciation) for language settings and limitations.
+
+To try voice cloning, select an available bundled voice such as `alloy` and generate the same text again. To use your own recording, see [Adding a Voice](#adding-a-voice).
 
 ---
 
@@ -632,13 +638,7 @@ accent or lose distinctions the model cannot produce.
 
 `text → language selection → target-language phonemes → model phoneme adaptation → Piper`
 
-For a mixed-language test, paste this into the text box:
-
-```text
-Maya checked config.prod.json—twice—and whispered, "No... esto no funciona; but maybe, demain, ça ira?", then added (almost laughing): Я перевірю ще раз — pero, please, don't restart https://example.com/api?v=2.3.1&mode=fast; if Dr. Smith replies, say "sí, d'accord", otherwise... wait.
-```
-
-It mixes English, Spanish, French, and Ukrainian. In the dashboard's **Pronunciation** selector, choose **Auto** to use automatic pronunciation or select a language yourself. Try both to hear the difference. The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language; script-based routing can recognize Cyrillic, but the intended language is not always unambiguous. For Ukrainian, add `"uk"` to [`SupportedLanguages`](#language-detection-configuration).
+The [Quick Start example](#4-test-speech-synthesis) mixes English, Spanish, French, and Ukrainian with technical text. The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language; script-based routing can recognize Cyrillic, but the intended language is not always unambiguous. For Ukrainian, add `"uk"` to [`SupportedLanguages`](#language-detection-configuration).
 
 #### Inline Phoneme Input
 
