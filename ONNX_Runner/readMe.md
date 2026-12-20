@@ -31,7 +31,7 @@ Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developer
 
 - **Get started** — [Quick Start](#quick-start) · [Choose a Build](#download) · [Dashboard](#web-dashboard) · [Essential Settings](#essential-settings)
 - **Pronunciation** — [Cross-Language Pronunciation](#cross-language-pronunciation) · [Inline IPA](#inline-phoneme-input) · [Phonemize](#phonemize-text)
-- **Connect a client** — [OpenAI](#openai-api-compatibility) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [API Endpoints](#api-endpoints) · [Server Status](#server-status)
+- **Connect a client** — [OpenAI](#openai-api-compatibility) · [Request Parameters](#standard-parameters) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [API Endpoints](#api-endpoints) · [Server Status](#server-status)
 - **Choose a voice** — [Cloning](#voice-cloning-openvoice-v2) · [Piper Voices](#piper-voice-models) · [Model Management](#installation--model-management)
 - **Adjust the sound** — [DSP Defaults](#server-side-dsp-defaults) · [Pitch and Volume](#default-pitch-volume--sample-rate) · [Effects](#available-effects) · [Environments](#available-environments) · [Equalizers](#available-equalizer-profiles)
 - **Configure the server** — [Settings Index](#server-configuration-appsettingsjson) · [Network](#network--access) · [Formats and Text Limits](#api-settings) · [Languages](#language-detection-configuration) · [Text Processing](#text-processing) · [Slots and Queues](#resource-management) · [Per-IP Limits](#per-ip-rate-limits)
@@ -183,19 +183,17 @@ The response contains the `text` after applying [`MaxTextLength`](#api-settings)
 
 ## OpenAI API Compatibility
 
-Connect OpenAI-compatible TTS clients such as SillyTavern or Open WebUI to your local Tsubaki server without changing their speech request format. In most cases, changing the API base URL is enough. Both speech endpoints use the same synthesis engine and accept the standard request fields with a string `voice` ID.
+To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, select its OpenAI speech provider and use the local connection settings below.
 
 | Client setting | OpenAI route | Extended Tsubaki route |
 | --- | --- | --- |
 | Base URL (client appends `/audio/speech`) | `http://localhost:5045/v1` | `http://localhost:5045/tsbk` |
 | Full speech URL | `http://localhost:5045/v1/audio/speech` | `http://localhost:5045/tsbk/audio/speech` |
-| API key | Not required; use `local` if the client requires a value. | Same |
+| API key | Leave empty, or enter `local` if required by the client | Same |
 | Model | `tts-1` | `tts-1` |
-| Voice | `piper_base` or a loaded [voice ID](#adding-a-voice) | Same |
+| Voice | `piper_base` or a [local voice ID](#adding-a-voice) | Same |
 
-Use the `/v1` base URL if the client also calls `/models`. Tsubaki exposes `tts-1` for compatibility, but always uses the locally loaded Piper model; change `voice` to select the base or a cloned voice. Only `/v1/audio/speech` accepts the object form of `voice`. Tsubaki implements speech and model-discovery compatibility, not the complete OpenAI API.
-
-Both routes inherit the server's [effects and room](#default-equalizer-effects--environments), [pitch, volume, and output rate](#default-pitch-volume--sample-rate), and [cloning settings](#fine-tuning-cloning-behavior). You can configure these defaults even for clients that only send standard OpenAI fields. The standard route ignores extra fields such as `effect` and `pitch`; use [`/tsbk/audio/speech`](#tsubaki-endpoint) to override them for individual requests.
+Use `/v1` if the client also queries `/models`. Tsubaki implements speech and model-discovery compatibility, not the complete OpenAI API. For per-request sound and pronunciation controls, see the [Tsubaki endpoint](#tsubaki-endpoint). For standard clients, configure [server sound defaults](#server-side-dsp-defaults) instead.
 
 ### Standard Request
 
@@ -215,14 +213,14 @@ curl -o speech.wav http://localhost:5045/v1/audio/speech \
 
 ### Standard Parameters
 
-These fields apply to both speech endpoints, with the voice-object difference noted below. Only `input` is required. The examples in the final column illustrate alternatives, not additional defaults.
+Both speech endpoints accept these fields. Only `input` is required; see the `voice` row for the different supported value types. The examples in the final column illustrate alternatives, not additional defaults.
 
 | Field | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
 | `model` | string | Active Piper model | Compatibility-only model selector. Use `"tts-1"`; both routes ignore the name and always use the loaded Piper model. |
 | `input` | string | Required | Text to synthesize. Supply nonempty text, for example `"Hello world."`. |
 | `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). Use `"piper_base"` for Piper or `"alloy"` for the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
-| `response_format` | string | `ApiSettings.DefaultResponseFormat` after startup validation | Selects the audio encoding or response representation: `mp3`, `wav`, `opus`, `flac`, `aac`, `pcm`, or `b64_json`. Omitted or unrecognized formats use the startup-validated default. Use `"wav"` without LAME; Explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
+| `response_format` | string | `ApiSettings.DefaultResponseFormat` after startup validation | Selects the audio encoding or response representation: `mp3`, `wav`, `opus`, `flac`, `aac`, `pcm`, or `b64_json`. Omitted or unrecognized formats use the startup-validated default. Use `"wav"` without LAME; explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
 | `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Control the sound with voice selection, server defaults, or Tsubaki request parameters. |
 | `speed` | float | `1.0` | Controls speech speed from `0.25` to `4.0`. At `1.0`, the model's normal speed is unchanged. Use `0.9` for slower speech or `1.2` for faster speech. |
 | `stream_format` | string | `"audio"` | Selects response framing, independently of delivery timing. `"audio"` uses the normal binary audio or JSON body; `"sse"` wraps it in Server-Sent Events. Unrecognized values use `"audio"`. |
@@ -246,13 +244,13 @@ With `"stream_format": "sse"`, `b64_json` uses SSE events instead of one continu
 data: {"type":"speech.audio.delta","audioContent":"<base64-encoded MP3 chunk>"}
 ```
 
-Clients should Base64-decode each `audioContent` value separately and concatenate the decoded MP3 bytes; the Base64 strings themselves should not be concatenated. `"stream": true` sends these delta events progressively during synthesis, while `"stream": false` generates the complete audio first and then returns it using the same SSE framing.
+Base64-decode each `audioContent` value separately and concatenate the decoded MP3 bytes, not the Base64 strings. The `stream` field controls when the events are sent, as described in [Real-Time Streaming](#real-time-streaming).
 
 ---
 
 ## Tsubaki Endpoint
 
-Use `/tsbk/audio/speech` when an AI agent, game, or custom client needs to change how each utterance sounds without editing the server configuration. It accepts the [core speech request fields](#standard-parameters) and adds [effects](#dsp-effect-parameters), [pronunciation and synthesis controls](#synthesis-parameters), and [cloning controls](#cloning-parameters). Only `input` is required. Use a string `voice` ID if selecting a voice; omitted optional settings inherit the server or model defaults.
+Use `/tsbk/audio/speech` when an AI agent, game, or custom client needs to change how each utterance sounds without editing the server configuration. In addition to the [standard speech fields](#standard-parameters), it accepts [effects](#dsp-effect-parameters), [pronunciation and synthesis controls](#synthesis-parameters), and [cloning controls](#cloning-parameters). The OpenAI route ignores these additional fields. Only `input` is required; use a string `voice` ID if selecting a voice. Omitted optional settings inherit the server or model defaults.
 
 ### First Tsubaki Request
 
@@ -442,7 +440,7 @@ Place all three files into the `Cloner/` folder:
 
 ### Fine-Tuning Cloning Behavior
 
-Use `ClonerSettings` in `appsettings.json` to control voice loading and how cloned voices sound. Restart Tsubaki after editing. Both speech routes accept a voice ID. OpenAI clients inherit the blend and variation settings. On `/tsbk/audio/speech`, override them for one request with `clone_intensity` and `tone_temperature`.
+Use `ClonerSettings` in `appsettings.json` to control voice loading and default cloning behavior for both speech routes. Restart Tsubaki after editing. The [Tsubaki cloning parameters](#cloning-parameters) can override the blend and variation for one request.
 
 ```json
 "ClonerSettings": {
@@ -505,7 +503,7 @@ For each voice you need to download exactly **2 files**:
 1. Browse to your language folder, e.g. [`/en`](https://huggingface.co/rhasspy/piper-voices/tree/main/en)
 2. Open a voice and quality folder, for example [`en_US/lessac/medium/`](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/medium).
 3. Download both files: `en_US-lessac-medium.onnx` and `en_US-lessac-medium.onnx.json`
-4. Place both files into the `Model/` folder next to the executable
+4. Place both files into the `Model/` folder next to the executable. Keep only the intended pair there or [select exact file paths](#option-c--exact-file-paths-advanced) to choose between several models.
 
 ### Available Quality Tiers
 
@@ -595,7 +593,7 @@ Tsubaki uses Piper model configurations with `"phoneme_type": "espeak"`. If the 
 
 ## Server-Side DSP Defaults
 
-Set sound defaults for all clients in `appsettings.json`, including standard OpenAI clients that cannot send Tsubaki-specific controls. Use [`EffectsSettings`](#default-equalizer-effects--environments) for effects and rooms or [`DspSettings`](#default-pitch-volume--sample-rate) for pitch, volume, and sample rate. Extended Tsubaki requests can override supported defaults for individual utterances.
+Set sound defaults for all clients in `appsettings.json`, including standard OpenAI clients that cannot send Tsubaki-specific controls. Use [`EffectsSettings`](#default-equalizer-effects--environments) for effects and rooms, [`DspSettings`](#default-pitch-volume--sample-rate) for pitch, volume, and sample rate, and [`ClonerSettings`](#fine-tuning-cloning-behavior) for voice cloning. Extended Tsubaki requests can override supported defaults for individual utterances.
 
 ### Default Equalizer, Effects & Environments
 
@@ -625,7 +623,7 @@ Both speech routes inherit `EffectsSettings` if the client does not specify a so
 | `ExtendReverbTailOnFinish` | `true` | Controls whether the final spatial echoes decay after speech. Set `false` for back-to-back clips that should end immediately. The request field `extend_reverb_tail` overrides it. |
 | `ReverbTailSilenceFloor` | `0.005` | Sets the linear amplitude threshold below which the tail can end (`0.0`–`1.0`, server only). The default is about −46 dBFS. Try `0.01` to end sooner or `0.001` for a longer fade. |
 
-On [`/tsbk/audio/speech`](#dsp-effect-parameters), omitted or `null` fields inherit the server defaults. A recognized `equalizer` list replaces the default preset rather than appending to it. Send `"effect": "None"`, `"environment": "None"`, or `"equalizer": []` to bypass the corresponding layer for one request. The dashboard sends `[]` when no profiles are selected.
+A recognized request `equalizer` list replaces the default preset rather than appending to it. The dashboard sends `[]` when no profiles are selected, bypassing the preset. See [DSP Effect Parameters](#dsp-effect-parameters) for per-request overrides.
 
 #### Reverb Tail Extension
 
@@ -814,7 +812,7 @@ In the Development environment, open [Swagger UI](http://localhost:5045/swagger)
 
 ## Server Configuration (appsettings.json)
 
-Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index follows the configuration file order and links to each block's reference. JSON examples are blocks inside the existing file; keep the other settings intact. **Default** shows the shipped value; missing keys may use different built-in values where noted. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
+Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index lists the main server settings in configuration file order and links to their references. JSON examples are blocks inside the existing file; keep the other settings intact. **Default** shows the shipped value; missing keys may use different built-in values where noted. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
 
 | Configuration block | What it controls |
 | --- | --- |
@@ -836,6 +834,8 @@ Edit the matching block of `appsettings.json` next to the executable and restart
 ---
 
 ### Network & Access
+
+Tsubaki does not authenticate clients. For public deployments, restrict access with a reverse proxy or firewall, and use authentication and network-level abuse protection as appropriate.
 
 #### Listening Address
 
@@ -1162,8 +1162,6 @@ Missing or invalid values for `PhonemizeSlots` and the two queue limits use the 
 | `WindowSeconds` | `10` | Duration of each fixed window. Set `60` to count requests per minute. Must be positive. |
 | `QueueLimit` | `5` | Caps excess requests waiting per IP and group for a new rate-limit window. Set `0` to reject excess requests immediately. A full queue returns HTTP `429`; negative values are invalid. |
 
-Tsubaki does not authenticate clients. For public deployments, restrict access with a reverse proxy or firewall, and use authentication and network-level abuse protection as appropriate.
-
 ---
 
 ## ONNX Runtime Optimization
@@ -1387,7 +1385,7 @@ CUDA and cuDNN libraries must also be discoverable by the Linux dynamic linker, 
 
 ## Why Tsubaki Instead of Python TTS Stacks?
 
-The release ZIP includes the .NET runtime and uses ONNX Runtime for inference. Extract it and run the executable without setting up Python, PyTorch, or a virtual environment. CPU, DirectML, and WebGPU builds do not require a CUDA installation. Linux still requires the native audio and pronunciation dependencies described above. Other TTS servers can offer similar features; Tsubaki's distinction is providing them together in one local application.
+Tsubaki combines its inference backends, voice cloning, and audio processing in one self-contained local application. CPU, DirectML, and WebGPU builds do not require CUDA. Other TTS servers can offer similar features; the exact comparison depends on their implementation.
 
 | Tsubaki | Typical Python TTS setup |
 | --- | --- |
