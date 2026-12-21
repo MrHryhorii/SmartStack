@@ -1493,3 +1493,19 @@ provider were used to create these fingerprints.
 
 Some bundled voice names (e.g. `alloy`, `echo`, `nova`) intentionally match
 names used by OpenAI's text-to-speech API. This is purely a **compatibility
+convenience** for clients that only accept a fixed voice list and don't
+allow a custom voice name to be entered — not a claim that these are
+OpenAI's voices, or that Tsubaki is affiliated with, endorsed by, or
+sponsored by OpenAI. The actual vocal characteristics behind each of these
+names come entirely from LibriTTS-R speakers (see Attribution above) and
+will sound different from OpenAI's official voices.
+
+---
+
+## License & Usage
+
+Tsubaki TTS Engine's original code is licensed under **GPL-3.0-or-later**;
+see [LICENSE](LICENSE). Bundled components and voices retain their own licenses and
+attribution, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and [VOICE_PROVENANCE.txt](VOICE_PROVENANCE.txt).
+
+A link [back](https://github.com/MrHryhorii/SmartStack/tree/main/ONNX_Runner) to the original repository in your credits is appreciated.
