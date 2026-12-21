@@ -183,17 +183,15 @@ The response contains the `text` after applying [`MaxTextLength`](#api-settings)
 
 ## OpenAI API Compatibility
 
-To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, select its OpenAI speech provider. Use a base URL if the client appends `/audio/speech`, or the full speech URL if it requires the complete endpoint.
+To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, select its OpenAI speech provider. Use a base URL if the client appends `/audio/speech`, or the full speech URL if it requires the complete endpoint. The API key, model, and voice settings apply to both routes.
 
-| Client setting | Value |
+| Setting | Value |
 | --- | --- |
-| OpenAI base URL | `http://localhost:5045/v1` |
-| OpenAI speech URL | `http://localhost:5045/v1/audio/speech` |
-| Tsubaki base URL | `http://localhost:5045/tsbk` |
-| Tsubaki speech URL | `http://localhost:5045/tsbk/audio/speech` |
-| API key (both routes) | Leave empty, or enter `local` if required by the client. |
-| Model (both routes) | `tts-1` |
-| Voice (both routes) | `piper_base` or a local voice ID. [Bundled voices](#voice-sources--attribution) include OpenAI-compatible names such as `alloy`, `echo`, and `nova`. List available IDs via `GET /tsbk/audio/voices` after startup. |
+| OpenAI | Base URL: `http://localhost:5045/v1`<br>Speech URL: `http://localhost:5045/v1/audio/speech` |
+| Tsubaki | Base URL: `http://localhost:5045/tsbk`<br>Speech URL: `http://localhost:5045/tsbk/audio/speech` |
+| API key | Leave empty, or enter `local` if required by the client. |
+| Model | `tts-1` |
+| Voice | `piper_base` or a local voice ID. [Bundled voices](#voice-sources--attribution) include OpenAI-compatible names such as `alloy`, `echo`, and `nova`. List available IDs via `GET /tsbk/audio/voices` after startup. |
 
 Use `/v1` if the client also queries `/models`. Tsubaki implements speech and model-discovery compatibility, not the complete OpenAI API. For per-request sound and pronunciation controls, see the [Tsubaki endpoint](#tsubaki-endpoint). For standard clients, configure [server sound defaults](#server-side-dsp-defaults) instead.
 
