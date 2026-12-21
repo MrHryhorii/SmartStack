@@ -31,7 +31,7 @@ Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developer
 
 - **Get started** — [Quick Start](#quick-start) · [Choose a Build](#download) · [Dashboard](#web-dashboard) · [Essential Settings](#essential-settings)
 - **Pronunciation** — [Cross-Language Pronunciation](#cross-language-pronunciation) · [Inline IPA](#inline-phoneme-input) · [Phonemize](#phonemize-text)
-- **Connect a client** — [OpenAI](#openai-api-compatibility) · [Request Parameters](#standard-parameters) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [API Endpoints](#api-endpoints) · [Server Status](#server-status)
+- **Connect a client** — [OpenAI](#openai-api-compatibility) · [Request Parameters](#standard-parameters) · [Tsubaki](#tsubaki-endpoint) · [Streaming](#real-time-streaming) · [API Endpoints](#api-endpoints) · [Server Status](#server-status) · [HTTP Errors](#http-errors)
 - **Choose a voice** — [Cloning](#voice-cloning-openvoice-v2) · [Piper Voices](#piper-voice-models) · [Model Management](#installation--model-management)
 - **Adjust the sound** — [DSP Defaults](#server-side-dsp-defaults) · [Pitch and Volume](#default-pitch-volume--sample-rate) · [Effects](#available-effects) · [Environments](#available-environments) · [Equalizers](#available-equalizer-profiles)
 - **Configure the server** — [Settings Index](#server-configuration-appsettingsjson) · [Network](#network--access) · [Formats and Text Limits](#api-settings) · [Languages](#language-detection-configuration) · [Text Processing](#text-processing) · [Slots and Queues](#resource-management) · [Per-IP Limits](#per-ip-rate-limits)
@@ -381,7 +381,7 @@ For an SSE client, add both fields.
 }
 ```
 
-`stream` controls **when** audio is delivered, while `stream_format` controls **how** the response is framed. `"audio"` keeps the usual binary or JSON body. `"sse"` sends `speech.audio.delta` events with Base64-encoded audio in `audio` (or `audioContent` for [`b64_json`](#base64-json-response)), followed by `speech.audio.done`. Decode each delta separately and concatenate the decoded bytes in order. Set `stream` to `false` to generate the complete result before sending it using the chosen framing. WAV is always buffered.
+`stream` controls **when** audio is delivered, while `stream_format` controls **how** the response is framed. `"audio"` keeps the usual binary or JSON body. `"sse"` sends `speech.audio.delta` events with Base64-encoded audio in `audio` (or `audioContent` for [`b64_json`](#base64-json-response)), followed by `speech.audio.done`. Decode each delta separately and concatenate the decoded bytes in order. Set `stream` to `false` to generate the complete result before sending it using the chosen framing. WAV is always buffered. See [HTTP Errors](#http-errors) for handling interrupted streams.
 
 ### Streaming Settings
 
@@ -821,6 +821,23 @@ Open [`GET /tsbk/server/status`](http://localhost:5045/tsbk/server/status) to se
 ### Health and Readiness
 
 Both `GET /health` and `GET /v1/health` return HTTP `200` with `status: "ok"` while the process responds, even when no model is loaded. Check `synthesisReady` before sending speech requests. The response also includes `service`, `version`, and a UTC `timestamp`.
+
+### HTTP Errors
+
+Check the HTTP status before reading the response as audio or phonemes. The main API error responses are:
+
+| Status | Cause and resolution |
+| --- | --- |
+| `400 Bad Request` | Invalid JSON, invalid request body, or missing or empty input (including after text truncation). Correct the request and try again. |
+| `404 Not Found` | Unknown endpoint or model ID. Use `GET /v1/models/tts-1` to look up the supported model. |
+| `415 Unsupported Media Type` | Incorrect or missing JSON content type on a POST request. Send `Content-Type: application/json`. |
+| `429 Too Many Requests` | The [per-IP rate limit](#per-ip-rate-limits) has been exceeded and its queue is full, or a [server-wide request queue](#resource-management) is full. Wait before retrying. |
+| `500 Internal Server Error` | The synthesis model is not loaded or processing has failed. Check [readiness](#health-and-readiness) and the server log. |
+| `503 Service Unavailable` | The requested MP3 or `b64_json` format requires LAME, which is unavailable. Use another [audio format](#audio-formats) or install LAME. |
+
+Error bodies are not uniform: request validation can return JSON with an `error` field, processing failures can return `application/problem+json`, and queue rejections may have an empty body.
+
+An HTTP `200` response does not guarantee that a progressive speech stream will finish. If synthesis fails after the response starts, the server interrupts the connection instead of changing the HTTP status. Treat interrupted delivery as incomplete audio. For SSE, also require the `speech.audio.done` event before accepting the response as complete.
 
 ### Swagger UI
 
