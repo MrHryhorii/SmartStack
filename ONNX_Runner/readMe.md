@@ -135,7 +135,8 @@ Use the same Piper voice for multilingual dialogue, foreign names, or mixed-lang
 
 `text → language selection → target-language phonemes → model phoneme adaptation → Piper`
 
-This is pronunciation adaptation, not translation or native multilingual synthesis. Foreign speech may retain an accent or lose distinctions the model cannot produce. For a more natural pronunciation, choose a Piper model trained for the target language.
+> [!NOTE]
+> This is pronunciation adaptation, not translation or native multilingual synthesis. Foreign speech may retain an accent or lose distinctions the model cannot produce. For a more natural pronunciation, choose a Piper model trained for the target language.
 
 ### Choosing the Language
 
@@ -169,7 +170,7 @@ does not automatically bypass normal text pronunciation merely because brackets 
 
 ### Phonemize Text
 
-Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as `input`; the server uses its configured language routing. With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
+Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as `input`; the server uses its configured language routing. This endpoint has its own [slots and queue](#resource-management). With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
 
 ```bash
 curl http://localhost:5045/tsbk/audio/phonemize \
@@ -177,7 +178,9 @@ curl http://localhost:5045/tsbk/audio/phonemize \
   -d '{"input":"Text to phonemize."}'
 ```
 
-The response contains the `text` after applying [`MaxTextLength`](#api-settings) and the `phonemes` adapted to the active Piper model. To synthesize the returned phonemes in Tsubaki, wrap them in [`[[...]]`](#inline-phoneme-input) inside the speech request's `input`. The phonemes describe pronunciation but do not preserve the full sentence context or all prosodic information. Other synthesis engines may use different phoneme inventories or punctuation conventions. This route has its own [slots and queue](#resource-management).
+The response contains the `text` after applying [`MaxTextLength`](#api-settings) and the `phonemes` adapted to the active Piper model. To synthesize the returned phonemes in Tsubaki, wrap them in [`[[...]]`](#inline-phoneme-input) inside the speech request's `input`.
+
+The phonemes describe pronunciation but do not preserve the full sentence context or all prosodic information. Other synthesis engines may use different phoneme inventories or punctuation conventions.
 
 ---
 
@@ -242,7 +245,9 @@ Both speech endpoints produce mono audio. The following content types apply to s
 
 **Sample rates:** For explicit output rates, WAV, PCM, and FLAC use the requested rate within the allowed range. MP3, AAC, Opus, and the MP3 inside `b64_json` use the nearest supported encoder rate. Resampling follows effects and voice cloning, before encoding. Lower rates reduce high-frequency detail; increasing the rate does not restore it.
 
-Successful speech responses include `X-Audio-Codec` (the format name, except `b64_json` reports `mp3`) and `X-Audio-Sample-Rate` in Hz. Use the latter to play raw PCM at the correct rate. Ogg Opus always reports `48000`. With automatic sample-rate selection (`samplerate: 0` or an inherited rate of `0`), the sample-rate header reports the rate supplied to LAME, which may differ from the encoded MP3 rate. Read the MP3 frame headers if the exact rate is required.
+**Response headers:** Successful speech responses include `X-Audio-Codec` (the format name, except `b64_json` reports `mp3`) and `X-Audio-Sample-Rate` in Hz. Use the latter to play raw PCM at the correct rate. Ogg Opus always reports `48000`.
+
+For MP3 (including `b64_json`), when automatic sample-rate selection is used (`samplerate: 0` or an inherited rate of `0`), the sample-rate header reports the rate supplied to LAME, which may differ from the encoded MP3 rate. Read the MP3 frame headers if the exact rate is required.
 
 With `"stream_format": "sse"`, the content type is `text/event-stream`; the audio format is unchanged. See [Real-Time Streaming](#real-time-streaming) for event framing and delivery.
 
@@ -457,13 +462,11 @@ Place all three files into the `Cloner/` folder:
 | `tone_color.onnx`   | Transfers the extracted voice characteristics onto the generated base audio |
 | `tone_config.json`  | Hyperparameters and structural configuration for both models                |
 
-> These ONNX files are conversions of the **OpenVoice V2** models by MyShell; Tsubaki does not claim authorship of the original models. They are distributed under the **MIT License** and are free for commercial use.
-
-> **Performance Note:** Voice cloning is substantially heavier than base Piper synthesis. On CPU, increasing `IntraOpNumThreads` can reduce cloning latency; the shipped value is intentionally moderate so Tsubaki can share CPU time with other applications.
+These ONNX files are conversions of the **OpenVoice V2** models by MyShell; Tsubaki does not claim authorship of the original models. They are distributed under the **MIT License** and are free for commercial use.
 
 ### Fine-Tuning Cloning Behavior
 
-Use `ClonerSettings` in `appsettings.json` to control voice loading and default cloning behavior for both speech routes. Restart Tsubaki after editing. The [Tsubaki cloning parameters](#cloning-parameters) can override the blend and variation for one request.
+Use `ClonerSettings` in `appsettings.json` to control voice loading and default cloning behavior for both speech routes. Restart Tsubaki after editing. The [Tsubaki cloning parameters](#cloning-parameters) can override the blend and variation for one request. For CPU performance, see [Concurrency & CPU Bottlenecks](#concurrency--cpu-bottlenecks).
 
 ```json
 "ClonerSettings": {
@@ -521,6 +524,9 @@ For each voice you need to download exactly **2 files**:
 | Model weights | `.onnx`      | The neural network — this is the large file    |
 | Model config  | `.onnx.json` | Metadata: sample rate, phonemes, speaker IDs  |
 
+> [!IMPORTANT]
+> Tsubaki supports eSpeak-based Piper models (`"phoneme_type": "espeak"`). An incompatible phonemizer type is reported and rejected at startup before model session initialization.
+
 #### How to Download a Voice
 
 1. Browse to your language folder, e.g. [`/en`](https://huggingface.co/rhasspy/piper-voices/tree/main/en)
@@ -541,7 +547,8 @@ Piper voices can have different quality tiers. Available tiers, download sizes, 
 
 Check the model's actual file size and listen to its samples before downloading. For example, both the [low](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/lessac/low/en_US-lessac-low.onnx) and [medium](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx) Lessac weights are about 63 MB each.
 
-> **For voice cloning, prefer a 22,050 Hz model.** Sample rate depends on the specific voice, not only its quality tier: The [configured fallback `hfc_female/medium` model](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json) is 22,050 Hz. Check the voice model card or `.onnx.json` before choosing a model. At lower sample rates, cloning may produce more audible artifacts.
+> [!TIP]
+> For voice cloning, prefer a **22,050 Hz model**. Sample rate depends on the specific voice, not only its quality tier. The [configured fallback `hfc_female/medium` model](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json) is 22,050 Hz. Check the voice model card or `.onnx.json` before choosing a model. At lower sample rates, cloning may produce more audible artifacts.
 
 ---
 
@@ -610,7 +617,7 @@ Exact paths can also point to different folders or custom filenames. Relative ex
 
 Tsubaki tries the [fallback pair in `ModelSettings`](#adding-a-piper-model) if the primary pair is missing, cannot be read, or fails to initialize. A usable cached pair under `ModelDirectory/Fallback/` is reused, and missing files can be downloaded individually. With redirected input, automatic downloading must be enabled before missing files can be fetched.
 
-Tsubaki uses Piper model configurations with `"phoneme_type": "espeak"`. If the selected configuration declares an incompatible phonemizer, startup reports the type before initializing a model session.
+The fallback pair must also use a [compatible Piper model](#what-to-download).
 
 ---
 
@@ -754,7 +761,7 @@ Tsubaki applies profiles in order after cloning, character effects, and spatial 
 
 HP/LP are high-pass/low-pass cutoff frequencies; the other values are tonal-band centers and gain. Settings adapt to the available frequency range of the audio.
 
-> These IDs match Google's public audio-profile names; the filters are Tsubaki's own device approximations. Usually select one profile. Use `GET /tsbk/audio/equalizers` to list the IDs available on a running server.
+These IDs match Google's public audio-profile names; the filters are Tsubaki's own device approximations. Usually select one profile. Use `GET /tsbk/audio/equalizers` to list the IDs available on a running server.
 
 ---
 
@@ -831,7 +838,8 @@ Check the HTTP status before reading the response as audio or phonemes. The main
 
 Error bodies are not uniform: request validation can return JSON with an `error` field, processing failures can return `application/problem+json`, and queue rejections may have an empty body.
 
-An HTTP `200` response does not guarantee that a progressive speech stream will finish. If synthesis fails after the response starts, the server interrupts the connection instead of changing the HTTP status. Treat interrupted delivery as incomplete audio. For SSE, also require the `speech.audio.done` event before accepting the response as complete.
+> [!IMPORTANT]
+> An HTTP `200` response does not guarantee that a progressive speech stream will finish. If synthesis fails after the response starts, the server interrupts the connection instead of changing the HTTP status. Treat interrupted delivery as incomplete audio. For SSE, also require the `speech.audio.done` event before accepting the response as complete.
 
 ### Swagger UI
 
@@ -841,7 +849,10 @@ With the server running in the Development environment, open [Swagger UI](http:/
 
 ## Server Configuration (appsettings.json)
 
-Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index lists the main server settings in configuration file order and links to their references. JSON examples are blocks inside the existing file; keep the other settings intact. **Default** shows the shipped value; missing keys may use different built-in values where noted. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
+Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index lists the main server settings in configuration file order and links to their references. **Default** shows the shipped value; missing keys may use different built-in values where noted.
+
+> [!IMPORTANT]
+> JSON examples are blocks inside the existing file; keep the other settings intact. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
 
 | Configuration block | What it controls |
 | --- | --- |
@@ -864,7 +875,8 @@ Edit the matching block of `appsettings.json` next to the executable and restart
 
 ### Network & Access
 
-Tsubaki does not authenticate clients. For public deployments, restrict access with a reverse proxy or firewall, and use authentication and network-level abuse protection as appropriate.
+> [!WARNING]
+> Tsubaki does not authenticate clients. For public deployments, restrict access with a reverse proxy or firewall, and use authentication and network-level abuse protection as appropriate.
 
 #### Listening Address
 
@@ -1169,7 +1181,8 @@ In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and wa
 
 Missing or invalid values for `PhonemizeSlots` and the two queue limits use the defaults above. [Per-IP limits](#per-ip-rate-limits) apply independently, even when both queues are uncapped.
 
-> **WebGPU note:** Models running on WebGPU share one GPU within a server process. If cloning is enabled and their configured GPU IDs differ, Piper runs on CPU with a startup warning; OpenVoice keeps its configured GPU selection. WebGPU's adapter order may differ from DirectML.
+> [!NOTE]
+> **WebGPU:** Models running on WebGPU share one GPU within a server process. If cloning is enabled and their configured GPU IDs differ, Piper runs on CPU with a startup warning; OpenVoice keeps its configured GPU selection. WebGPU's adapter order may differ from DirectML.
 
 ### Per-IP Rate Limits
 
@@ -1236,6 +1249,8 @@ Thread counts are capped by the available logical processors. DirectML and WebGP
 ### Concurrency & CPU Bottlenecks
 
 `OnnxSettings.Cpu.IntraOpNumThreads` controls threads within each operation. [`HardwareSettings.MaxConcurrentCpuRequests`](#resource-management) limits simultaneous CPU requests. Tune them together and measure latency with your own text.
+
+Voice cloning is substantially heavier than base Piper synthesis. Increasing `IntraOpNumThreads` can reduce CPU cloning latency; the shipped value leaves CPU time for other applications.
 
 | Goal | `IntraOpNumThreads` | `MaxConcurrentCpuRequests` |
 | --- | --- | --- |
@@ -1406,6 +1421,7 @@ For the current CUDA build, install the following host dependencies, matching th
 
 CUDA and cuDNN libraries must also be discoverable by the Linux dynamic linker, typically through the system library path or `LD_LIBRARY_PATH`.
 
+> [!IMPORTANT]
 > If the CUDA provider cannot initialize, Tsubaki attempts CPU execution. Missing or incompatible native libraries can still prevent startup; use the CPU-only build if the required GPU dependencies cannot be installed.
 
 ---
@@ -1477,19 +1493,3 @@ provider were used to create these fingerprints.
 
 Some bundled voice names (e.g. `alloy`, `echo`, `nova`) intentionally match
 names used by OpenAI's text-to-speech API. This is purely a **compatibility
-convenience** for clients that only accept a fixed voice list and don't
-allow a custom voice name to be entered — not a claim that these are
-OpenAI's voices, or that Tsubaki is affiliated with, endorsed by, or
-sponsored by OpenAI. The actual vocal characteristics behind each of these
-names come entirely from LibriTTS-R speakers (see Attribution above) and
-will sound different from OpenAI's official voices.
-
----
-
-## License & Usage
-
-Tsubaki TTS Engine's original code is licensed under **GPL-3.0-or-later**;
-see [LICENSE](LICENSE). Bundled components and voices retain their own licenses and
-attribution, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and [VOICE_PROVENANCE.txt](VOICE_PROVENANCE.txt).
-
-A link [back](https://github.com/MrHryhorii/SmartStack/tree/main/ONNX_Runner) to the original repository in your credits is appreciated.
