@@ -408,13 +408,9 @@ For an SSE client, add both fields.
 ### Adding a Voice
 
 1. Place a clean voice sample (`.wav`, preferably 5–15 seconds) that you have permission to use into the `Voices/` folder next to the executable. Create the folder if you do not have it.
-2. The filename becomes the voice ID: `John.wav` → `"voice": "John"`.
-3. Start or restart the server. Tsubaki creates a missing `.voice` fingerprint next to the sample.
-4. The new voice is then automatically available by that name in API requests and appears in the Web Dashboard voice list.
-
-> Existing fingerprints are checked only at server startup. A changed `ClonerSettings.ReferenceAudioTargetLufs` or an outdated fingerprint format triggers regeneration when the matching `.wav` is available; without it, a compatible `.voice` is loaded unchanged.
-
-After a compatible fingerprint is created, the source `.wav` can be removed; the `.voice` file is sufficient for reusing the cloned voice. Keep the recording elsewhere if you may need to regenerate the fingerprint later.
+2. The filename becomes the voice ID: `John.wav` → `"voice": "John"`. Choose a unique name (voice IDs are case-insensitive); `piper_base` is reserved for the original Piper voice.
+3. Start or restart the server with voice cloning enabled. Tsubaki creates a missing `.voice` fingerprint next to the sample.
+4. After successful extraction, the voice is available by that name in API requests and appears in the Web Dashboard voice list.
 
 Use the voice ID in either speech API:
 
@@ -427,6 +423,16 @@ Use the voice ID in either speech API:
 For the base Piper voice without cloning: `"voice": "piper_base"`.
 
 If `voice` is omitted or the requested cloned voice is unavailable, Tsubaki uses the base voice of the active Piper model. When a cloned voice is selected, Tsubaki first synthesizes speech with the active Piper model and then applies the cloned voice characteristics through OpenVoice V2.
+
+### Managing Saved Voices
+
+Voice files are processed at startup. Stop the server before changing files in `Voices/`, then restart it to apply the changes.
+
+- **Keep a cloned voice:** once `John.voice` has been created, the matching `John.wav` can be moved out of the folder. Keep the recording elsewhere if you may need to regenerate the fingerprint later.
+- **Update a cloned voice:** supply the new `John.wav` and move the old `John.voice` out of the folder (or delete it). Replacing the recording alone does not invalidate a compatible cached fingerprint.
+- **Remove a cloned voice:** move or delete both `John.wav` and `John.voice`, if present. Leaving either file can cause the voice to be loaded again or regenerated.
+
+Changes to [`ReferenceAudioTargetLufs`](#fine-tuning-cloning-behavior) or an outdated fingerprint format trigger regeneration when the matching WAV is available. Without the reference recording, a compatible fingerprint is loaded unchanged.
 
 ### Recommended Sample Quality
 
@@ -1499,9 +1505,3 @@ will sound different from OpenAI's official voices.
 Tsubaki TTS Engine's original code is licensed under **GPL-3.0-or-later**;
 see `LICENSE`. Bundled components and voices retain their own licenses and
 attribution, listed in `THIRD_PARTY_NOTICES.txt` and `VOICE_PROVENANCE.txt`.
-The included `hfc_female` model is documented separately in
-`Model/MODEL_PROVENANCE.txt`; its training dataset has noncommercial terms.
-For binary releases, use the [packaging helper](#packaging-a-binary-release)
-to include notices and make the corresponding source available separately.
-
-A link back to this repository in your credits is appreciated.
