@@ -112,7 +112,7 @@ By default, Piper starts on the CPU even in GPU builds. To let it use the GPU to
 
 ## Essential Settings
 
-The shipped configuration is ready to use without advanced tuning. To change a default, edit the matching block in `appsettings.json` next to the executable and restart Tsubaki. See [Server Status](#server-status) to check the active model, voices, audio settings, and supported formats after startup.
+The shipped configuration is ready to use without advanced tuning. To change a default, edit the matching block in `appsettings.json` next to the executable and restart Tsubaki. JSON examples show individual configuration blocks; keep the other settings intact. See [Server Status](#server-status) to check the active model, voices, audio settings, and supported formats after startup.
 
 | Goal | First setting to check |
 | --- | --- |
@@ -192,7 +192,7 @@ To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, se
 | --- | --- |
 | OpenAI | Base URL: `http://localhost:5045/v1`<br>Speech URL: `http://localhost:5045/v1/audio/speech` |
 | Tsubaki | Base URL: `http://localhost:5045/tsbk`<br>Speech URL: `http://localhost:5045/tsbk/audio/speech` |
-| API key | Leave empty, or enter `local` if required by the client. |
+| API key | Leave empty, or enter `local` if required by the client. Tsubaki [does not authenticate clients](#network--access). |
 | Model | `tts-1` |
 | Voice | `piper_base` or a local voice ID. [Bundled voices](#voice-sources--attribution) include OpenAI-compatible names such as `alloy`, `echo`, and `nova`. List available IDs via `GET /tsbk/audio/voices` after startup. |
 
@@ -481,7 +481,7 @@ Use `ClonerSettings` in `appsettings.json` to control voice loading and default 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
 | `EnableCloning` | `true` | Controls whether OpenVoice and the voices in `Voices/` are initialized at startup. Set `false` for Piper only; this skips OpenVoice downloads, loading, and fingerprint processing. |
-| `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. Set `true` to use free global slots for several chunks in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
+| `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. Set `true` to use free [global cloning slots](#resource-management) for several chunks in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
 | `CloneIntensity` | `1.0` | Controls the blend between the base and target voice. Use `0.5` for an even blend, `0.0` to skip cloning, or `1.0` for the target voice. Values above `1.0` up to `2.0` exaggerate the difference from Piper. |
 | `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. Try `0.5` if a clone warbles. Higher values can add variation or artifacts depending on the model. `1.0` is standard OpenVoice behavior and the built-in value if the key is omitted. |
 | `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
@@ -691,9 +691,9 @@ Use `DspSettings` in `appsettings.json` to set pitch, loudness, and output rate 
 
 ### Audio & DSP
 
-Use these names in [`EffectsSettings`](#default-equalizer-effects--environments) for the server or in [`/tsbk/audio/speech`](#dsp-effect-parameters) for one request. Select one character effect and one environment. Equalizer profiles take an ordered list.
-
 #### Available Effects
+
+Select one value in [`EffectsSettings.DefaultEffect`](#default-equalizer-effects--environments) for the server or in the [`effect`](#dsp-effect-parameters) field of a `/tsbk/audio/speech` request.
 
 | Value | Description |
 | --- | --- |
@@ -716,6 +716,8 @@ Use these names in [`EffectsSettings`](#default-equalizer-effects--environments)
 Lower intensity brings the voice closer to its original sound; higher intensity makes the chosen character more pronounced. Each effect develops differently: cassette wear grows, while decoder glitches become more frequent and longer.
 
 #### Available Environments
+
+Select one value in [`EffectsSettings.DefaultEnvironment`](#default-equalizer-effects--environments) for the server or in the [`environment`](#dsp-effect-parameters) field of a `/tsbk/audio/speech` request.
 
 | Value | Description |
 | --- | --- |
@@ -745,6 +747,8 @@ Lower intensity brings the voice closer to its original sound; higher intensity 
 | `DualEcho` | Two distinct echoes followed by a fading, repeating pattern. |
 
 #### Available Equalizer Profiles
+
+Supply a list of these IDs in [`EffectsSettings.DefaultEqualizer`](#default-equalizer-effects--environments) for the server or in the [`equalizer`](#dsp-effect-parameters) field of a `/tsbk/audio/speech` request.
 
 Tsubaki applies profiles in order after cloning, character effects, and spatial processing, including reverb tails. Repeating an ID applies that profile again. Only the first 16 entries count, including unknown IDs and `null` entries. Final gain and output resampling follow equalization.
 
@@ -1153,7 +1157,7 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 
 ### Resource Management
 
-In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and waiting limits across all clients. For personal use, start with the shipped settings; change them when you need different hardware routing or concurrency. An active request occupies one request slot. When the slots are busy, new requests wait in arrival order. Only waiting requests count toward the queue limit. Speech and standalone phonemization have separate slots and queues; cloning also has a shared, separate chunk budget.
+In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and waiting limits across all clients. For personal use, start with the shipped settings; change them when you need different hardware routing or concurrency. An active request occupies one request slot. When the slots are busy, new requests wait in arrival order. Only waiting requests count toward the queue limit. Speech and standalone phonemization have separate slots and queues. Cloning has its own shared chunk budget; [`ClonerSettings.ParallelChunks`](#fine-tuning-cloning-behavior) determines whether one request can use multiple cloning slots.
 
 ```json
 "HardwareSettings": {
