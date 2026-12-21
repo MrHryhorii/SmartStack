@@ -191,7 +191,7 @@ To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, se
 | Full speech URL | `http://localhost:5045/v1/audio/speech` | `http://localhost:5045/tsbk/audio/speech` |
 | API key | Leave empty, or enter `local` if required by the client | Same |
 | Model | `tts-1` | `tts-1` |
-| Voice | `piper_base` or a [local voice ID](#adding-a-voice) | Same |
+| Voice | `piper_base` or a local voice ID. [Bundled voices](#voice-sources--attribution) include OpenAI-compatible names such as `alloy`, `echo`, and `nova`. List available IDs via `GET /tsbk/audio/voices` after startup. | Same |
 
 Use `/v1` if the client also queries `/models`. Tsubaki implements speech and model-discovery compatibility, not the complete OpenAI API. For per-request sound and pronunciation controls, see the [Tsubaki endpoint](#tsubaki-endpoint). For standard clients, configure [server sound defaults](#server-side-dsp-defaults) instead.
 
