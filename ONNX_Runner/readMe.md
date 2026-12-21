@@ -112,7 +112,7 @@ By default, Piper starts on the CPU even in GPU builds. To let it use the GPU to
 
 ## Essential Settings
 
-The shipped configuration is ready to use without advanced tuning. To change a default, edit the matching block in `appsettings.json` next to the executable and restart Tsubaki. Open [server status](http://localhost:5045/tsbk/server/status) to check the active model, voices, audio settings, and supported formats.
+The shipped configuration is ready to use without advanced tuning. To change a default, edit the matching block in `appsettings.json` next to the executable and restart Tsubaki. See [Server Status](#server-status) to check the active model, voices, audio settings, and supported formats after startup.
 
 | Goal | First setting to check |
 | --- | --- |
@@ -169,7 +169,7 @@ does not automatically bypass normal text pronunciation merely because brackets 
 
 ### Phonemize Text
 
-Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as `input`; the server uses its configured language routing.
+Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as `input`; the server uses its configured language routing. With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
 
 ```bash
 curl http://localhost:5045/tsbk/audio/phonemize \
@@ -200,7 +200,7 @@ Use `/v1` if the client also queries `/models`. Tsubaki implements speech and mo
 With the server running, copy this command into a Bash-compatible shell to create `speech.wav`. The example uses the base Piper voice, so neither LAME nor voice cloning is required. The same request body works at `/tsbk/audio/speech`. To save MP3 instead, use `"response_format": "mp3"` and the filename `speech.mp3` (requires LAME).
 
 ```bash
-curl -o speech.wav http://localhost:5045/v1/audio/speech \
+curl --fail -o speech.wav http://localhost:5045/v1/audio/speech \
   -H "Content-Type: application/json" \
   -d '{
     "model": "tts-1",
@@ -272,20 +272,20 @@ Use `/tsbk/audio/speech` when an AI agent, game, or custom client needs to chang
 
 ### First Tsubaki Request
 
-With global effects enabled, this example creates a WAV file with telephone coloration using the base Piper voice. No cloned voice or LAME library is needed. The additional fields change only this request.
+With the server running and global effects enabled, run this command in a Bash-compatible shell to create a WAV file with telephone coloration. It uses the base Piper voice, so neither cloning nor LAME is required. The additional fields change only this request.
 
 ```bash
-curl -o speech.wav http://localhost:5045/tsbk/audio/speech \
+curl --fail -o speech.wav http://localhost:5045/tsbk/audio/speech \
   -H "Content-Type: application/json" \
   -d '{"input":"This message is coming from an old intercom.","voice":"piper_base","response_format":"wav","effect":"Telephone","effect_intensity":0.8}'
 ```
 
 ### Full Request Example
 
-This expanded example shows how to combine the optional parameters in a single request. These values are examples, not the engine's defaults or a required combination. It selects the bundled `"alloy"` fingerprint when cloning is available, and combines a telephone effect with room acoustics and playback profiles. Check [`/tsbk/audio/voices`](http://localhost:5045/tsbk/audio/voices) for available IDs; use `"piper_base"` without cloning. MP3 requires LAME; otherwise change `response_format` to `"wav"` and save to `speech.wav`.
+This expanded example shows how to combine the optional parameters in a single request. These values are examples, not the engine's defaults or a required combination. It selects the bundled `"alloy"` fingerprint when cloning is available, and combines a telephone effect with room acoustics and playback profiles. Use `GET /tsbk/audio/voices` after startup to list available IDs; use `"piper_base"` without cloning. MP3 requires LAME; otherwise change `response_format` to `"wav"` and save to `speech.wav`.
 
 ```bash
-curl -o speech.mp3 http://localhost:5045/tsbk/audio/speech \
+curl --fail -o speech.mp3 http://localhost:5045/tsbk/audio/speech \
   -H "Content-Type: application/json" \
   -d '{
     "model": "tts-1",
@@ -412,7 +412,7 @@ For an SSE client, add both fields.
 3. Start or restart the server with voice cloning enabled. Tsubaki creates a missing `.voice` fingerprint next to the sample.
 4. After successful extraction, the voice is available by that name in API requests and appears in the Web Dashboard voice list.
 
-Use the voice ID in either speech API:
+Set the voice ID in an existing request to either speech API:
 
 ```json
 {
@@ -490,7 +490,7 @@ Before extracting a fingerprint, Tsubaki measures integrated loudness in LUFS an
 
 This gives recordings a common starting level. Microphones, room acoustics, dynamics, pitch, and the conversion itself can still make one clone sound brighter, darker, louder, or quieter than another.
 
-If the cloned voice is still too quiet, adjust `DefaultVolume` or `VolumeBoosterDb` in [`DspSettings`](#default-pitch-volume--sample-rate), or send `volume` to `/tsbk/audio/speech` for one utterance.
+If the cloned voice is still too quiet, adjust `DefaultVolume` or `VolumeBoosterDb` in [`DspSettings`](#default-pitch-volume--sample-rate), or add these fields to a speech request at `/tsbk/audio/speech` to adjust one utterance:
 
 ```json
 {
@@ -798,7 +798,7 @@ The paths below are relative to the server's base URL (`http://localhost:5045` b
 
 ### Server Status
 
-Open [`GET /tsbk/server/status`](http://localhost:5045/tsbk/server/status) to see which settings took effect at startup and which features are ready.
+After startup, open [`GET /tsbk/server/status`](http://localhost:5045/tsbk/server/status) to see which settings took effect and which features are ready.
 
 | Field | Meaning |
 | --- | --- |
@@ -847,7 +847,7 @@ An HTTP `200` response does not guarantee that a progressive speech stream will 
 
 ### Swagger UI
 
-In the Development environment, open [Swagger UI](http://localhost:5045/swagger) to inspect the request schema, including pitch, volume, noise scales, and clone intensity. The OpenAPI document is at [`/openapi/v1.json`](http://localhost:5045/openapi/v1.json).
+With the server running in the Development environment, open [Swagger UI](http://localhost:5045/swagger) to inspect the request schema, including pitch, volume, noise scales, and clone intensity. The OpenAPI document is at [`/openapi/v1.json`](http://localhost:5045/openapi/v1.json).
 
 ---
 
