@@ -2,7 +2,7 @@
 
 **Tsubaki is an open-source local text-to-speech (TTS) engine with zero-shot voice cloning and an OpenAI-compatible API.**
 
-A Piper (VITS) model provides the base voice and its inventory of speech sounds. Tsubaki builds on that foundation to offer **interchangeable voices, cross-language pronunciation, and audio control**. Keep the same Piper model while changing the voice, adapting pronunciation to other languages, or shaping the sound for a particular character, device, or environment.
+A Piper (VITS) model provides the base voice and its inventory of speech sounds. Tsubaki adds **interchangeable voices, cross-language pronunciation, and audio control** without replacing that model. Shape speech for a particular character, device, or environment.
 
 Built with **C# (.NET 10)** and **ONNX Runtime**, Tsubaki runs locally on Windows and Linux with CPU or GPU acceleration. Packaged builds include the .NET runtime and need no Python environment or .NET SDK. Once the models and native dependencies are installed, speech synthesis and voice cloning work offline.
 
@@ -12,7 +12,7 @@ Built with **C# (.NET 10)** and **ONNX Runtime**, Tsubaki runs locally on Window
 
 ![Dashboard preview](tsubaki-tts.png)
 
-Open the built-in dashboard at [http://localhost:5045](http://localhost:5045) after startup. Try different voices and pronunciation options, adjust pitch, volume, effects, and room acoustics, then listen to the result as it streams in supported formats or save it as a file. No separate client or API integration is needed.
+Open the built-in dashboard at [http://localhost:5045](http://localhost:5045) after startup. Try voices, pronunciation, pitch, volume, effects, and room acoustics, then stream the result in a supported format or save it. No separate client or API integration is needed.
 
 ## Key Features
 
@@ -99,7 +99,7 @@ To use Tsubaki from another application, see [OpenAI API Compatibility](#openai-
 
 **[Tsubaki TTS Engine packaged builds (GitHub Releases)](https://github.com/MrHryhorii/SmartStack/releases)**
 
-The Windows and Linux x64 packages include a Piper model and sample voices for cloning. Choose a build for the work you want to run.
+The Windows and Linux x64 packages include a Piper model and sample voices for cloning.
 
 | Build | Platform | When to choose it |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ By default, Piper starts on the CPU even in GPU builds. To let it use the GPU to
 
 ## Essential Settings
 
-The shipped configuration is ready to use without advanced tuning. To change a default, edit the matching block in `appsettings.json` next to the executable and restart Tsubaki. JSON examples show individual configuration blocks; keep the other settings intact. See [Server Status](#server-status) to check the active model, voices, audio settings, and supported formats after startup.
+The shipped configuration works without advanced tuning. To change defaults, edit `appsettings.json` next to the executable and restart Tsubaki. Merge the example blocks without removing other settings. [Server Status](#server-status) reports the active model, voices, audio settings, and formats.
 
 | Goal | First setting to check |
 | --- | --- |
@@ -134,7 +134,7 @@ See [Server Configuration](#server-configuration-appsettingsjson) for the settin
 
 ## Cross-Language Pronunciation
 
-Use the same Piper voice for multilingual dialogue, foreign names, or mixed-language AI responses. Tsubaki selects eSpeak NG pronunciation rules for the intended language and adapts unsupported sounds to the phoneme inventory of the active Piper model. This works with both the base voice and cloned voices; cloning does not expand the model's sound inventory.
+Use the same Piper model for multilingual dialogue, foreign names, or mixed-language AI responses. Tsubaki selects eSpeak NG rules for the intended language and adapts unsupported sounds to the model's phoneme inventory. This works with base and cloned voices; cloning does not expand that inventory.
 
 `text → language selection → target-language phonemes → model phoneme adaptation → Piper`
 
@@ -173,7 +173,7 @@ does not automatically bypass normal text pronunciation merely because brackets 
 
 ### Phonemize Text
 
-Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as an `input` string; the server uses its configured language routing (there is no per-request language field on this endpoint). This endpoint has its own [slots and queue](#resource-management). With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
+Use `POST /tsbk/audio/phonemize` to inspect or reuse pronunciation without generating audio: test language detection, prepare phoneme input, or pass it to a compatible engine. Send an `input` string; the endpoint uses configured language routing without a per-request language field. It has its own [slots and queue](#resource-management). With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
 
 ```bash
 curl http://localhost:5045/tsbk/audio/phonemize \
@@ -190,7 +190,7 @@ The response contains the `text` after applying [`MaxTextLength`](#api-settings)
 
 ## OpenAI API Compatibility
 
-To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, select its OpenAI speech provider. Use a base URL if the client appends `/audio/speech`, or the full speech URL if it requires the complete endpoint. Both routes use the same synthesis engine and accept the connection settings below.
+In an OpenAI-compatible client such as SillyTavern or Open WebUI, select the OpenAI speech provider. Use the base URL if the client appends `/audio/speech`, otherwise use the full speech URL. Both routes use the same engine.
 
 | Setting | Value |
 | --- | --- |
@@ -220,17 +220,17 @@ curl --fail -o speech.wav http://localhost:5045/v1/audio/speech \
 
 ### Standard Parameters
 
-Both speech endpoints accept these fields. Only `input` is required; see the `voice` row for the different supported value types. The examples illustrate alternatives, not additional defaults. The tables show preferred JSON types; both speech routes also accept parseable numeric and boolean strings, clamp readable numbers to the listed ranges, and use defaults for unusable optional values. Unknown fields are ignored.
+Both speech endpoints accept these fields; only `input` is required. Voice types differ as noted below. Examples show alternatives, not additional defaults. Tables list preferred JSON types: both routes also accept parseable numeric and boolean strings, clamp readable numbers to the listed ranges, and use defaults for unusable optional values. Unknown fields are ignored.
 
 | Field | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
-| `model` | string | Active Piper model | Compatibility-only model selector (for example, `"tts-1"`). Both routes ignore the name and use the loaded Piper model. |
+| `model` | string | Active Piper model | Compatibility selector (e.g. `"tts-1"`); both routes ignore it and use the loaded Piper model. |
 | `input` | string | Required | Text to synthesize, for example `"Hello world."`. Other non-null JSON values are read as JSON text; missing, null, or blank input is rejected. |
 | `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). `"piper_base"` selects the base Piper voice without cloning; `"alloy"` selects the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
-| `response_format` | string | [`DefaultResponseFormat`](#api-settings) (validated) | Selects a supported [audio format or response representation](#audio-formats). Omitted or unrecognized formats use the startup-validated default. WAV works without LAME; explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
+| `response_format` | string | [`DefaultResponseFormat`](#api-settings) (validated) | Selects an [audio format or response representation](#audio-formats). Omitted or unrecognized values use the startup-validated default. WAV needs no LAME; explicit MP3 or Base64 JSON requests without LAME return HTTP `503`. |
 | `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Voice selection, server defaults, and Tsubaki request parameters provide sound controls instead. |
-| `speed` | float | `1.0` | Controls speech speed from `0.25` to `4.0`. At `1.0`, the model's normal speed is unchanged. For example, `0.9` slows speech and `1.2` speeds it up. |
-| `stream_format` | string | `"audio"` | Selects response framing, independently of delivery timing. `"audio"` uses the normal binary audio or JSON body; `"sse"` wraps it in Server-Sent Events. Unrecognized values use `"audio"`. |
+| `speed` | float | `1.0` | Speech speed from `0.25` to `4.0`: `1.0` preserves the model's speed, `0.9` slows it, and `1.2` speeds it up. |
+| `stream_format` | string | `"audio"` | Response framing, independent of delivery timing: `"audio"` for binary audio or JSON, `"sse"` for Server-Sent Events. Unrecognized values use `"audio"`. |
 | `stream` | bool | [`EnableStreaming`](#streaming-settings) | Controls delivery timing (Tsubaki extension). `true` starts delivery during synthesis for streamable formats; `false` waits for completion. WAV always waits for completion. See [streaming settings](#streaming-settings). |
 
 #### Audio Formats
@@ -266,7 +266,7 @@ Set `"response_format": "b64_json"` when a client needs audio embedded in JSON i
 }
 ```
 
-`b64_json` is a response representation, not a separate audio codec: Tsubaki generates MP3 audio and Base64-encodes those bytes into the `audioContent` field. It works with both `"stream": false` and `"stream": true`. With the default `"stream_format": "audio"`, streaming emits one continuous JSON/Base64 response progressively as audio becomes available, although clients that use a normal whole-document JSON parser still need the closing JSON suffix before parsing the complete object.
+`b64_json` is a response representation, not a separate audio codec: Tsubaki Base64-encodes MP3 bytes in `audioContent` with either `"stream": false` or `"stream": true`. With the default `"stream_format": "audio"`, streaming sends one continuous JSON/Base64 response as audio becomes available. Whole-document JSON parsers must wait for the closing suffix.
 
 With `"stream_format": "sse"`, `b64_json` uses SSE events instead of one continuous JSON document. Each `speech.audio.delta` event contains an independently Base64-encoded MP3 chunk in `audioContent`:
 
@@ -280,7 +280,7 @@ Base64-decode each `audioContent` value separately and **concatenate the decoded
 
 ## Tsubaki Endpoint
 
-Use `/tsbk/audio/speech` when an AI agent, game, or custom client needs to change how each utterance sounds without editing the server configuration. In addition to the [standard speech fields](#standard-parameters), it accepts [effects](#dsp-effect-parameters), [pronunciation and synthesis controls](#synthesis-parameters), and [cloning controls](#cloning-parameters). The OpenAI route ignores these additional fields. Only `input` is required; use a string `voice` ID if selecting a voice. Omitted optional settings inherit the server or model defaults.
+Use `/tsbk/audio/speech` for per-utterance [effects](#dsp-effect-parameters), [pronunciation and synthesis](#synthesis-parameters), and [cloning controls](#cloning-parameters) alongside the [standard speech fields](#standard-parameters). The OpenAI route ignores these extensions. Only `input` is required; select voices with a string `voice` ID. Omitted options inherit server or model defaults.
 
 ### First Tsubaki Request
 
@@ -301,7 +301,7 @@ curl --fail -o speech.wav http://localhost:5045/tsbk/audio/speech \
 
 ### Full Request Example
 
-This expanded example shows how to combine the optional parameters in a single request. These values are examples, not the engine's defaults or a required combination. It selects the bundled `"alloy"` fingerprint when cloning is available, and combines a telephone effect with room acoustics, playback profiles, and an 8 kHz output rate. Use `GET /tsbk/audio/voices` after startup to list available IDs; use `"piper_base"` without cloning. MP3 requires LAME; otherwise change `response_format` to `"wav"` and save to `speech.wav`.
+This example combines the bundled `"alloy"` clone (when available), telephone effect, room acoustics, playback profiles, and an 8 kHz output rate. These are illustrative values, not defaults or a required combination. List available IDs with `GET /tsbk/audio/voices`; use `"piper_base"` without cloning. Without LAME, set `response_format` to `"wav"` and save to `speech.wav`.
 
 ```bash
 curl --fail -o speech.mp3 http://localhost:5045/tsbk/audio/speech \
@@ -350,7 +350,7 @@ On `/tsbk/audio/speech`, omit a field or send `null` to inherit the correspondin
 | `effect_intensity` | float | [`DefaultIntensity`](#defaultintensity) | Controls character-effect strength: `0.0` is off, `1.0` is full strength, and `0.5` gives a milder effect. |
 | `environment` | string | [`DefaultEnvironment`](#defaultenvironment) | Selects a [spatial environment](#available-environments). `"LivingRoom"` adds soft reflections; `"None"` bypasses this layer. |
 | `environment_intensity` | float | [`DefaultEnvironmentIntensity`](#defaultenvironmentintensity) | Controls room strength: `0.0` is off, `1.0` is full strength, and `0.25` gives subtler reflections. |
-| `extend_reverb_tail` | bool | [`ExtendReverbTailOnFinish`](#extendreverbtailonfinish) | Controls the [reverb tail](#reverb-tail-extension) of an active environment. `true` lets reflections decay after speech, which may lengthen audio; `false` omits the extra tail and may cut off reflections. Does not prolong character effects. |
+| `extend_reverb_tail` | bool | [`ExtendReverbTailOnFinish`](#extendreverbtailonfinish) | [Reverb tail](#reverb-tail-extension) of an active environment. `true` lets reflections decay after speech, potentially lengthening audio; `false` omits the extra tail and may cut off reflections. Does not prolong character effects. |
 
 ### Synthesis Parameters
 
@@ -358,8 +358,8 @@ Noise defaults come from the active Piper model's JSON configuration. The other 
 
 | Parameter | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
-| `samplerate` | int | [`DefaultSampleRate`](#defaultsamplerate) | Sets the output rate in Hz. For example, `24000` produces 24 kHz PCM; `0` restores the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats); `null` inherits the server rate. |
-| `early_split` | bool | [`EarlySplit`](#text-processing) | Controls an optional first-clause split. `true` can reduce time to first audio but may change the first sentence's rhythm or intonation; `false` leaves it to the normal chunking rules. Later chunks follow those rules in either mode. |
+| `samplerate` | int | [`DefaultSampleRate`](#defaultsamplerate) | Output rate in Hz: `24000` produces 24 kHz PCM; `0` restores the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats); `null` inherits the server rate. |
+| `early_split` | bool | [`EarlySplit`](#text-processing) | Optional first-clause split. `true` can reduce time to first audio but may affect the first sentence's rhythm or intonation; `false` uses normal chunking. Later chunks follow normal rules in either mode. |
 | `language` | string | Automatic routing | Forces [pronunciation rules](#cross-language-pronunciation) for a language or eSpeak dialect without changing the selected voice. `"uk"` selects Ukrainian pronunciation, `"fr-ca"` selects Canadian French, and `"auto"` restores configured automatic routing. |
 | `pitch` | float | [`DefaultPitch`](#defaultpitch) | Controls pitch from `0.5` to `2.0`. For example, `0.9` lowers pitch and `1.1` raises it; `1.0` preserves the original pitch. |
 | `volume` | float | [`DefaultVolume`](#defaultvolume) | Controls output gain from `0.0` to `4.0`. `0.0` mutes the output; `1.0` applies no extra volume gain. The server boost and final peak protection still apply. |
@@ -372,7 +372,7 @@ Choose a [loaded voice](#adding-a-voice) other than `"piper_base"` to use these 
 
 | Parameter | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
-| `clone_intensity` | float | `CloneIntensity` | Controls the blend between the base and target voice fingerprints. `0.0` skips cloning, `0.5` blends the fingerprints midway, and `1.0` uses the target fingerprint. Values above `1.0` up to `2.0` can exaggerate the target voice's character. |
+| `clone_intensity` | float | `CloneIntensity` | Blend of base and target voice fingerprints: `0.0` skips cloning, `0.5` blends halfway, and `1.0` uses the target. Values above `1.0` up to `2.0` may exaggerate its character. |
 | `tone_temperature` | float | `ToneTemperature` | Controls OpenVoice variation (`tau`) from `0.1` to `2.0`. A lower value such as `0.5` may reduce warbling; the effect depends on the converter model. |
 | `low_pass_q_factor` | float | [`LowPassQFactor`](#lowpassqfactor) | Shapes the cloned voice's [low-pass filter response](#lowpassqfactor) when enabled (range `0.1`–`1.0`). `0.577` attenuates more near the cutoff; `0.707` preserves a flatter passband. |
 
@@ -380,7 +380,7 @@ Choose a [loaded voice](#adding-a-voice) other than `"piper_base"` to use these 
 
 ## Real-Time Streaming
 
-Both speech endpoints support progressive HTTP delivery and Server-Sent Events (SSE), allowing AI companions and other real-time clients to begin playback while the rest of the speech is synthesized. Choose a [streamable format](#streaming-settings) such as `opus` or `pcm` and add this field to an existing speech request.
+Both speech endpoints support progressive HTTP delivery and Server-Sent Events (SSE), so playback can begin before synthesis finishes. Choose a [streamable format](#streaming-settings) such as `opus` or `pcm` and add this field to a speech request.
 
 ```json
 {
@@ -447,7 +447,7 @@ If `voice` is omitted or the requested cloned voice is unavailable, Tsubaki uses
 
 ### Managing Saved Voices
 
-Voice files are processed at startup. Stop the server before changing files in `Voices/`, then restart it to apply the changes.
+Voice files are processed at startup. Stop Tsubaki before editing `Voices/`, then restart it.
 
 - **Keep a cloned voice:** once `John.voice` has been created, the matching `John.wav` can be moved out of the folder. Keep the recording elsewhere if you may need to regenerate the fingerprint later.
 - **Update a cloned voice:** supply the new `John.wav` and move the old `John.voice` out of the folder (or delete it). Replacing the recording alone does not invalidate a compatible cached fingerprint.
@@ -465,7 +465,7 @@ Changes to [`ReferenceAudioTargetLufs`](#fine-tuning-cloning-behavior) or an out
 
 ### OpenVoice Cloning Models
 
-The voice cloning engine requires separate OpenVoice ONNX models. When voice cloning is enabled, Tsubaki automatically downloads any missing model files from HuggingFace during startup.
+With voice cloning enabled, Tsubaki downloads missing OpenVoice ONNX model files from HuggingFace at startup.
 
 If you prefer to download them manually:
 
@@ -483,7 +483,7 @@ These ONNX files are conversions of the **OpenVoice V2** models by MyShell; Tsub
 
 ### Fine-Tuning Cloning Behavior
 
-Use `ClonerSettings` in `appsettings.json` to control voice loading and default cloning behavior for both speech routes. Restart Tsubaki after editing. The [Tsubaki cloning parameters](#cloning-parameters) can override the blend and variation for one request. For CPU performance, see [Concurrency & CPU Bottlenecks](#concurrency--cpu-bottlenecks).
+`ClonerSettings` in `appsettings.json` controls voice loading and cloning defaults for both routes. Restart after editing. Override blend and variation per request with [cloning parameters](#cloning-parameters); for CPU tuning, see [Concurrency & CPU Bottlenecks](#concurrency--cpu-bottlenecks).
 
 ```json
 "ClonerSettings": {
@@ -497,9 +497,9 @@ Use `ClonerSettings` in `appsettings.json` to control voice loading and default 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `EnableCloning` | `true` | Controls whether OpenVoice and the voices in `Voices/` are initialized at startup. `false` runs Piper only, skipping OpenVoice downloads, loading, and fingerprint processing. |
-| `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. `true` lets multiple chunks use free [global cloning slots](#resource-management) in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
-| `CloneIntensity` | `1.0` | Sets the default blend between the base and target voice fingerprints. `0.0` skips cloning, `0.5` blends the fingerprints midway, and `1.0` uses the target fingerprint. Values above `1.0` up to `2.0` can exaggerate the target voice's character. |
+| `EnableCloning` | `true` | Enables OpenVoice and voice initialization from `Voices/` at startup. `false` runs Piper only, skipping OpenVoice downloads, loading, and fingerprint processing. |
+| `ParallelChunks` | `false` | Allows one request to use multiple free [global cloning slots](#resource-management). `true` clones chunks in parallel, potentially shortening total processing time but delaying first audio or other requests. With `false`, each request clones sequentially and cloning slots are capped by synthesis capacity. |
+| `CloneIntensity` | `1.0` | Default blend of base and target voice fingerprints: `0.0` skips cloning, `0.5` blends halfway, and `1.0` uses the target. Values above `1.0` up to `2.0` may exaggerate its character. |
 | `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. A lower value such as `0.5` may reduce warbling. Higher values can add variation or artifacts depending on the model. |
 | `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
 
@@ -507,7 +507,7 @@ Use `ClonerSettings` in `appsettings.json` to control voice loading and default 
 
 Before extracting a fingerprint, Tsubaki measures integrated loudness in LUFS and normalizes the recording to `ReferenceAudioTargetLufs`. The shipped target of −23 LUFS follows the EBU R128 broadcast reference. The loudness measurement uses silence gating; the audio itself is not trimmed. Normalization cannot repair clipping.
 
-This gives recordings a common starting level. Microphones, room acoustics, dynamics, pitch, and the conversion itself can still make one clone sound brighter, darker, louder, or quieter than another.
+Normalization gives recordings a common starting level, but microphones, acoustics, dynamics, pitch, and conversion still affect timbre and loudness.
 
 If the cloned voice is still too quiet, adjust `DefaultVolume` or `VolumeBoosterDb` in [`DspSettings`](#default-pitch-volume--sample-rate), or add these fields to a speech request at `/tsbk/audio/speech` to adjust one utterance:
 
@@ -553,7 +553,7 @@ For each voice you need to download exactly **2 files**:
 
 ### Available Quality Tiers
 
-Piper voices can have different quality tiers. Available tiers, download sizes, and native sample rates depend on the voice; a higher tier does not necessarily mean a larger file or better results for every use.
+Quality tiers, file sizes, and native sample rates vary by voice. A higher tier need not mean a larger file or better results for every use.
 
 | Quality | When to choose it |
 | --- | --- |
@@ -590,12 +590,12 @@ Tsubaki loads one Piper model and its JSON configuration at startup. Choose a fo
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `ModelDirectory` | `"Model"` | Selects the directory searched for Piper model and configuration files. For example, `"Models/Piper"` selects an [alternative directory containing a matching pair](#option-b--change-directory). Relative paths start at the executable directory. |
-| `ExactModelFilePath` | `""` | Selects the exact ONNX file when both exact paths are nonempty. For example, `"Models/Piper/en_US-lessac-medium.onnx"` after placing the [Lessac pair there](#option-c--exact-file-paths-advanced). If either path is empty, directory discovery is used instead. |
+| `ModelDirectory` | `"Model"` | Directory searched for Piper model and JSON files, e.g. `"Models/Piper"` ([alternative directory](#option-b--change-directory)). Relative paths start at the executable directory. |
+| `ExactModelFilePath` | `""` | Exact ONNX file, e.g. `"Models/Piper/en_US-lessac-medium.onnx"` ([Lessac pair](#option-c--exact-file-paths-advanced)). Both exact paths must be nonempty; otherwise directory discovery is used. |
 | `ExactConfigFilePath` | `""` | Selects the matching JSON for `ExactModelFilePath`, for example `"Models/Piper/en_US-lessac-medium.onnx.json"`. Both exact files must exist. |
 | `FallbackModelUrl` | [`hfc_female` ONNX](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx) | Sets the direct download URL for the [fallback model](#fallback-model-settings). Both URLs must point to matching files when selecting another compatible eSpeak Piper voice. |
 | `FallbackConfigUrl` | [`hfc_female` JSON](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json) | Sets the direct download URL for the fallback model's matching JSON. Both URLs are required for downloads; an empty value (`""`) for either disables fallback downloads. |
-| `AutoDownloadFallbackModel` | `false` | Controls whether missing fallback files are downloaded without asking. `true` permits automatic downloads for unattended services. With `false`, interactive launches ask for permission. Docker enables it. |
+| `AutoDownloadFallbackModel` | `false` | Controls unattended fallback downloads. `true` downloads missing files automatically; `false` prompts during interactive launches. Docker enables it. |
 | `DownloadTimeoutSeconds` | `180` | Sets the timeout in seconds for download response headers or body inactivity for Piper fallback and OpenVoice files. A longer timeout such as `300` allows more time on a slow connection; `0` or less disables it. |
 | `Speaker` | `""` | Selects one speaker in a multi-speaker Piper model. The value is a key from the loaded model's `speaker_id_map`, not the numeric ID. For example, a map entry `"3922": 0` corresponds to `"Speaker": "3922"`. Empty or invalid values select a valid `default_speaker_id`, then the lowest valid mapped ID, then `0`. Single-speaker models ignore it. |
 
@@ -640,11 +640,11 @@ The fallback pair must also use a [compatible Piper model](#what-to-download). I
 
 ## Server-Side DSP Defaults
 
-Set sound defaults for all clients in `appsettings.json`, including standard OpenAI clients that cannot send Tsubaki-specific controls. Use [`EffectsSettings`](#default-equalizer-effects--environments) for effects and rooms, [`DspSettings`](#default-pitch-volume--sample-rate) for pitch, volume, and sample rate, and [`ClonerSettings`](#fine-tuning-cloning-behavior) for voice cloning. Extended Tsubaki requests can override supported defaults for individual utterances.
+Set sound defaults for all clients in `appsettings.json`: [`EffectsSettings`](#default-equalizer-effects--environments) for effects and rooms, [`DspSettings`](#default-pitch-volume--sample-rate) for pitch, volume, and sample rate, and [`ClonerSettings`](#fine-tuning-cloning-behavior) for cloning. Standard OpenAI clients inherit these defaults; Tsubaki requests can override supported settings.
 
 ### Default Equalizer, Effects & Environments
 
-Both speech routes inherit `EffectsSettings` if the client does not specify a sound setting. The shipped settings enable processing but select no effect, equalizer, or environment. Restart Tsubaki after changing these defaults. See [DSP Effect Parameters](#dsp-effect-parameters) for per-request overrides.
+Both routes inherit unspecified sound settings from `EffectsSettings`. Processing is enabled by default, with no effect, equalizer, or environment selected. Restart after editing; see [DSP Effect Parameters](#dsp-effect-parameters) for request overrides.
 
 ```json
 "EffectsSettings": {
@@ -663,18 +663,18 @@ Both speech routes inherit `EffectsSettings` if the client does not specify a so
 | --- | --- | --- |
 | `EnableGlobalEffects` | `true` | Controls all three sound layers (equalizer, character effect, environment) and their reverb tails. `false` bypasses them for every client, even when a request asks for effects. Pitch, gain, volume, resampling, and low-pass filtering still work. |
 | <a name="defaultequalizer"></a>`DefaultEqualizer` | `[]` | Sets ordered [playback profiles](#available-equalizer-profiles) for requests without an EQ override. `["handset-class-device"]` adds phone-speaker coloration; `["telephony-class-application"]` limits bandwidth to a telephone-line range. Only the first 16 entries count; unknown IDs are skipped. `[]` or `null` disables the server preset.<br>A request list with a recognized ID replaces the preset; a nonempty list with none inherits it. `[]` bypasses it (the dashboard sends `[]` when no profiles are selected). |
-| <a name="defaulteffect"></a>`DefaultEffect` | `"None"` | Sets the default [character effect](#available-effects). With global effects enabled, setting `"Telephone"` adds telephone coloration to all speech unless a Tsubaki request overrides it. `"LoFiTape"` adds cassette coloration and can be combined with the handset profile and `"LivingRoom"` to simulate playback in a room. `"None"` disables only the default character effect. |
-| <a name="defaultintensity"></a>`DefaultIntensity` | `1.0` | Controls the default strength of an active character effect, from `0.0` (off) to `1.0` (full strength). For example, an active `"Telephone"` effect is less pronounced at `0.8` than at `1.0`. Has no effect when no character effect is selected. |
-| <a name="defaultenvironment"></a>`DefaultEnvironment` | `"None"` | Sets the default [spatial environment](#available-environments) for requests without an override. With global effects enabled, setting `"LivingRoom"` adds soft reflections to those requests, while `"ConcreteHall"` adds longer reverb. `"None"` disables only the default environment. |
-| <a name="defaultenvironmentintensity"></a>`DefaultEnvironmentIntensity` | `0.25` | Controls the default room strength from `0.0` (off) to `1.0` (full strength). If an environment is selected, `0.1` produces subtler reflections than `0.25`. Has no effect when no environment is selected. |
-| <a name="extendreverbtailonfinish"></a>`ExtendReverbTailOnFinish` | `true` | Sets the default for [reverb tail extension](#reverb-tail-extension). `true` allows spatial reflections to decay after speech, potentially increasing audio duration; `false` omits the extra tail and may cut off audible reflections. The request field `extend_reverb_tail` overrides this setting. |
+| <a name="defaulteffect"></a>`DefaultEffect` | `"None"` | Default [character effect](#available-effects). With global effects enabled, `"Telephone"` adds telephone coloration to all speech unless a Tsubaki request overrides it. `"LoFiTape"` adds cassette coloration and can simulate playback in a room with the handset profile and `"LivingRoom"`. `"None"` disables only the default character effect. |
+| <a name="defaultintensity"></a>`DefaultIntensity` | `1.0` | Default character-effect strength: `0.0` off, `1.0` full. An active `"Telephone"` effect is less pronounced at `0.8` than at `1.0`. Has no effect without a selected effect. |
+| <a name="defaultenvironment"></a>`DefaultEnvironment` | `"None"` | Default [spatial environment](#available-environments) for requests without an override. With global effects enabled, `"LivingRoom"` adds soft reflections and `"ConcreteHall"` longer reverb. `"None"` disables only the default environment. |
+| <a name="defaultenvironmentintensity"></a>`DefaultEnvironmentIntensity` | `0.25` | Default room strength: `0.0` off, `1.0` full. With an environment selected, `0.1` gives subtler reflections than `0.25`. Has no effect without a selected environment. |
+| <a name="extendreverbtailonfinish"></a>`ExtendReverbTailOnFinish` | `true` | Default [reverb tail extension](#reverb-tail-extension). `true` lets spatial reflections decay after speech, potentially lengthening audio; `false` omits the extra tail and may cut off reflections. Override per request with `extend_reverb_tail`. |
 | `ReverbTailSilenceFloor` | `0.005` | Sets the linear peak amplitude threshold below which the spatial tail can end (`0.0`–`1.0`, server only). The default is about −46 dBFS. A higher value such as `0.01` can end the fade sooner; a lower value such as `0.001` lets quieter reflections continue. `0.0` allows the tail to run to the environment's time limit. |
 
 #### Reverb Tail Extension
 
-When enabled for an active environment, the extra tail ends once the measured peak stays below `ReverbTailSilenceFloor` for the required quiet interval or the environment reaches its time limit. The threshold is measured after equalization and gain scaling, before final peak protection. The duration depends on the environment, intensity, signal level, and silence floor. Long-decay environments such as `Hangar` and `Cathedral` can noticeably increase audio duration.
+An enabled spatial tail ends after the peak stays below `ReverbTailSilenceFloor` for the required quiet interval, or at the environment's time limit. The peak is measured after EQ and gain scaling, before final peak protection. Duration depends on the environment, intensity, signal level, and silence floor; `Hangar` and `Cathedral` can noticeably lengthen audio.
 
-Spatial state is carried across internal chunks of a single request, so the tail is extended only once, at the end. Separate requests have independent spatial state and can each produce a tail, increasing total playback duration when clips are played in sequence. Tail extension does not change sentence pauses or prolong character effects such as `Telephone` or `LoFiTape`.
+Internal chunks share spatial state: the tail extends only once, at the request's end. Separate requests have independent state, so each tail can increase total playback duration when clips are played in sequence. Tail extension changes neither sentence pauses nor character effects such as `Telephone` or `LoFiTape`.
 
 > [!TIP]
 > If a shorter result is preferred while retaining a natural fade, lower environment intensity or a shorter-decay environment such as `LivingRoom` can help.
@@ -683,7 +683,7 @@ Spatial state is carried across internal chunks of a single request, so the tail
 
 ### Default Pitch, Volume & Sample Rate
 
-Use `DspSettings` in `appsettings.json` to set pitch, loudness, and output rate for both speech routes. Restart Tsubaki after editing. OpenAI clients use these values directly; the [Tsubaki endpoint](#synthesis-parameters) can override the corresponding fields for one request. The low-pass filter applies only to cloned voices. Volume and boost are applied together after effects, equalization, and resampling, with peak protection before encoding. [Server Status](#server-status) reports the boost and combined default gain.
+`DspSettings` in `appsettings.json` sets pitch, loudness, and output rate for both routes. Restart after editing. OpenAI clients inherit these values; [Tsubaki requests](#synthesis-parameters) can override supported fields. The low-pass filter applies only to clones. Volume and boost follow effects, EQ, and resampling, with peak protection before encoding. [Server Status](#server-status) reports the boost and combined default gain.
 
 ```json
 "DspSettings": {
@@ -701,7 +701,7 @@ Use `DspSettings` in `appsettings.json` to set pitch, loudness, and output rate 
 | --- | --- | --- |
 | <a name="defaultsamplerate"></a>`DefaultSampleRate` | `0` | Sets the default output sample rate in Hz. For example, `24000` suits a client expecting 24 kHz PCM; `0` retains the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats). A Tsubaki request with `"samplerate": 0` restores the normal rate for that request. |
 | `EnableLowPassFilter` | `true` | Controls the filter used to reduce high-frequency artifacts from cloning. `false` leaves the cloned voice without this filter. |
-| `LowPassCutoffFrequency` | `11000.0` | Sets the low-pass cutoff frequency in Hz for cloned speech. A lower cutoff such as `7500` attenuates more high-frequency detail, which can reduce noise but also soften the voice. The value must be positive. |
+| `LowPassCutoffFrequency` | `11000.0` | Low-pass cutoff in Hz for cloned speech; must be positive. A lower value such as `7500` can reduce high-frequency noise but also soften the voice. |
 | <a name="lowpassqfactor"></a>`LowPassQFactor` | `0.577` | Shapes the cutoff response of the low-pass filter. `0.577` (Bessel) gives a smooth response without a resonant peak; `0.707` (Butterworth) keeps more energy below the cutoff and has a sharper transition near it, which may leave more high-frequency artifacts audible. The difference can be subtle, especially when comparing the same cloned sample for metallic high-frequency noise. Range `0.1`–`1.0`. Request field `low_pass_q_factor`. |
 | <a name="defaultpitch"></a>`DefaultPitch` | `1.0` | Sets the default pitch multiplier. For example, `0.9` lowers pitch slightly; `1.0` preserves the original pitch. The limits `0.5` and `2.0` shift the voice down and up one octave. Request field `pitch`. |
 | <a name="defaultvolume"></a>`DefaultVolume` | `1.0` | Sets the default output volume multiplier, independently of `VolumeBoosterDb`. `1.0` applies no extra volume gain; `0.0` mutes, `0.5` gives about −6 dB, `2.0` about +6 dB, and `4.0` about +12 dB before the fixed boost and peak protection. Request field `volume`. |
@@ -791,7 +791,7 @@ These IDs match Google's public audio-profile names; the filters are Tsubaki's o
 
 ## API Endpoints
 
-The paths below are relative to the server's base URL (`http://localhost:5045` by default).
+Paths are relative to the server URL (`http://localhost:5045` by default).
 
 **OpenAI-compatible routes**
 
@@ -873,7 +873,7 @@ With the server running in the Development environment, open [Swagger UI](http:/
 
 ## Server Configuration (appsettings.json)
 
-Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index lists the main server settings in configuration file order and links to their references. **Default** shows the shipped value. Missing Tsubaki settings use the same built-in defaults.
+Edit `appsettings.json` next to the executable and restart Tsubaki. The index follows config-file order. **Default** shows the shipped value; missing Tsubaki settings use the same built-in defaults.
 
 > [!IMPORTANT]
 > JSON examples are blocks inside the existing file; keep the other settings intact. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
@@ -932,7 +932,7 @@ Use `Kestrel` to choose the listening address and port. The shipped address allo
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `OpenBrowserOnStart` | `true` | Controls automatic dashboard opening after startup. `false` leaves dashboard opening to the user, which is useful for unattended services. Linux skips opening without a graphical session. Docker sets it to `false`. |
+| `OpenBrowserOnStart` | `true` | Opens the dashboard automatically after startup. `false` is useful for unattended services: open it manually. Linux skips opening without a graphical session. Docker sets `false`. |
 
 #### Browser Origins
 
@@ -977,14 +977,14 @@ Use `ApiSettings` to choose a format for clients that omit `response_format` and
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `DefaultResponseFormat` | `"mp3"` | Sets the output format for clients that omit `response_format` or send an unrecognized value. For example, `"wav"` selects buffered audio without LAME, while `"opus"` selects streamable Opus. Invalid or unavailable defaults fall back to WAV at startup. An explicit [supported format](#audio-formats) takes precedence; `mp3` or `b64_json` without LAME returns HTTP `503`. The client can retry with another available format. |
-| `MaxTextLength` | `0` | Limits total accepted input for synthesis and phonemization, in complete Unicode text elements (graphemes). For example, `2000` truncates after at most 2,000 graphemes without breaking combined emoji. `0` or less disables the limit (suitable for trusted personal use). |
+| `DefaultResponseFormat` | `"mp3"` | Default for missing or unrecognized `response_format`. `"wav"` selects buffered audio without LAME; `"opus"` selects streamable Opus. Invalid or unavailable defaults fall back to WAV at startup. Explicit [supported formats](#audio-formats) take precedence; `mp3` or `b64_json` without LAME returns HTTP `503`. Clients can retry with another available format. |
+| `MaxTextLength` | `0` | Total input limit for synthesis and phonemization in Unicode text elements (graphemes). `2000` truncates after at most 2,000 graphemes without breaking combined emoji. `0` or less disables the limit (suitable for trusted personal use). |
 
 ---
 
 ### Phonemizer & Language Settings
 
-For practical language selection, inline IPA, and phoneme extraction, see [Cross-Language Pronunciation](#cross-language-pronunciation). The settings below control pronunciation and automatic language detection across requests.
+For language selection, inline IPA, and extraction examples, see [Cross-Language Pronunciation](#cross-language-pronunciation).
 
 #### Language Detection Configuration
 
@@ -1084,7 +1084,7 @@ A script does not uniquely identify a language. Without statistical comparison, 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `MaxChunkLength` | `200` | Sets the emergency chunk length for unusually long sentences, in graphemes. A smaller target such as `150` favors shorter emergency chunks. Tsubaki prefers natural pauses or word boundaries and splits oversized technical and IPA blocks without losing their interpretation; indivisible units may exceed the target. Values below `1` use `200`. |
+| `MaxChunkLength` | `200` | Emergency chunk length for unusually long sentences, in graphemes. `150` favors shorter chunks. Splits favor pauses or word boundaries; oversized technical and IPA blocks retain their interpretation, and indivisible units may exceed the target. Values below `1` use `200`. |
 | `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. `false` avoids the extra split and its possible effect on rhythm or intonation; buffered output gains little from early splitting. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
 | `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. For example, `0.15` shortens transitions and `0` disables added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
 
@@ -1182,7 +1182,7 @@ and whitespace-separated code constructs are outside this character-name heurist
 
 ### Resource Management
 
-In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and waiting limits across all clients. For personal use, start with the shipped settings; change them when you need different hardware routing or concurrency. An active request occupies one request slot. When the slots are busy, new requests wait in arrival order. Only waiting requests count toward the queue limit. Speech and standalone phonemization have separate slots and queues. The active Piper device determines the speech-slot limit, regardless of where OpenVoice runs. Cloning has its own shared chunk budget; [`ClonerSettings.ParallelChunks`](#fine-tuning-cloning-behavior) determines whether one request can use multiple cloning slots.
+`HardwareSettings` in `appsettings.json` configures devices, active slots, and queues across clients. Start with the shipped settings for personal use. Each active request occupies one slot; when all are busy, new requests wait in arrival order, and only waiting requests count toward the queue limit. Speech and standalone phonemization use separate slots and queues. The active Piper device determines speech capacity independently of OpenVoice. Cloning has its own shared chunk budget; [`ClonerSettings.ParallelChunks`](#fine-tuning-cloning-behavior) determines whether one request can use multiple cloning slots.
 
 ```json
 "HardwareSettings": {
@@ -1204,9 +1204,9 @@ In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and wa
 | `PiperGpuDeviceId` | `0` | Selects the GPU device for Piper when GPU execution is enabled. `0` selects the first device; `1` selects the second if available. |
 | `OpenVoiceGpuDeviceId` | `0` | Selects the GPU device for OpenVoice cloning. `0` selects the first device; `1` selects the second if available. See the WebGPU restriction below. |
 | `ForcePiperToCpu` | `true` | Controls whether Piper is restricted to CPU execution. `false` allows GPU speech synthesis in a GPU-enabled build. OpenVoice can still use a GPU while Piper runs on CPU. |
-| `PhonemizeSlots` | `2` | Limits active requests for `/tsbk/audio/phonemize` across all clients. `1` processes them one at a time; values below `1` also give one slot. |
-| `PhonemizeQueueLimit` | `0` | Caps waiting requests for `/tsbk/audio/phonemize` across all clients. For example, `16` allows up to 16 waiting requests; with two active slots, a new request is rejected with HTTP `429` when 2 are running and 16 are waiting. `0` or less disables the queue limit. |
-| `SynthesisQueueLimit` | `0` | Caps waiting requests across both speech endpoints. For example, `64` allows up to 64 waiting requests; new requests that need to wait when the queue is full receive HTTP `429`. `0` or less disables the queue limit. |
+| `PhonemizeSlots` | `2` | Active slots for `/tsbk/audio/phonemize` across all clients. `1` processes requests sequentially; lower values also give one slot. |
+| `PhonemizeQueueLimit` | `0` | Waiting requests for `/tsbk/audio/phonemize` across clients. With `16` and two active slots, new requests receive HTTP `429` when 2 are running and 16 are waiting. `0` or less disables the limit. |
+| `SynthesisQueueLimit` | `0` | Waiting requests across both speech endpoints, e.g. `64` allows 64 waiting requests. New requests needing to wait return HTTP `429` if the queue is full. `0` or less disables the limit. |
 
 Missing or invalid values for `PhonemizeSlots` and the two queue limits use the defaults above. [Per-IP limits](#per-ip-rate-limits) apply independently, even when both queues are uncapped.
 
@@ -1235,7 +1235,7 @@ Missing or invalid values for `PhonemizeSlots` and the two queue limits use the 
 
 ## ONNX Runtime Optimization
 
-`OnnxSettings` configures graph optimization and independent CPU and GPU inference profiles. The shipped values are intended for the Piper and OpenVoice workload. Leave them unchanged unless you are measuring latency, memory, or contention and need to tune inference performance.
+`OnnxSettings` configures graph optimization and separate CPU/GPU inference profiles for Piper and OpenVoice. Change defaults only when measuring latency, memory, or contention.
 
 ```json
 "OnnxSettings": {
@@ -1260,8 +1260,8 @@ Missing or invalid values for `PhonemizeSlots` and the two queue limits use the 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
 | `EnableGraphOptimization` | `true` | Controls whether ONNX Runtime optimizes the model graph. `false` disables graph optimization, which can be useful for diagnostic comparisons. |
-| `Cpu` | CPU profile above | Sets the inference threading and memory profile for CPU execution. The fields below control the trade-off between individual request latency and concurrency. |
-| `Gpu` | GPU profile above | Sets the inference threading and memory profile for GPU execution. The fields below are subject to provider requirements. |
+| `Cpu` | CPU profile above | CPU threading and memory profile, balancing request latency and concurrency. |
+| `Gpu` | GPU profile above | GPU threading and memory profile, subject to provider requirements. |
 
 Each profile uses the same fields.
 
@@ -1295,7 +1295,7 @@ For GPU tuning, use `OnnxSettings.Gpu` and [`MaxConcurrentGpuRequests`](#resourc
 
 To use Tsubaki without compiling it, download a [packaged release](#download). Building from source requires Git, the [.NET 10 SDK](https://dotnet.microsoft.com/download), and access to NuGet packages during restore.
 
-The source repository includes voice fingerprints and phoneme data, but not the large Piper and OpenVoice model weights. Place a matching [Piper model pair](#what-to-download) in `Model/` and, if needed, the [OpenVoice files](#openvoice-cloning-models) in `Cloner/` before publishing to include them in the output. You can also add them after publishing or allow startup to download the fallback Piper model and missing OpenVoice weights, according to your configuration.
+The repository includes voice fingerprints and phoneme data, not the large Piper and OpenVoice weights. To include models in your build, place a [Piper model pair](#what-to-download) in `Model/` and optional [OpenVoice files](#openvoice-cloning-models) in `Cloner/` before publishing. Alternatively, add them afterward or permit downloads of the fallback Piper model and missing OpenVoice weights at startup.
 
 ### Clone Only the ONNX_Runner Folder (Recommended)
 
@@ -1411,7 +1411,7 @@ use `-Variant Windows-CPU`, `Windows-DML`, `Windows-WebGPU`, `Linux-CPU`,
 
 ### Docker (Recommended for Servers)
 
-With Docker and the Compose plugin installed, run the following command from `ONNX_Runner`. The included `docker-compose.yml` and `Dockerfile` build a CPU-only image with its native dependencies.
+With Docker and its Compose plugin installed, run this from `ONNX_Runner`. The included `docker-compose.yml` and `Dockerfile` build a CPU-only image with native dependencies.
 
 ```bash
 docker compose up --build -d
@@ -1419,7 +1419,7 @@ docker compose up --build -d
 
 Open [http://localhost:5045](http://localhost:5045) after startup. Use `docker compose logs -f tts-server` to follow the startup log and `docker compose down` to stop the server.
 
-Docker Compose mounts `Model/`, `Cloner/`, and `Voices/` from the project directory, so downloaded models and voice data persist there between container recreations. The Docker image enables `ModelSettings__AutoDownloadFallbackModel=true` and disables `StartupSettings__OpenBrowserOnStart`, so a missing fallback model can be recovered without an interactive prompt and no browser is launched inside the container.
+Compose mounts project directories `Model/`, `Cloner/`, and `Voices/`, preserving downloaded models and voices across container recreations. The image sets `ModelSettings__AutoDownloadFallbackModel=true` for unattended fallback downloads and disables `StartupSettings__OpenBrowserOnStart` to avoid launching a browser.
 
 > [!WARNING]
 > The included Compose configuration exposes port 5045 on all host interfaces and uses the Development environment. For local-only access, change the port mapping to `127.0.0.1:5045:5045`. For a production deployment, set `ASPNETCORE_ENVIRONMENT=Production` and review [Network & Access](#network--access).
