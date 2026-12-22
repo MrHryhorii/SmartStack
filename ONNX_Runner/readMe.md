@@ -140,7 +140,7 @@ The shipped configuration works without advanced tuning. To change defaults, edi
 | --- | --- |
 | Use a different Piper voice | Put the matching model files in `Model/`, change [`ModelSettings.ModelDirectory`](#adding-a-piper-model) to use another folder, or select [exact paths](#option-c--exact-file-paths-advanced) to choose between several pairs. |
 | Run Piper without OpenVoice | Set [`ClonerSettings.EnableCloning`](#fine-tuning-cloning-behavior) to `false` and use `"piper_base"`. |
-| Choose pronunciation languages | Add expected languages to [`PhonemizerSettings.SupportedLanguages`](#language-detection-configuration) for automatic routing, or set [`PhonemizerSettings.UseLanguageDetector`](#language-detection-configuration) to `false` to use the model language by default. |
+| Choose pronunciation languages | Add expected languages to [`PhonemizerSettings.SupportedLanguages`](#language-detection-configuration), or use `[]` with detection enabled for lightweight script-based routing. Set [`PhonemizerSettings.UseLanguageDetector`](#language-detection-configuration) to `false` to use the model language by default. |
 | Skip emoji | Set [`PhonemizerSettings.ReadEmojis`](#language-detection-configuration) to `false`. |
 | Get a WAV file from a client that omits the format | Set [`ApiSettings.DefaultResponseFormat`](#api-settings) to `"wav"`. |
 | Hear the first part sooner | Use a [streamable format](#audio-formats) with [`StreamSettings.EnableStreaming`](#streaming-settings) and [`ChunkerSettings.EarlySplit`](#text-processing) enabled. WAV waits for the complete file. |
@@ -393,7 +393,7 @@ Choose a [loaded voice](#adding-a-voice) other than `"piper_base"` to use these 
 | Parameter | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
 | `clone_intensity` | float | `CloneIntensity` | Blend of base and target voice fingerprints: `0.0` skips cloning, `0.5` blends halfway, and `1.0` uses the target. Values above `1.0` up to `2.0` may exaggerate its character. |
-| `tone_temperature` | float | `ToneTemperature` | Controls OpenVoice variation (`tau`) from `0.1` to `2.0`. A lower value such as `0.5` may reduce warbling; the effect depends on the converter model. |
+| `tone_temperature` | float | `ToneTemperature` | Controls OpenVoice variation (`tau`) from `0.1` to `2.0`. If a clone warbles, try a lower value such as `0.5` first; the effect depends on the converter model. |
 | `low_pass_q_factor` | float | [`LowPassQFactor`](#lowpassqfactor) | Shapes the cloned voice's [low-pass filter response](#lowpassqfactor) when enabled (range `0.1`–`1.0`). `0.577` attenuates more near the cutoff; `0.707` preserves a flatter passband. |
 
 ---
@@ -520,7 +520,7 @@ These ONNX files are conversions of the **OpenVoice V2** models by MyShell; Tsub
 | `EnableCloning` | `true` | Enables OpenVoice and voice initialization from `Voices/` at startup. `false` runs Piper only, skipping OpenVoice downloads, loading, and fingerprint processing. |
 | `ParallelChunks` | `false` | Allows one request to use multiple free [global cloning slots](#resource-management). `true` clones chunks in parallel, potentially shortening total processing time but delaying first audio or other requests. With `false`, each request clones sequentially and cloning slots are capped by synthesis capacity. |
 | `CloneIntensity` | `1.0` | Default blend of base and target voice fingerprints: `0.0` skips cloning, `0.5` blends halfway, and `1.0` uses the target. Values above `1.0` up to `2.0` may exaggerate its character. |
-| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. A lower value such as `0.5` may reduce warbling. Higher values can add variation or artifacts depending on the model. |
+| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. If a clone warbles, try a lower value such as `0.5` first. Higher values can add variation or artifacts depending on the model. |
 | `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
 
 ### Cloned Voice Volume
@@ -694,7 +694,7 @@ Both routes inherit unspecified sound settings from `EffectsSettings`. Processin
 
 An enabled spatial tail ends after the peak stays below `ReverbTailSilenceFloor` for the required quiet interval, or at the environment's time limit. The peak is measured after EQ and gain scaling, before final peak protection. Duration depends on the environment, intensity, signal level, and silence floor; `Hangar` and `Cathedral` can noticeably lengthen audio.
 
-Internal chunks share spatial state: the tail extends only once, at the request's end. Separate requests have independent state, so each tail can increase total playback duration when clips are played in sequence. Tail extension changes neither sentence pauses nor character effects such as `Telephone` or `LoFiTape`.
+For continuous speech, sending the complete turn as one request preserves spatial state across internal chunks, with any enabled tail extended only once, at the request's end. Separate requests have independent state, so each tail can increase total playback duration when clips are played in sequence. Tail extension changes neither sentence pauses nor character effects such as `Telephone` or `LoFiTape`.
 
 > [!TIP]
 > If a shorter result is preferred while retaining a natural fade, lower environment intensity or a shorter-decay environment such as `LivingRoom` can help.
@@ -722,10 +722,10 @@ Internal chunks share spatial state: the tail extends only once, at the request'
 | <a name="defaultsamplerate"></a>`DefaultSampleRate` | `0` | Sets the default output sample rate in Hz. For example, `24000` suits a client expecting 24 kHz PCM; `0` retains the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats). A Tsubaki request with `"samplerate": 0` restores the normal rate for that request. |
 | `EnableLowPassFilter` | `true` | Controls the filter used to reduce high-frequency artifacts from cloning. `false` leaves the cloned voice without this filter. |
 | `LowPassCutoffFrequency` | `11000.0` | Low-pass cutoff in Hz for cloned speech; must be positive. A lower value such as `7500` can reduce high-frequency noise but also soften the voice. |
-| <a name="lowpassqfactor"></a>`LowPassQFactor` | `0.577` | Shapes the cutoff response of the low-pass filter. `0.577` (Bessel) gives a smooth response without a resonant peak; `0.707` (Butterworth) keeps more energy below the cutoff and has a sharper transition near it, which may leave more high-frequency artifacts audible. The difference can be subtle, especially when comparing the same cloned sample for metallic high-frequency noise. Range `0.1`–`1.0`. Request field `low_pass_q_factor`. |
+| <a name="lowpassqfactor"></a>`LowPassQFactor` | `0.577` | Shapes the cutoff response of the low-pass filter. `0.577` (Bessel) gives a smooth response without a resonant peak; `0.707` (Butterworth) keeps more energy below the cutoff and has a sharper transition near it, which may leave more high-frequency artifacts audible. The difference is often subtle; compare the same voice and utterance with both settings when fine-tuning metallic high-frequency noise. Range `0.1`–`1.0`. Request field `low_pass_q_factor`. |
 | <a name="defaultpitch"></a>`DefaultPitch` | `1.0` | Sets the default pitch multiplier. For example, `0.9` lowers pitch slightly; `1.0` preserves the original pitch. The limits `0.5` and `2.0` shift the voice down and up one octave. Request field `pitch`. |
 | <a name="defaultvolume"></a>`DefaultVolume` | `1.0` | Sets the default output volume multiplier, independently of `VolumeBoosterDb`. `1.0` applies no extra volume gain; `0.0` mutes, `0.5` gives about −6 dB, `2.0` about +6 dB, and `4.0` about +12 dB before the fixed boost and peak protection. Request field `volume`. |
-| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Sets baseline output gain in dB, including requests with their own `volume`. The shipped `8.0` compensates for quiet output; `0` disables this correction. Server only; the `volume` request field adjusts the volume multiplier, not the fixed boost. |
+| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Sets baseline output gain in dB, including requests with their own `volume`. The shipped `8.0` compensates for quiet output; `0` disables this correction. Server only; use it for engine-wide calibration and `volume` for per-request loudness. |
 
 ---
 
@@ -1029,8 +1029,8 @@ Use `PhonemizerSettings` in `appsettings.json` to choose the languages Tsubaki s
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is always included. For an English model reading English and Ukrainian, `["uk"]` adds only Ukrainian to the model language. A shorter candidate list can reduce ambiguity. `[]` adds no candidates. |
-| `UseLanguageDetector` | `true` | Controls automatic language routing. With at least two distinct recognized languages, it uses Lingua; otherwise it uses model-language and script rules. `false` uses the model language unless a Tsubaki request supplies `language`. |
+| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is always included. For an English model reading English and Ukrainian, `["uk"]` adds only Ukrainian to the model language. A shorter candidate list can reduce ambiguity. Set `[]` with detection enabled for lightweight routing by script and letter hints without loading Lingua language models. |
+| `UseLanguageDetector` | `true` | Controls automatic language routing. With at least two distinct recognized languages, it uses Lingua; otherwise it uses model-language and script rules. `false` disables both statistical and automatic script routing; the model language is used unless a Tsubaki request supplies `language`. |
 | `ReadEmojis` | `true` | Controls whether supported emoji names are spoken in the model's language and dialect. `false` skips emoji even inside technical text. |
 
 Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"en-us"` and `"fr-ca"`. Lingua counts only recognized languages, with aliases and duplicates counted once. With detection enabled but no Lingua, compatible scripts use the model language and other scripts use letter hints and script defaults. In both automatic modes, Han routes to Mandarin and Hiragana/Katakana to Japanese.
