@@ -279,17 +279,24 @@ Use `/tsbk/audio/speech` when an AI agent, game, or custom client needs to chang
 
 ### First Tsubaki Request
 
-With the server running and global effects enabled, run this command in a Bash-compatible shell to create a WAV file with telephone coloration. It uses the base Piper voice, so neither cloning nor LAME is required. The additional fields change only this request.
+With the server running and global effects enabled, run this command in a Bash-compatible shell to create a WAV file with an old intercom sound. The `Telephone` effect adds coloration, while an 8 kHz output rate limits high-frequency detail. The example uses the base Piper voice, so neither cloning nor LAME is required. The additional fields apply only to this request.
 
 ```bash
 curl --fail -o speech.wav http://localhost:5045/tsbk/audio/speech \
   -H "Content-Type: application/json" \
-  -d '{"input":"This message is coming from an old intercom.","voice":"piper_base","response_format":"wav","effect":"Telephone","effect_intensity":0.8}'
+  -d '{
+    "input": "This message is coming from an old intercom.",
+    "voice": "piper_base",
+    "response_format": "wav",
+    "samplerate": 8000,
+    "effect": "Telephone",
+    "effect_intensity": 0.8
+  }'
 ```
 
 ### Full Request Example
 
-This expanded example shows how to combine the optional parameters in a single request. These values are examples, not the engine's defaults or a required combination. It selects the bundled `"alloy"` fingerprint when cloning is available, and combines a telephone effect with room acoustics and playback profiles. Use `GET /tsbk/audio/voices` after startup to list available IDs; use `"piper_base"` without cloning. MP3 requires LAME; otherwise change `response_format` to `"wav"` and save to `speech.wav`.
+This expanded example shows how to combine the optional parameters in a single request. These values are examples, not the engine's defaults or a required combination. It selects the bundled `"alloy"` fingerprint when cloning is available, and combines a telephone effect with room acoustics, playback profiles, and an 8 kHz output rate. Use `GET /tsbk/audio/voices` after startup to list available IDs; use `"piper_base"` without cloning. MP3 requires LAME; otherwise change `response_format` to `"wav"` and save to `speech.wav`.
 
 ```bash
 curl --fail -o speech.mp3 http://localhost:5045/tsbk/audio/speech \
@@ -299,7 +306,7 @@ curl --fail -o speech.mp3 http://localhost:5045/tsbk/audio/speech \
     "input": "This message is coming from an old intercom.",
     "voice": "alloy",
     "response_format": "mp3",
-    "samplerate": 22050,
+    "samplerate": 8000,
     "speed": 1.0,
     "stream": true,
     "stream_format": "audio",
