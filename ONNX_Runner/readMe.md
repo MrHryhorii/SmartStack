@@ -144,7 +144,7 @@ Use the same Piper voice for multilingual dialogue, foreign names, or mixed-lang
 ### Choosing the Language
 
 - **Automatic:** select **Auto** in the dashboard's Pronunciation dropdown or leave the request language unset. The server uses its configured language routing. Use this for mixed-language text, such as the [Quick Start example](#4-test-speech-synthesis).
-- **Explicit:** choose the intended language in the dashboard, or set `"language": "fr"` in a [Tsubaki speech request](#tsubaki-endpoint) to use French pronunciation rules. This changes pronunciation, not the selected voice.
+- **Explicit:** choose the intended language in the dashboard, or set `"language": "fr"` in a [Tsubaki speech request](#tsubaki-endpoint) to use French pronunciation rules. This changes pronunciation, not the selected voice. If eSpeak cannot select the requested language, Tsubaki can fall back to the model's dialect when they share a language family; otherwise the affected text may be skipped.
 
 The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language. For other languages you expect in mixed-language text, add their codes to `PhonemizerSettings.SupportedLanguages` in `appsettings.json` and restart. For example, add `"uk"` for Ukrainian. Script-based routing can recognize Cyrillic, but script alone does not always identify the intended language. Keep the candidate list focused on the languages you actually use.
 
@@ -173,7 +173,7 @@ does not automatically bypass normal text pronunciation merely because brackets 
 
 ### Phonemize Text
 
-Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as `input`; the server uses its configured language routing. This endpoint has its own [slots and queue](#resource-management). With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
+Use `POST /tsbk/audio/phonemize` to inspect or reuse the pronunciation of a text without generating audio. This is useful for testing language detection, preparing phoneme input for speech synthesis, or passing pronunciation to another system that accepts compatible phonemes. Send the text as an `input` string; the server uses its configured language routing (there is no per-request language field on this endpoint). This endpoint has its own [slots and queue](#resource-management). With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
 
 ```bash
 curl http://localhost:5045/tsbk/audio/phonemize \
@@ -220,12 +220,12 @@ curl --fail -o speech.wav http://localhost:5045/v1/audio/speech \
 
 ### Standard Parameters
 
-Both speech endpoints accept these fields. Only `input` is required; see the `voice` row for the different supported value types. The examples in the final column illustrate alternatives, not additional defaults.
+Both speech endpoints accept these fields. Only `input` is required; see the `voice` row for the different supported value types. The examples illustrate alternatives, not additional defaults. The tables show preferred JSON types; both speech routes also accept parseable numeric and boolean strings, clamp readable numbers to the listed ranges, and use defaults for unusable optional values. Unknown fields are ignored.
 
 | Field | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
 | `model` | string | Active Piper model | Compatibility-only model selector (for example, `"tts-1"`). Both routes ignore the name and use the loaded Piper model. |
-| `input` | string | Required | Text to synthesize, for example `"Hello world."`. Nonempty text is required. |
+| `input` | string | Required | Text to synthesize, for example `"Hello world."`. Other non-null JSON values are read as JSON text; missing, null, or blank input is rejected. |
 | `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). `"piper_base"` selects the base Piper voice without cloning; `"alloy"` selects the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
 | `response_format` | string | [`DefaultResponseFormat`](#api-settings) (validated) | Selects a supported [audio format or response representation](#audio-formats). Omitted or unrecognized formats use the startup-validated default. WAV works without LAME; explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
 | `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Voice selection, server defaults, and Tsubaki request parameters provide sound controls instead. |
@@ -247,7 +247,7 @@ Both speech endpoints produce mono audio. The following content types apply to s
 | `pcm` | `audio/pcm` | Raw signed 16-bit little-endian PCM, without a file header. |
 | `b64_json` | `application/json` | [Base64-encoded MP3 in JSON](#base64-json-response) (requires LAME). |
 
-**Sample rates:** For explicit output rates, WAV, PCM, and FLAC use the requested rate within the allowed range. MP3, AAC, Opus, and the MP3 inside `b64_json` use the nearest supported encoder rate. Resampling follows effects and voice cloning, before encoding. Lower rates reduce high-frequency detail; increasing the rate does not restore it.
+**Sample rates:** For explicit output rates, WAV, PCM, and FLAC use the requested rate within the allowed range. MP3, AAC, Opus, and the MP3 inside `b64_json` use the nearest supported encoder rate. An explicit output-rate override is applied after effects and voice cloning; processing may also use a codec-compatible rate earlier. Lower rates reduce high-frequency detail; increasing the rate does not restore it.
 
 **Response headers:** Successful speech responses include `X-Audio-Codec` (the format name, except `b64_json` reports `mp3`) and `X-Audio-Sample-Rate` in Hz. Use the latter to play raw PCM at the correct rate. Ogg Opus always reports `48000`.
 
@@ -397,7 +397,7 @@ For an SSE client, add both fields.
 }
 ```
 
-`stream` controls **when** audio is delivered, while `stream_format` controls **how** the response is framed. `"audio"` keeps the usual binary or JSON body. `"sse"` sends `speech.audio.delta` events with Base64-encoded audio in `audio` (or `audioContent` for [`b64_json`](#base64-json-response)), followed by `speech.audio.done`. Decode each delta separately and concatenate the decoded bytes in order.
+`stream` controls **when** audio is delivered, while `stream_format` controls **how** the response is framed. `"audio"` keeps the usual binary or JSON body. `"sse"` sends `speech.audio.delta` events with Base64-encoded audio in `audio` (or `audioContent` for [`b64_json`](#base64-json-response)), followed by `speech.audio.done` (its compatibility usage counters are zero; there is no token accounting). Decode each delta separately and concatenate the decoded bytes in order.
 
 Set `stream` to `false` to generate the complete result before sending it using the chosen framing. See [HTTP Errors](#http-errors) for handling interrupted streams.
 
@@ -453,7 +453,7 @@ Voice files are processed at startup. Stop the server before changing files in `
 - **Update a cloned voice:** supply the new `John.wav` and move the old `John.voice` out of the folder (or delete it). Replacing the recording alone does not invalidate a compatible cached fingerprint.
 - **Remove a cloned voice:** move or delete both `John.wav` and `John.voice`, if present. Leaving either file can cause the voice to be loaded again or regenerated.
 
-Changes to [`ReferenceAudioTargetLufs`](#fine-tuning-cloning-behavior) or an outdated fingerprint format trigger regeneration when the matching WAV is available. Without the reference recording, a compatible fingerprint is loaded unchanged.
+Changes to [`ReferenceAudioTargetLufs`](#fine-tuning-cloning-behavior) or an outdated fingerprint format trigger regeneration when the matching WAV is available. Without the reference recording, a compatible fingerprint is loaded unchanged. Unreadable or incompatible fingerprints are skipped; if OpenVoice cannot initialize, Piper speech remains available.
 
 ### Recommended Sample Quality
 
@@ -500,12 +500,12 @@ Use `ClonerSettings` in `appsettings.json` to control voice loading and default 
 | `EnableCloning` | `true` | Controls whether OpenVoice and the voices in `Voices/` are initialized at startup. `false` runs Piper only, skipping OpenVoice downloads, loading, and fingerprint processing. |
 | `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. `true` lets multiple chunks use free [global cloning slots](#resource-management) in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
 | `CloneIntensity` | `1.0` | Sets the default blend between the base and target voice fingerprints. `0.0` skips cloning, `0.5` blends the fingerprints midway, and `1.0` uses the target fingerprint. Values above `1.0` up to `2.0` can exaggerate the target voice's character. |
-| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. A lower value such as `0.5` may reduce warbling. Higher values can add variation or artifacts depending on the model. `1.0` is standard OpenVoice behavior. |
+| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. A lower value such as `0.5` may reduce warbling. Higher values can add variation or artifacts depending on the model. |
 | `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
 
 ### Cloned Voice Volume
 
-Before extracting a fingerprint, Tsubaki measures integrated loudness in LUFS and normalizes the recording to `ReferenceAudioTargetLufs`. The shipped target of −23 LUFS follows the EBU R128 broadcast reference. Leading and trailing silence are excluded. Normalization cannot repair clipping.
+Before extracting a fingerprint, Tsubaki measures integrated loudness in LUFS and normalizes the recording to `ReferenceAudioTargetLufs`. The shipped target of −23 LUFS follows the EBU R128 broadcast reference. The loudness measurement uses silence gating; the audio itself is not trimmed. Normalization cannot repair clipping.
 
 This gives recordings a common starting level. Microphones, room acoustics, dynamics, pitch, and the conversion itself can still make one clone sound brighter, darker, louder, or quieter than another.
 
@@ -632,9 +632,9 @@ Exact paths can also point to different folders or custom filenames. Relative ex
 
 ### Fallback Model Settings
 
-Tsubaki tries the [fallback pair in `ModelSettings`](#adding-a-piper-model) if the primary pair is missing, cannot be read, or fails to initialize. A usable cached pair under `ModelDirectory/Fallback/` is reused, and missing files can be downloaded individually. With redirected input, automatic downloading must be enabled before missing files can be fetched.
+Tsubaki tries the [fallback pair in `ModelSettings`](#adding-a-piper-model) if the primary pair is missing, cannot be read, or fails to initialize. An existing pair under `ModelDirectory/Fallback/` is reused, and missing files can be downloaded individually. Changing a URL does not replace a cached file. Move both cached files out of this directory to fetch a new matching pair. With redirected input, automatic downloading must be enabled before missing files can be fetched.
 
-The fallback pair must also use a [compatible Piper model](#what-to-download).
+The fallback pair must also use a [compatible Piper model](#what-to-download). If no model can be initialized, the server can run in a [degraded state](#health-and-readiness); an unsupported phonemizer type stops startup.
 
 ---
 
@@ -672,7 +672,7 @@ Both speech routes inherit `EffectsSettings` if the client does not specify a so
 
 #### Reverb Tail Extension
 
-When enabled for an active environment, the extra tail ends once the measured peak stays below `ReverbTailSilenceFloor` for the required quiet interval or the environment reaches its time limit. Its duration depends on the environment, intensity, final signal level, and silence floor. Long-decay environments such as `Hangar` and `Cathedral` can noticeably increase audio duration.
+When enabled for an active environment, the extra tail ends once the measured peak stays below `ReverbTailSilenceFloor` for the required quiet interval or the environment reaches its time limit. The threshold is measured after equalization and gain scaling, before final peak protection. The duration depends on the environment, intensity, signal level, and silence floor. Long-decay environments such as `Hangar` and `Cathedral` can noticeably increase audio duration.
 
 Spatial state is carried across internal chunks of a single request, so the tail is extended only once, at the end. Separate requests have independent spatial state and can each produce a tail, increasing total playback duration when clips are played in sequence. Tail extension does not change sentence pauses or prolong character effects such as `Telephone` or `LoFiTape`.
 
@@ -1084,7 +1084,7 @@ A script does not uniquely identify a language. Without statistical comparison, 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `MaxChunkLength` | `200` | Sets the emergency chunk length for unusually long sentences, in graphemes. A smaller target such as `150` favors shorter emergency chunks. Tsubaki prefers natural pauses or word boundaries, and preserves technical and phonetic units where possible; indivisible units may exceed the target. Values below `1` use `200`. |
+| `MaxChunkLength` | `200` | Sets the emergency chunk length for unusually long sentences, in graphemes. A smaller target such as `150` favors shorter emergency chunks. Tsubaki prefers natural pauses or word boundaries and splits oversized technical and IPA blocks without losing their interpretation; indivisible units may exceed the target. Values below `1` use `200`. |
 | `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. `false` avoids the extra split and its possible effect on rhythm or intonation; buffered output gains little from early splitting. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
 | `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. For example, `0.15` shortens transitions and `0` disables added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
 
@@ -1171,8 +1171,10 @@ names do not contribute language-detection votes.
 Unicode operators, currencies, and connector punctuation are structural evidence;
 other Unicode symbols become evidence when attached to text or numbers. File globs
 and pointers are recognized without treating wrapped Markdown emphasis as technical.
-A lexical hyphen or apostrophe alone does not classify a word as technical. Non-emoji
-supplementary symbols and whitespace-separated code constructs are outside this character-name heuristic.
+A lexical hyphen or apostrophe alone does not classify a word as technical.
+Ordinary slash-separated words such as `High-fantasy/sci-fi` remain prose unless
+other structural markers indicate technical syntax. Non-emoji supplementary symbols
+and whitespace-separated code constructs are outside this character-name heuristic.
 
 </details>
 
@@ -1180,7 +1182,7 @@ supplementary symbols and whitespace-separated code constructs are outside this 
 
 ### Resource Management
 
-In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and waiting limits across all clients. For personal use, start with the shipped settings; change them when you need different hardware routing or concurrency. An active request occupies one request slot. When the slots are busy, new requests wait in arrival order. Only waiting requests count toward the queue limit. Speech and standalone phonemization have separate slots and queues. Cloning has its own shared chunk budget; [`ClonerSettings.ParallelChunks`](#fine-tuning-cloning-behavior) determines whether one request can use multiple cloning slots.
+In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and waiting limits across all clients. For personal use, start with the shipped settings; change them when you need different hardware routing or concurrency. An active request occupies one request slot. When the slots are busy, new requests wait in arrival order. Only waiting requests count toward the queue limit. Speech and standalone phonemization have separate slots and queues. The active Piper device determines the speech-slot limit, regardless of where OpenVoice runs. Cloning has its own shared chunk budget; [`ClonerSettings.ParallelChunks`](#fine-tuning-cloning-behavior) determines whether one request can use multiple cloning slots.
 
 ```json
 "HardwareSettings": {
@@ -1534,3 +1536,8 @@ will sound different from OpenAI's official voices.
 
 Tsubaki TTS Engine's original code is licensed under **GPL-3.0-or-later**;
 see [LICENSE](LICENSE). Bundled components and voices retain their own licenses and
+attribution, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and [VOICE_PROVENANCE.txt](VOICE_PROVENANCE.txt).
+
+The bundled `hfc_female` Piper model has separate [provenance documentation](Model/MODEL_PROVENANCE.txt), which records the noncommercial terms of its training data. See [Packaging a Binary Release](#packaging-a-binary-release) for including notices and making corresponding source materials available when distributing binaries.
+
+A link [back](https://github.com/MrHryhorii/SmartStack/tree/main/ONNX_Runner) to the original repository in your credits is appreciated.
