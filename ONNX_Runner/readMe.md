@@ -180,7 +180,8 @@ curl http://localhost:5045/tsbk/audio/phonemize \
 
 The response contains the `text` after applying [`MaxTextLength`](#api-settings) and the `phonemes` adapted to the active Piper model. To synthesize the returned phonemes in Tsubaki, wrap them in [`[[...]]`](#inline-phoneme-input) inside the speech request's `input`.
 
-The phonemes describe pronunciation but do not preserve the full sentence context or all prosodic information. Other synthesis engines may use different phoneme inventories or punctuation conventions.
+> [!NOTE]
+> The phonemes describe pronunciation but do not preserve the full sentence context or all prosodic information. Other synthesis engines may use different phoneme inventories or punctuation conventions.
 
 ---
 
@@ -247,7 +248,8 @@ Both speech endpoints produce mono audio. The following content types apply to s
 
 **Response headers:** Successful speech responses include `X-Audio-Codec` (the format name, except `b64_json` reports `mp3`) and `X-Audio-Sample-Rate` in Hz. Use the latter to play raw PCM at the correct rate. Ogg Opus always reports `48000`.
 
-For MP3 (including `b64_json`), when automatic sample-rate selection is used (`samplerate: 0` or an inherited rate of `0`), the sample-rate header reports the rate supplied to LAME, which may differ from the encoded MP3 rate. Read the MP3 frame headers if the exact rate is required.
+> [!NOTE]
+> For MP3 (including `b64_json`), when automatic sample-rate selection is used (`samplerate: 0` or an inherited rate of `0`), the sample-rate header reports the rate supplied to LAME, which may differ from the encoded MP3 rate. Read the MP3 frame headers if the exact rate is required.
 
 With `"stream_format": "sse"`, the content type is `text/event-stream`; the audio format is unchanged. See [Real-Time Streaming](#real-time-streaming) for event framing and delivery.
 
@@ -269,7 +271,7 @@ With `"stream_format": "sse"`, `b64_json` uses SSE events instead of one continu
 data: {"type":"speech.audio.delta","audioContent":"<base64-encoded MP3 chunk>"}
 ```
 
-Base64-decode each `audioContent` value separately and concatenate the decoded MP3 bytes, not the Base64 strings. The `stream` field controls when the events are sent, as described in [Real-Time Streaming](#real-time-streaming).
+Base64-decode each `audioContent` value separately and **concatenate the decoded MP3 bytes, not the Base64 strings**. The `stream` field controls when the events are sent, as described in [Real-Time Streaming](#real-time-streaming).
 
 ---
 
@@ -392,11 +394,16 @@ For an SSE client, add both fields.
 }
 ```
 
-`stream` controls **when** audio is delivered, while `stream_format` controls **how** the response is framed. `"audio"` keeps the usual binary or JSON body. `"sse"` sends `speech.audio.delta` events with Base64-encoded audio in `audio` (or `audioContent` for [`b64_json`](#base64-json-response)), followed by `speech.audio.done`. Decode each delta separately and concatenate the decoded bytes in order. Set `stream` to `false` to generate the complete result before sending it using the chosen framing. WAV is always buffered. See [HTTP Errors](#http-errors) for handling interrupted streams.
+`stream` controls **when** audio is delivered, while `stream_format` controls **how** the response is framed. `"audio"` keeps the usual binary or JSON body. `"sse"` sends `speech.audio.delta` events with Base64-encoded audio in `audio` (or `audioContent` for [`b64_json`](#base64-json-response)), followed by `speech.audio.done`. Decode each delta separately and concatenate the decoded bytes in order.
+
+Set `stream` to `false` to generate the complete result before sending it using the chosen framing. See [HTTP Errors](#http-errors) for handling interrupted streams.
+
+> [!NOTE]
+> WAV is always buffered to write the final size into its header. SSE can frame a completed WAV, but does not enable progressive WAV delivery.
 
 ### Streaming Settings
 
-`StreamSettings` in `appsettings.json` sets the default delivery timing for both speech routes. `mp3`, `opus`, `flac`, `aac`, `pcm`, and `b64_json` can stream progressively. Tsubaki buffers WAV to write the final size into its header. SSE can frame a completed WAV.
+`StreamSettings` in `appsettings.json` sets the default delivery timing for both speech routes. `mp3`, `opus`, `flac`, `aac`, `pcm`, and `b64_json` can stream progressively.
 
 ```json
 "StreamSettings": {
@@ -662,9 +669,12 @@ Both speech routes inherit `EffectsSettings` if the client does not specify a so
 
 #### Reverb Tail Extension
 
-When enabled for an active environment, the extra tail ends once the measured peak stays below `ReverbTailSilenceFloor` for the required quiet interval or the environment reaches its time limit. Its duration depends on the environment, intensity, final signal level, and silence floor. Long-decay environments such as `Hangar` and `Cathedral` can noticeably increase audio duration. If a shorter result is preferred while retaining a natural fade, lower environment intensity or a shorter-decay environment such as `LivingRoom` can help.
+When enabled for an active environment, the extra tail ends once the measured peak stays below `ReverbTailSilenceFloor` for the required quiet interval or the environment reaches its time limit. Its duration depends on the environment, intensity, final signal level, and silence floor. Long-decay environments such as `Hangar` and `Cathedral` can noticeably increase audio duration.
 
 Spatial state is carried across internal chunks of a single request, so the tail is extended only once, at the end. Separate requests have independent spatial state and can each produce a tail, increasing total playback duration when clips are played in sequence. Tail extension does not change sentence pauses or prolong character effects such as `Telephone` or `LoFiTape`.
+
+> [!TIP]
+> If a shorter result is preferred while retaining a natural fade, lower environment intensity or a shorter-decay environment such as `LivingRoom` can help.
 
 ---
 
@@ -1075,7 +1085,10 @@ A script does not uniquely identify a language. Without statistical comparison, 
 | `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. `false` avoids the extra split, which can be useful for preserving first-sentence rhythm in buffered output. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
 | `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. For example, `0.15` shortens transitions and `0` disables added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
 
-Tsubaki reads supported symbols by name in identifiers, URLs, emails, paths, and attached operators. Ordinary punctuation and numbers keep their normal reading. Symbol and emoji names follow the model's language and dialect even when a request specifies another language. [`ReadEmojis`](#language-detection-configuration) controls emoji reading. Unsupported emoji are skipped without losing nearby punctuation. Emoji do not trigger sentence breaks or language changes.
+Tsubaki reads supported symbols by name in identifiers, URLs, emails, paths, and attached operators. Ordinary punctuation and numbers keep their normal reading. [`ReadEmojis`](#language-detection-configuration) controls emoji reading. Unsupported emoji are skipped without losing nearby punctuation. Emoji do not trigger sentence breaks or language changes.
+
+> [!NOTE]
+> Symbol and emoji names follow the model's language and dialect even when a request specifies another language.
 
 <details>
 <summary><strong>Advanced: Add custom abbreviation and punctuation rules</strong></summary>
@@ -1384,8 +1397,8 @@ use `-Variant Windows-CPU`, `Windows-DML`, `Windows-WebGPU`, `Linux-CPU`,
 `Tsubaki-Corresponding-Sources-*.tar.gz` package are written to
 `Publish-Licensed/<timestamp>/`. The script checks the required assets and notices before publishing and prepares or reuses the corresponding-source cache as needed.
 
-Upload the corresponding-source package once alongside the binary ZIPs. It is
-kept separate so the same source archive is not duplicated inside every build.
+> [!IMPORTANT]
+> Upload the corresponding-source package once alongside the binary ZIPs. It is kept separate so the same source archive is not duplicated inside every build.
 
 ---
 
@@ -1403,7 +1416,8 @@ Open [http://localhost:5045](http://localhost:5045) after startup. Use `docker c
 
 Docker Compose mounts `Model/`, `Cloner/`, and `Voices/` from the project directory, so downloaded models and voice data persist there between container recreations. The Docker image enables `ModelSettings__AutoDownloadFallbackModel=true` and disables `StartupSettings__OpenBrowserOnStart`, so a missing fallback model can be recovered without an interactive prompt and no browser is launched inside the container.
 
-The included Compose configuration exposes port 5045 on all host interfaces and uses the Development environment. For local-only access, change the port mapping to `127.0.0.1:5045:5045`. For a production deployment, set `ASPNETCORE_ENVIRONMENT=Production`.
+> [!WARNING]
+> The included Compose configuration exposes port 5045 on all host interfaces and uses the Development environment. For local-only access, change the port mapping to `127.0.0.1:5045:5045`. For a production deployment, set `ASPNETCORE_ENVIRONMENT=Production` and review [Network & Access](#network--access).
 
 ### Bare-Metal Linux (CPU)
 
