@@ -440,7 +440,7 @@ Set `stream` to `false` to generate the complete result before sending it using 
 | --- | --- | --- |
 | `EnableStreaming` | `true` | Controls default delivery timing. `false` buffers the audio until synthesis finishes. A request's `stream` takes precedence; WAV always waits for completion. |
 | `FlushAfterEachSentence` | `true` | Controls whether encoded data is flushed after each internal chunk, including the first [early split](#text-processing). `false` reduces forced flushes at boundaries, which may delay playback. |
-| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. A smaller target such as `4` can send smaller amounts more often; a larger target can reduce dispatch frequency at the cost of longer buffering. An end-of-chunk flush may send less. `0` uses a minimum-sized buffer. |
+| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. A smaller target such as `4` can send smaller amounts more often; a larger target can reduce dispatch frequency at the cost of longer buffering. An end-of-chunk flush may send less. For buffered SSE, this also sets the maximum audio payload per delta (before Base64 encoding) after synthesis. `0` uses a minimum-sized buffer. |
 
 ---
 
