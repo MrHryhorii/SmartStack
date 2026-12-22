@@ -440,7 +440,7 @@ Set `stream` to `false` to generate the complete result before sending it using 
 | --- | --- | --- |
 | `EnableStreaming` | `true` | Controls default delivery timing. `false` buffers the audio until synthesis finishes. A request's `stream` takes precedence; WAV always waits for completion. |
 | `FlushAfterEachSentence` | `true` | Controls whether encoded data is flushed after each internal chunk, including the first [early split](#text-processing). `false` reduces forced flushes at boundaries, which may delay playback. |
-| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. A smaller target such as `4` can send smaller amounts more often. An end-of-chunk flush may send less. `0` uses a minimum-sized buffer. |
+| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. A smaller target such as `4` can send smaller amounts more often; a larger target can reduce dispatch frequency at the cost of longer buffering. An end-of-chunk flush may send less. `0` uses a minimum-sized buffer. |
 
 ---
 
@@ -518,10 +518,10 @@ These ONNX files are conversions of the **OpenVoice V2** models by MyShell; Tsub
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
 | `EnableCloning` | `true` | Enables OpenVoice and voice initialization from `Voices/` at startup. `false` runs Piper only, skipping OpenVoice downloads, loading, and fingerprint processing. |
-| `ParallelChunks` | `false` | Allows one request to use multiple free [global cloning slots](#resource-management). `true` clones chunks in parallel, potentially shortening total processing time but delaying first audio or other requests. With `false`, each request clones sequentially and cloning slots are capped by synthesis capacity. |
+| `ParallelChunks` | `false` | Allows one request to use multiple free [global cloning slots](#resource-management). `true` clones chunks in parallel, potentially shortening total processing of multi-chunk text but delaying first audio or other requests; a single chunk cannot use extra cloning slots. With `false`, each request clones sequentially and cloning slots are capped by synthesis capacity. |
 | `CloneIntensity` | `1.0` | Default blend of base and target voice fingerprints: `0.0` skips cloning, `0.5` blends halfway, and `1.0` uses the target. Values above `1.0` up to `2.0` may exaggerate its character. |
 | `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. If a clone warbles, try a lower value such as `0.5` first. Higher values can add variation or artifacts depending on the model. |
-| `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
+| `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. Change this to recalibrate reference loudness; doing so rebuilds fingerprints at startup where the WAV is available. For playback loudness instead, see [Cloned Voice Volume](#cloned-voice-volume). |
 
 ### Cloned Voice Volume
 
@@ -1104,7 +1104,7 @@ A script does not uniquely identify a language. Without statistical comparison, 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `MaxChunkLength` | `200` | Emergency chunk length for unusually long sentences, in graphemes. `150` favors shorter chunks. Splits favor pauses or word boundaries; oversized technical and IPA blocks retain their interpretation, and indivisible units may exceed the target. Values below `1` use `200`. |
+| `MaxChunkLength` | `200` | Emergency chunk length for unusually long sentences, in graphemes. A smaller target such as `150` can reduce the text processed per chunk but may introduce more cuts and affect speech rhythm. Splits favor pauses or word boundaries; oversized technical and IPA blocks retain their interpretation, and indivisible units may exceed the target. Values below `1` use `200`. |
 | `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. `false` avoids the extra split and its possible effect on rhythm or intonation; buffered output gains little from early splitting. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
 | `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. For example, `0.15` shortens transitions and `0` disables added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
 
@@ -1202,7 +1202,7 @@ and whitespace-separated code constructs are outside this character-name heurist
 
 ### Resource Management
 
-`HardwareSettings` in `appsettings.json` configures devices, active slots, and queues across clients. Start with the shipped settings for personal use. Each active request occupies one slot; when all are busy, new requests wait in arrival order, and only waiting requests count toward the queue limit. Speech and standalone phonemization use separate slots and queues. The active Piper device determines speech capacity independently of OpenVoice. Cloning has its own shared chunk budget; [`ClonerSettings.ParallelChunks`](#fine-tuning-cloning-behavior) determines whether one request can use multiple cloning slots.
+`HardwareSettings` in `appsettings.json` configures devices, active slots, and queues across clients. Start with the shipped settings for personal use. Each active request occupies one slot; when all are busy, new requests wait in arrival order. Positive queue limits bound the waiting backlog under shared load without changing active capacity. Speech and standalone phonemization use separate slots and queues. The active Piper device determines speech capacity independently of OpenVoice. Cloning has its own shared chunk budget; [`ClonerSettings.ParallelChunks`](#fine-tuning-cloning-behavior) determines whether one request can use multiple cloning slots.
 
 ```json
 "HardwareSettings": {
@@ -1223,8 +1223,8 @@ and whitespace-separated code constructs are outside this character-name heurist
 | `MaxConcurrentCpuRequests` | `2` | Limits simultaneous CPU synthesis requests and, separately, CPU cloning chunks. A limit of `1` permits one active CPU synthesis request. Positive values are capped by logical processors; `0` or less divides logical processors by [`IntraOpNumThreads`](#onnx-runtime-optimization), rounds down, and allows at least one slot. Automatic threads (`0`) give one automatic slot. |
 | `PiperGpuDeviceId` | `0` | Selects the GPU device for Piper when GPU execution is enabled. `0` selects the first device; `1` selects the second if available. |
 | `OpenVoiceGpuDeviceId` | `0` | Selects the GPU device for OpenVoice cloning. `0` selects the first device; `1` selects the second if available. See the WebGPU restriction below. |
-| `ForcePiperToCpu` | `true` | Controls whether Piper is restricted to CPU execution. `false` allows GPU speech synthesis in a GPU-enabled build. OpenVoice can still use a GPU while Piper runs on CPU. |
-| `PhonemizeSlots` | `2` | Active slots for `/tsbk/audio/phonemize` across all clients. `1` processes requests sequentially; lower values also give one slot. |
+| `ForcePiperToCpu` | `true` | Controls whether Piper is restricted to CPU execution. `true` keeps Piper on the CPU, leaving GPU resources available for OpenVoice cloning. `false` allows GPU speech synthesis in a GPU-enabled build. |
+| `PhonemizeSlots` | `2` | Active slots for `/tsbk/audio/phonemize` across all clients. Multiple slots allow concurrent text analysis, but native eSpeak operations remain serialized. `1` processes requests sequentially; lower values also give one slot. |
 | `PhonemizeQueueLimit` | `0` | Waiting requests for `/tsbk/audio/phonemize` across clients. With `16` and two active slots, new requests receive HTTP `429` when 2 are running and 16 are waiting. `0` or less disables the limit. |
 | `SynthesisQueueLimit` | `0` | Waiting requests across both speech endpoints, e.g. `64` allows 64 waiting requests. New requests needing to wait return HTTP `429` if the queue is full. `0` or less disables the limit. |
 
@@ -1290,8 +1290,8 @@ Each profile uses the same fields.
 | `ExecutionMode` | `"Sequential"` | `"Sequential"` | ONNX graph execution mode. `"Parallel"` allows independent nodes to run in parallel on providers that support it. Sequential mode is the tested choice for Piper and OpenVoice. |
 | `IntraOpNumThreads` | `4` | `1` | Threads used within a single graph node. `0` lets ONNX Runtime choose. The CPU default balances request speed with concurrency. |
 | `InterOpNumThreads` | `1` | `1` | Thread budget across nodes. Higher values mainly affect parallel graph execution and can add contention. `0` lets ONNX Runtime choose. |
-| `EnableMemoryPattern` | `true` | `true` | Reuses a memory allocation plan for compatible input shapes. `false` disables this optimization. DirectML always disables it for GPU sessions. |
-| `EnableCpuMemArena` | `true` | `false` | Lets ONNX Runtime reuse CPU memory for tensors. `false` disables its arena. Tsubaki manages its C# buffers separately. |
+| `EnableMemoryPattern` | `true` | `true` | Reuses a memory allocation plan for compatible input shapes to reduce allocation overhead. `false` disables this optimization and can be used for diagnostic comparisons. DirectML always disables it for GPU sessions. |
+| `EnableCpuMemArena` | `true` | `false` | Lets ONNX Runtime reuse CPU memory for tensors to reduce repeated allocations. `false` disables its arena; compare both values when investigating memory use and allocation overhead. Tsubaki manages its C# buffers separately. |
 
 Thread counts are capped by the available logical processors. DirectML and WebGPU run the graph sequentially within each session and can run several pooled sessions concurrently.
 
