@@ -220,14 +220,14 @@ Both speech endpoints accept these fields. Only `input` is required; see the `vo
 
 | Field | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
-| `model` | string | Active Piper model | Compatibility-only model selector. Use `"tts-1"`; both routes ignore the name and always use the loaded Piper model. |
-| `input` | string | Required | Text to synthesize. Supply nonempty text, for example `"Hello world."`. |
-| `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). Use `"piper_base"` for Piper or `"alloy"` for the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
-| `response_format` | string | [`DefaultResponseFormat`](#api-settings) (validated) | Selects a supported [audio format or response representation](#audio-formats). Omitted or unrecognized formats use the startup-validated default. Use `"wav"` without LAME; explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
-| `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Control the sound with voice selection, server defaults, or Tsubaki request parameters. |
-| `speed` | float | `1.0` | Controls speech speed from `0.25` to `4.0`. At `1.0`, the model's normal speed is unchanged. Use `0.9` for slower speech or `1.2` for faster speech. |
+| `model` | string | Active Piper model | Compatibility-only model selector (for example, `"tts-1"`). Both routes ignore the name and use the loaded Piper model. |
+| `input` | string | Required | Text to synthesize, for example `"Hello world."`. Nonempty text is required. |
+| `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). `"piper_base"` selects the base Piper voice without cloning; `"alloy"` selects the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
+| `response_format` | string | [`DefaultResponseFormat`](#api-settings) (validated) | Selects a supported [audio format or response representation](#audio-formats). Omitted or unrecognized formats use the startup-validated default. WAV works without LAME; explicit requests for MP3 or Base64 JSON return HTTP `503` without LAME. See [format defaults and limits](#api-settings). |
+| `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Voice selection, server defaults, and Tsubaki request parameters provide sound controls instead. |
+| `speed` | float | `1.0` | Controls speech speed from `0.25` to `4.0`. At `1.0`, the model's normal speed is unchanged. For example, `0.9` slows speech and `1.2` speeds it up. |
 | `stream_format` | string | `"audio"` | Selects response framing, independently of delivery timing. `"audio"` uses the normal binary audio or JSON body; `"sse"` wraps it in Server-Sent Events. Unrecognized values use `"audio"`. |
-| `stream` | bool | [`EnableStreaming`](#streaming-settings) | Controls delivery timing (Tsubaki extension). Use `true` to start delivery during synthesis for streamable formats, or `false` to wait for completion. WAV always waits for completion. See [streaming settings](#streaming-settings). |
+| `stream` | bool | [`EnableStreaming`](#streaming-settings) | Controls delivery timing (Tsubaki extension). `true` starts delivery during synthesis for streamable formats; `false` waits for completion. WAV always waits for completion. See [streaming settings](#streaming-settings). |
 
 #### Audio Formats
 
@@ -340,11 +340,11 @@ On `/tsbk/audio/speech`, omit a field or send `null` to inherit the correspondin
 
 | Parameter | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
-| `equalizer` | string[] | `DefaultEqualizer` | Selects an ordered list of [playback profiles](#available-equalizer-profiles). Only the first 16 entries count; unknown IDs are skipped. Use `["handset-class-device"]` for a phone speaker or `[]` to bypass EQ. A nonempty list with no recognized profile inherits the server preset. |
-| `effect` | string | `DefaultEffect` | Selects a [character effect](#available-effects). Try `"Telephone"` for a narrow telephone sound; `"None"` bypasses the configured effect for this request. |
-| `effect_intensity` | float | `DefaultIntensity` | Controls the selected character effect from `0.0` (off) to `1.0` (full strength). Try `0.5` for a milder effect. |
-| `environment` | string | `DefaultEnvironment` | Selects a [spatial environment](#available-environments). Try `"LivingRoom"` for soft reflections or `"None"` to bypass this layer. |
-| `environment_intensity` | float | `DefaultEnvironmentIntensity` | Controls room strength from `0.0` (off) to `1.0` (full strength). Try `0.25` for subtle reflections. |
+| `equalizer` | string[] | `DefaultEqualizer` | Selects an ordered list of [playback profiles](#available-equalizer-profiles). Only the first 16 entries count; unknown IDs are skipped. `["handset-class-device"]` adds phone-speaker coloration; `[]` bypasses EQ. A nonempty list with no recognized profile inherits the server preset. |
+| `effect` | string | `DefaultEffect` | Selects a [character effect](#available-effects). For example, `"Telephone"` adds a narrow telephone sound; `"None"` bypasses the configured effect for this request. |
+| `effect_intensity` | float | `DefaultIntensity` | Controls the selected character effect from `0.0` (off) to `1.0` (full strength). A value of `0.5` gives a milder effect. |
+| `environment` | string | `DefaultEnvironment` | Selects a [spatial environment](#available-environments). For example, `"LivingRoom"` adds soft reflections; `"None"` bypasses this layer. |
+| `environment_intensity` | float | `DefaultEnvironmentIntensity` | Controls room strength from `0.0` (off) to `1.0` (full strength). A lower intensity such as `0.25` gives subtler reflections. |
 | `extend_reverb_tail` | bool | `ExtendReverbTailOnFinish` | Controls the active environment's [reverb tail after speech](#reverb-tail-extension). `true` allows the remaining reflections to decay, which may increase audio duration; `false` omits the extra tail and may cut off audible reflections. Applies only to active environments, not character effects. |
 
 ### Synthesis Parameters
@@ -353,13 +353,13 @@ Noise defaults come from the active Piper model's JSON configuration. The other 
 
 | Parameter | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
-| `samplerate` | int | [`DefaultSampleRate`](#defaultsamplerate) | Sets the output rate in Hz. Use `24000` for 24 kHz PCM or `0` for the normal model/codec rate. Other values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats); `null` inherits the server rate. |
-| `early_split` | bool | [`EarlySplit`](#text-processing) | Enables one conservative first-clause split to reduce time to first audio. Set `false` to avoid this extra split when first-sentence intonation matters; later chunks follow the normal sentence and length rules. |
-| `language` | string | Automatic routing | Forces [pronunciation rules](#cross-language-pronunciation) for a language or eSpeak dialect without changing the selected voice. Use `"uk"` for Ukrainian, `"fr-ca"` for Canadian French, or `"auto"` for configured automatic routing. |
-| `pitch` | float | [`DefaultPitch`](#defaultpitch) | Controls pitch from `0.5` to `2.0`. Try `0.9` for a lower voice, `1.1` for a higher voice, or `1.0` for the original pitch. |
-| `volume` | float | [`DefaultVolume`](#defaultvolume) | Controls output gain from `0.0` to `4.0`. Use `0.0` to mute or `1.0` for unscaled volume. The server boost and final peak protection still apply. |
-| `noise_scale` | float | `inference.noise_scale` | Controls pronunciation and intonation variation from `0.0` to `1.0`. Try a lower value such as `0.5` for less variation; `null` uses the model value (`0.667` in the [configured fallback model's JSON](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json)). |
-| `noise_w` | float | `inference.noise_w` | Controls phoneme duration and rhythm variation from `0.0` to `1.0`. Try `0.5` for less variation; `null` uses the model value (`0.8` in the configured fallback model's JSON). |
+| `samplerate` | int | [`DefaultSampleRate`](#defaultsamplerate) | Sets the output rate in Hz. For example, `24000` produces 24 kHz PCM; `0` restores the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats); `null` inherits the server rate. |
+| `early_split` | bool | [`EarlySplit`](#text-processing) | Controls an optional first-clause split. `true` can reduce time to first audio; `false` leaves the first sentence to the normal sentence and length rules. Later chunks follow those rules in either mode. |
+| `language` | string | Automatic routing | Forces [pronunciation rules](#cross-language-pronunciation) for a language or eSpeak dialect without changing the selected voice. `"uk"` selects Ukrainian pronunciation, `"fr-ca"` selects Canadian French, and `"auto"` restores configured automatic routing. |
+| `pitch` | float | [`DefaultPitch`](#defaultpitch) | Controls pitch from `0.5` to `2.0`. For example, `0.9` lowers pitch and `1.1` raises it; `1.0` preserves the original pitch. |
+| `volume` | float | [`DefaultVolume`](#defaultvolume) | Controls output gain from `0.0` to `4.0`. `0.0` mutes the output; `1.0` applies no extra volume gain. The server boost and final peak protection still apply. |
+| `noise_scale` | float | `inference.noise_scale` | Controls pronunciation and intonation variation from `0.0` to `1.0`. Lower values (for example, `0.5`) reduce variation; `null` uses the model value (`0.667` in the [configured fallback model's JSON](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json)). |
+| `noise_w` | float | `inference.noise_w` | Controls phoneme duration and rhythm variation from `0.0` to `1.0`. Lower values (for example, `0.5`) reduce variation; `null` uses the model value (`0.8` in the configured fallback model's JSON). |
 
 ### Cloning Parameters
 
@@ -367,9 +367,9 @@ Choose a [loaded voice](#adding-a-voice) other than `"piper_base"` to use these 
 
 | Parameter | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
-| `clone_intensity` | float | `CloneIntensity` | Controls the blend between the base and target voice. Use `0.0` to skip cloning, `0.5` for an even blend, or `1.0` for the target voice. Values up to `2.0` can exaggerate its character. |
-| `tone_temperature` | float | `ToneTemperature` | Controls OpenVoice variation (`tau`) from `0.1` to `2.0`. Try `0.5` if the voice warbles; the effect depends on the converter model. |
-| `low_pass_q_factor` | float | [`LowPassQFactor`](#lowpassqfactor) | Shapes the cloned voice's [low-pass filter response](#lowpassqfactor) when enabled (range `0.1`–`1.0`). Use `0.577` for a gradual roll-off or `0.707` for a flatter passband. |
+| `clone_intensity` | float | `CloneIntensity` | Controls the blend between the base and target voice fingerprints. `0.0` skips cloning, `0.5` blends the fingerprints midway, and `1.0` uses the target fingerprint. Values above `1.0` up to `2.0` can exaggerate the target voice's character. |
+| `tone_temperature` | float | `ToneTemperature` | Controls OpenVoice variation (`tau`) from `0.1` to `2.0`. A lower value such as `0.5` may reduce warbling; the effect depends on the converter model. |
+| `low_pass_q_factor` | float | [`LowPassQFactor`](#lowpassqfactor) | Shapes the cloned voice's [low-pass filter response](#lowpassqfactor) when enabled (range `0.1`–`1.0`). `0.577` attenuates more near the cutoff; `0.707` preserves a flatter passband. |
 
 ---
 
@@ -408,9 +408,9 @@ For an SSE client, add both fields.
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `EnableStreaming` | `true` | Controls default delivery timing. Set `false` for clients that need a complete response. A request's `stream` takes precedence; WAV always waits for completion. |
-| `FlushAfterEachSentence` | `true` | Controls whether encoded data is flushed after each internal chunk, including the first [early split](#text-processing). Set `false` to reduce forced flushes at boundaries; this may delay playback. |
-| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. Try `4` to send smaller amounts more often. An end-of-chunk flush may send less. `0` uses a minimum-sized buffer. |
+| `EnableStreaming` | `true` | Controls default delivery timing. `false` buffers the audio until synthesis finishes. A request's `stream` takes precedence; WAV always waits for completion. |
+| `FlushAfterEachSentence` | `true` | Controls whether encoded data is flushed after each internal chunk, including the first [early split](#text-processing). `false` reduces forced flushes at boundaries, which may delay playback. |
+| `MinChunkSizeKb` | `8` | Sets the target encoded audio buffer size in KiB. A smaller target such as `4` can send smaller amounts more often. An end-of-chunk flush may send less. `0` uses a minimum-sized buffer. |
 
 ---
 
@@ -487,10 +487,10 @@ Use `ClonerSettings` in `appsettings.json` to control voice loading and default 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `EnableCloning` | `true` | Controls whether OpenVoice and the voices in `Voices/` are initialized at startup. Set `false` for Piper only; this skips OpenVoice downloads, loading, and fingerprint processing. |
-| `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. Set `true` to use free [global cloning slots](#resource-management) for several chunks in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
-| `CloneIntensity` | `1.0` | Controls the blend between the base and target voice. Use `0.5` for an even blend, `0.0` to skip cloning, or `1.0` for the target voice. Values above `1.0` up to `2.0` exaggerate the difference from Piper. |
-| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. Try `0.5` if a clone warbles. Higher values can add variation or artifacts depending on the model. `1.0` is standard OpenVoice behavior. |
+| `EnableCloning` | `true` | Controls whether OpenVoice and the voices in `Voices/` are initialized at startup. `false` runs Piper only, skipping OpenVoice downloads, loading, and fingerprint processing. |
+| `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. `true` lets multiple chunks use free [global cloning slots](#resource-management) in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
+| `CloneIntensity` | `1.0` | Sets the default blend between the base and target voice fingerprints. `0.0` skips cloning, `0.5` blends the fingerprints midway, and `1.0` uses the target fingerprint. Values above `1.0` up to `2.0` can exaggerate the target voice's character. |
+| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. A lower value such as `0.5` may reduce warbling. Higher values can add variation or artifacts depending on the model. `1.0` is standard OpenVoice behavior. |
 | `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
 
 ### Cloned Voice Volume
@@ -580,14 +580,14 @@ Tsubaki loads one Piper model and its JSON configuration at startup. Choose a fo
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `ModelDirectory` | `"Model"` | Selects the directory searched for Piper model and configuration files. Use `"Models/Piper"` after [creating that directory and placing a matching pair there](#option-b--change-directory). Relative paths start at the executable directory. |
-| `ExactModelFilePath` | `""` | Selects the exact ONNX file when both exact paths are nonempty. For example, `"Models/Piper/en_US-lessac-medium.onnx"` after placing the [Lessac pair there](#option-c--exact-file-paths-advanced). Leave both exact paths empty for directory discovery. |
-| `ExactConfigFilePath` | `""` | Selects the matching JSON for `ExactModelFilePath`. For the Lessac example, use `"Models/Piper/en_US-lessac-medium.onnx.json"`. Both exact files must exist. |
-| `FallbackModelUrl` | [`hfc_female` ONNX](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx) | Sets the direct download URL for the [fallback model](#fallback-model-settings). Change both URLs together to use another compatible eSpeak Piper voice. |
-| `FallbackConfigUrl` | [`hfc_female` JSON](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json) | Sets the direct download URL for the fallback model's matching JSON. Both URLs are required for downloads; set either to `""` to disable fallback downloads. |
-| `AutoDownloadFallbackModel` | `false` | Controls whether missing fallback files are downloaded without asking. Set `true` for unattended services when downloads are allowed. With `false`, interactive launches ask for permission. Docker enables it. |
-| `DownloadTimeoutSeconds` | `180` | Sets the timeout in seconds for download response headers or body inactivity for Piper fallback and OpenVoice files. Try `300` on a slow connection; `0` or less disables it. |
-| `Speaker` | `""` | Selects one speaker in a multi-speaker Piper model. Copy a key from the loaded model's `speaker_id_map`. For example, if the map contains `"3922": 0`, set `"Speaker": "3922"`, not `0`. Empty or invalid values select a valid `default_speaker_id`, then the lowest valid mapped ID, then `0`. Single-speaker models ignore it. |
+| `ModelDirectory` | `"Model"` | Selects the directory searched for Piper model and configuration files. For example, `"Models/Piper"` selects an [alternative directory containing a matching pair](#option-b--change-directory). Relative paths start at the executable directory. |
+| `ExactModelFilePath` | `""` | Selects the exact ONNX file when both exact paths are nonempty. For example, `"Models/Piper/en_US-lessac-medium.onnx"` after placing the [Lessac pair there](#option-c--exact-file-paths-advanced). If either path is empty, directory discovery is used instead. |
+| `ExactConfigFilePath` | `""` | Selects the matching JSON for `ExactModelFilePath`, for example `"Models/Piper/en_US-lessac-medium.onnx.json"`. Both exact files must exist. |
+| `FallbackModelUrl` | [`hfc_female` ONNX](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx) | Sets the direct download URL for the [fallback model](#fallback-model-settings). Both URLs must point to matching files when selecting another compatible eSpeak Piper voice. |
+| `FallbackConfigUrl` | [`hfc_female` JSON](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json) | Sets the direct download URL for the fallback model's matching JSON. Both URLs are required for downloads; an empty value (`""`) for either disables fallback downloads. |
+| `AutoDownloadFallbackModel` | `false` | Controls whether missing fallback files are downloaded without asking. `true` permits automatic downloads for unattended services. With `false`, interactive launches ask for permission. Docker enables it. |
+| `DownloadTimeoutSeconds` | `180` | Sets the timeout in seconds for download response headers or body inactivity for Piper fallback and OpenVoice files. A longer timeout such as `300` allows more time on a slow connection; `0` or less disables it. |
+| `Speaker` | `""` | Selects one speaker in a multi-speaker Piper model. The value is a key from the loaded model's `speaker_id_map`, not the numeric ID. For example, a map entry `"3922": 0` corresponds to `"Speaker": "3922"`. Empty or invalid values select a valid `default_speaker_id`, then the lowest valid mapped ID, then `0`. Single-speaker models ignore it. |
 
 #### Option A — Out of the Box (Recommended)
 
@@ -651,12 +651,12 @@ Both speech routes inherit `EffectsSettings` if the client does not specify a so
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `EnableGlobalEffects` | `true` | Controls all three sound layers (equalizer, character effect, environment) and their reverb tails. Set `false` to bypass them for every client, even when a request asks for effects. Pitch, gain, volume, resampling, and low-pass filtering still work. |
-| `DefaultEqualizer` | `[]` | Sets the default ordered [playback profiles](#available-equalizer-profiles) for requests without an EQ override. Set `["handset-class-device"]` for phone-speaker coloration or `["telephony-class-application"]` for telephone-line bandwidth. Only the first 16 entries count; unknown IDs are skipped. `[]` or `null` disables the preset. A recognized request list replaces rather than appends to the preset; `[]` bypasses it. The dashboard sends `[]` when no profiles are selected. |
-| `DefaultEffect` | `"None"` | Sets the default [character effect](#available-effects). With global effects enabled, setting `"Telephone"` applies telephone coloration to all speech requests unless a Tsubaki request overrides it. Use `"LoFiTape"` for cassette coloration (combine with the handset profile and `"LivingRoom"` for playback in a room). `"None"` disables only the default character effect. |
-| `DefaultIntensity` | `1.0` | Controls the default strength of an active character effect, from `0.0` (off) to `1.0` (full strength). If you select `"Telephone"`, set `0.8` for a less pronounced effect. Has no effect when no character effect is selected. |
-| `DefaultEnvironment` | `"None"` | Sets the default [spatial environment](#available-environments) for requests without an override. With global effects enabled, set `"LivingRoom"` for soft reflections on those requests or `"ConcreteHall"` for longer reverb. `"None"` disables only the default environment. |
-| `DefaultEnvironmentIntensity` | `0.25` | Controls the default room strength from `0.0` (off) to `1.0` (full strength). If an environment is selected, set `0.1` for subtler reflections. Has no effect when no environment is selected. |
+| `EnableGlobalEffects` | `true` | Controls all three sound layers (equalizer, character effect, environment) and their reverb tails. `false` bypasses them for every client, even when a request asks for effects. Pitch, gain, volume, resampling, and low-pass filtering still work. |
+| `DefaultEqualizer` | `[]` | Sets the default ordered [playback profiles](#available-equalizer-profiles) for requests without an EQ override. For example, `["handset-class-device"]` adds phone-speaker coloration and `["telephony-class-application"]` limits bandwidth to a telephone-line range. Only the first 16 entries count; unknown IDs are skipped. `[]` or `null` disables the preset. A recognized request list replaces rather than appends to the preset; `[]` bypasses it. The dashboard sends `[]` when no profiles are selected. |
+| `DefaultEffect` | `"None"` | Sets the default [character effect](#available-effects). With global effects enabled, setting `"Telephone"` applies telephone coloration to all speech requests unless a Tsubaki request overrides it. `"LoFiTape"` adds cassette coloration; it can be combined with the handset profile and `"LivingRoom"` to simulate playback in a room. `"None"` disables only the default character effect. |
+| `DefaultIntensity` | `1.0` | Controls the default strength of an active character effect, from `0.0` (off) to `1.0` (full strength). For example, an active `"Telephone"` effect is less pronounced at `0.8` than at `1.0`. Has no effect when no character effect is selected. |
+| `DefaultEnvironment` | `"None"` | Sets the default [spatial environment](#available-environments) for requests without an override. With global effects enabled, setting `"LivingRoom"` adds soft reflections to those requests, while `"ConcreteHall"` adds longer reverb. `"None"` disables only the default environment. |
+| `DefaultEnvironmentIntensity` | `0.25` | Controls the default room strength from `0.0` (off) to `1.0` (full strength). If an environment is selected, `0.1` produces subtler reflections than `0.25`. Has no effect when no environment is selected. |
 | `ExtendReverbTailOnFinish` | `true` | Sets the default for [reverb tail extension](#reverb-tail-extension). `true` allows spatial reflections to decay after speech, potentially increasing audio duration; `false` omits the extra tail and may cut off audible reflections. The request field `extend_reverb_tail` overrides this setting. |
 | `ReverbTailSilenceFloor` | `0.005` | Sets the linear peak amplitude threshold below which the spatial tail can end (`0.0`–`1.0`, server only). The default is about −46 dBFS. A higher value such as `0.01` can end the fade sooner; a lower value such as `0.001` lets quieter reflections continue. `0.0` allows the tail to run to the environment's time limit. |
 
@@ -686,13 +686,13 @@ Use `DspSettings` in `appsettings.json` to set pitch, loudness, and output rate 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| <a name="defaultsamplerate"></a>`DefaultSampleRate` | `0` | Sets the default output sample rate in Hz. Use `24000` for a client that expects 24 kHz PCM, or `0` for the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats). Send `"samplerate": 0` to restore the normal rate for one request. |
-| `EnableLowPassFilter` | `true` | Controls the filter used to reduce high-frequency artifacts from cloning. Set `false` to hear the unfiltered clone. |
-| `LowPassCutoffFrequency` | `11000.0` | Sets the low-pass cutoff frequency in Hz for cloned speech. Try `7500` to soften more high-frequency noise. The value must be positive. |
-| <a name="lowpassqfactor"></a>`LowPassQFactor` | `0.577` | Shapes the cutoff response of the low-pass filter. `0.577` (Bessel) gives a smooth, gradual roll-off without a resonant peak; `0.707` (Butterworth) keeps more energy below the cutoff and rolls off more sharply, which may leave more high-frequency artifacts audible. The difference is subtle; compare the same cloned sample, especially metallic high-frequency noise. Range `0.1`–`1.0`. Request field `low_pass_q_factor`. |
-| <a name="defaultpitch"></a>`DefaultPitch` | `1.0` | Sets the default pitch multiplier. Try `0.9` for a slightly lower voice; `1.0` preserves the original pitch. The limits `0.5` and `2.0` shift the voice down and up one octave. Request field `pitch`. |
-| <a name="defaultvolume"></a>`DefaultVolume` | `1.0` | Sets the default output volume multiplier, independently of `VolumeBoosterDb`. At `1.0` no extra volume gain is applied; use `0.0` to mute, `0.5` for about −6 dB, `2.0` for about +6 dB, or `4.0` for about +12 dB before the fixed boost and peak protection. Request field `volume`. |
-| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Sets baseline output gain in dB, including requests with their own `volume`. The shipped `8.0` compensates for quiet output; `0` disables this correction. Server only; use `volume` for individual requests. |
+| <a name="defaultsamplerate"></a>`DefaultSampleRate` | `0` | Sets the default output sample rate in Hz. For example, `24000` suits a client expecting 24 kHz PCM; `0` retains the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats). A Tsubaki request with `"samplerate": 0` restores the normal rate for that request. |
+| `EnableLowPassFilter` | `true` | Controls the filter used to reduce high-frequency artifacts from cloning. `false` leaves the cloned voice without this filter. |
+| `LowPassCutoffFrequency` | `11000.0` | Sets the low-pass cutoff frequency in Hz for cloned speech. A lower cutoff such as `7500` attenuates more high-frequency detail, which can reduce noise but also soften the voice. The value must be positive. |
+| <a name="lowpassqfactor"></a>`LowPassQFactor` | `0.577` | Shapes the cutoff response of the low-pass filter. `0.577` (Bessel) gives a smooth response without a resonant peak; `0.707` (Butterworth) keeps more energy below the cutoff and has a sharper transition near it, which may leave more high-frequency artifacts audible. The difference can be subtle, especially when comparing the same cloned sample for metallic high-frequency noise. Range `0.1`–`1.0`. Request field `low_pass_q_factor`. |
+| <a name="defaultpitch"></a>`DefaultPitch` | `1.0` | Sets the default pitch multiplier. For example, `0.9` lowers pitch slightly; `1.0` preserves the original pitch. The limits `0.5` and `2.0` shift the voice down and up one octave. Request field `pitch`. |
+| <a name="defaultvolume"></a>`DefaultVolume` | `1.0` | Sets the default output volume multiplier, independently of `VolumeBoosterDb`. `1.0` applies no extra volume gain; `0.0` mutes, `0.5` gives about −6 dB, `2.0` about +6 dB, and `4.0` about +12 dB before the fixed boost and peak protection. Request field `volume`. |
+| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Sets baseline output gain in dB, including requests with their own `volume`. The shipped `8.0` compensates for quiet output; `0` disables this correction. Server only; the `volume` request field adjusts the volume multiplier, not the fixed boost. |
 
 ---
 
@@ -905,7 +905,7 @@ Use `Kestrel` to choose the listening address and port. The shipped address allo
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `Endpoints.Http.Url` | `"http://+:5045"` | Sets the listening address and port. `"http://+:5045"` listens on every interface; use `"http://127.0.0.1:5045"` for this machine only. Update client URLs if you change the port. |
+| `Endpoints.Http.Url` | `"http://+:5045"` | Sets the listening address and port. `"http://+:5045"` listens on every interface; `"http://127.0.0.1:5045"` restricts access to this machine. A change of port also requires updating client URLs. |
 
 #### Dashboard Startup
 
@@ -919,7 +919,7 @@ Use `Kestrel` to choose the listening address and port. The shipped address allo
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `OpenBrowserOnStart` | `true` | Controls automatic dashboard opening after startup. Set `false` for services or manual opening. Linux skips opening without a graphical session. Docker sets it to `false`. |
+| `OpenBrowserOnStart` | `true` | Controls automatic dashboard opening after startup. `false` leaves dashboard opening to the user, which is useful for unattended services. Linux skips opening without a graphical session. Docker sets it to `false`. |
 
 #### Browser Origins
 
@@ -948,8 +948,8 @@ Use `Kestrel` to choose the listening address and port. The shipped address allo
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `AllowAnyOrigin` | `true` | Controls whether any browser origin may access the server. Set `false` to restrict cross-origin browser access to `AllowedOrigins`. |
-| `AllowedOrigins` | List in the example | Lists permitted browser origins when `AllowAnyOrigin` is `false`. Use `["http://localhost:3000"]` for one frontend. Match scheme, hostname, and port. An explicit `[]` permits no cross-origin browser requests in this mode. |
+| `AllowAnyOrigin` | `true` | Controls whether any browser origin may access the server. `false` restricts cross-origin browser access to `AllowedOrigins`. |
+| `AllowedOrigins` | List in the example | Lists permitted browser origins when `AllowAnyOrigin` is `false`. For example, `["http://localhost:3000"]` permits one frontend with that exact scheme, hostname, and port. An explicit `[]` permits no cross-origin browser requests in this mode. |
 
 ### API Settings
 
@@ -964,8 +964,8 @@ Use `ApiSettings` to choose a format for clients that omit `response_format` and
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `DefaultResponseFormat` | `"mp3"` | Sets the output format for clients that omit `response_format` or send an unrecognized value. Choose `"wav"` for buffered audio without LAME or `"opus"` for streamable Opus. Invalid or unavailable defaults fall back to WAV at startup. An explicit [supported format](#audio-formats) takes precedence; `mp3` or `b64_json` without LAME returns HTTP `503`. Retry with another available format. |
-| `MaxTextLength` | `0` | Limits total accepted input for synthesis and phonemization, in complete Unicode text elements (graphemes). Set `2000` to truncate after at most 2,000 graphemes without breaking combined emoji. `0` or less disables the limit (suitable for trusted personal use). |
+| `DefaultResponseFormat` | `"mp3"` | Sets the output format for clients that omit `response_format` or send an unrecognized value. For example, `"wav"` selects buffered audio without LAME, while `"opus"` selects streamable Opus. Invalid or unavailable defaults fall back to WAV at startup. An explicit [supported format](#audio-formats) takes precedence; `mp3` or `b64_json` without LAME returns HTTP `503`. The client can retry with another available format. |
+| `MaxTextLength` | `0` | Limits total accepted input for synthesis and phonemization, in complete Unicode text elements (graphemes). For example, `2000` truncates after at most 2,000 graphemes without breaking combined emoji. `0` or less disables the limit (suitable for trusted personal use). |
 
 ---
 
@@ -996,9 +996,9 @@ Use `PhonemizerSettings` in `appsettings.json` to choose the languages Tsubaki s
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is always included. For an English model reading English and Ukrainian, try `["uk"]`. Keep the list short to reduce ambiguity. `[]` adds no candidates. |
-| `UseLanguageDetector` | `true` | Controls automatic language routing. With at least two distinct recognized languages, it uses Lingua; otherwise it uses model-language and script rules. Set `false` to use the model language unless a Tsubaki request supplies `language`. |
-| `ReadEmojis` | `true` | Controls whether supported emoji names are spoken in the model's language and dialect. Set `false` to skip emoji even inside technical text. |
+| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is always included. For an English model reading English and Ukrainian, `["uk"]` adds only Ukrainian to the model language. A shorter candidate list can reduce ambiguity. `[]` adds no candidates. |
+| `UseLanguageDetector` | `true` | Controls automatic language routing. With at least two distinct recognized languages, it uses Lingua; otherwise it uses model-language and script rules. `false` uses the model language unless a Tsubaki request supplies `language`. |
+| `ReadEmojis` | `true` | Controls whether supported emoji names are spoken in the model's language and dialect. `false` skips emoji even inside technical text. |
 
 Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"en-us"` and `"fr-ca"`. Lingua counts only recognized languages, with aliases and duplicates counted once. With detection enabled but no Lingua, compatible scripts use the model language and other scripts use letter hints and script defaults. In both automatic modes, Han routes to Mandarin and Hiragana/Katakana to Japanese.
 
@@ -1007,15 +1007,15 @@ Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"e
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `LocalWinnerProbabilityFloor` | `0.50` | Sets the minimum raw winner confidence (`>=`). Try `0.65` to require stronger independent local evidence. |
-| `LocalWinnerMarginFloor` | `0.08` | Sets the minimum raw winner confidence minus runner-up confidence (`>=`). Try `0.15` to reject closer contests. |
-| `ReliabilityProbabilityThreshold` | `0.50` | Sets the confidence gate for an ambiguous winner to supply neighboring technical context (raw confidence must be strictly greater than this value). Try `0.65` for stricter inheritance; it does not change the selected prose language. |
-| `MaxBonusMultiplier` | `0.60` | Sets the maximum model-language score bonus: `0.60` means up to ×1.6. Try `0.30` for a weaker preference, allowing more foreign switches. |
-| `BonusMinLetterCount` | `8` | Sets the maximum letter count for receiving the full model-language bonus. Try `12` to extend the full bonus to longer fragments. |
-| `BonusMaxLetterCount` | `32` | Sets the letter count at or above which the model-language bonus is zero; the bonus decreases linearly between the two limits. Try `40` to extend the bonus tail and sentence-override eligibility. |
-| `ForeignValidationMaxLetters` | `5` | Sets the maximum length for extra validation of foreign winners against the model's boosted score. Try `8` to check longer foreign fragments; `0` disables this check while the final scoring bonus remains active. |
-| `MixedLanguageOverrideThreshold` | `0.85` | Sets the minimum whole-sentence confidence for overriding an ambiguous compatible phrase. Try `0.90` for stricter overrides; above `1.0` disables them. |
-| `MinSentenceLengthForOverride` | `20` | Sets the minimum whole-sentence letter count before sentence context is evaluated. Try `30` to require longer context, or `15` to allow shorter sentences to influence ambiguous fragments. |
+| `LocalWinnerProbabilityFloor` | `0.50` | Sets the minimum raw winner confidence (`>=`). Raising the floor to `0.65`, for example, requires stronger independent local evidence. |
+| `LocalWinnerMarginFloor` | `0.08` | Sets the minimum raw winner confidence minus runner-up confidence (`>=`). A higher floor such as `0.15` rejects closer contests. |
+| `ReliabilityProbabilityThreshold` | `0.50` | Sets the confidence gate for an ambiguous winner to supply neighboring technical context (raw confidence must be strictly greater than this value). A higher threshold such as `0.65` requires stronger evidence for inheritance; it does not change the selected prose language. |
+| `MaxBonusMultiplier` | `0.60` | Sets the maximum model-language score bonus: `0.60` means up to ×1.6. A lower bonus such as `0.30` weakens the preference, allowing more foreign switches. |
+| `BonusMinLetterCount` | `8` | Sets the maximum letter count for receiving the full model-language bonus. A larger limit such as `12` extends the full bonus to longer fragments. |
+| `BonusMaxLetterCount` | `32` | Sets the letter count at or above which the model-language bonus is zero; the bonus decreases linearly between the two limits. A larger limit such as `40` extends the bonus tail and sentence-override eligibility. |
+| `ForeignValidationMaxLetters` | `5` | Sets the maximum length for extra validation of foreign winners against the model's boosted score. A higher limit such as `8` also checks longer foreign fragments; `0` disables this check while the final scoring bonus remains active. |
+| `MixedLanguageOverrideThreshold` | `0.85` | Sets the minimum whole-sentence confidence for overriding an ambiguous compatible phrase. A higher threshold such as `0.90` makes overrides stricter; above `1.0` disables them. |
+| `MinSentenceLengthForOverride` | `20` | Sets the minimum whole-sentence letter count before sentence context is evaluated. For example, `30` requires longer context, whereas `15` permits shorter sentences to influence ambiguous fragments. |
 
 Ordinary text around technical spans shares one analysis phrase until punctuation, quotes, or a script change separates it. Technical syntax adds no statistical votes.
 
@@ -1071,9 +1071,9 @@ A script does not uniquely identify a language. Without statistical comparison, 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `MaxChunkLength` | `200` | Sets the emergency chunk length for unusually long sentences, in graphemes. Use `150` for shorter chunks. Tsubaki prefers natural pauses or word boundaries, and preserves technical and phonetic units where possible; indivisible units may exceed the target. Values below `1` use `200`. |
-| `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. Set `false` to avoid changing first-sentence rhythm with this extra split, especially for buffered output. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
-| `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. Try `0.15` for quicker transitions or `0` for no added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
+| `MaxChunkLength` | `200` | Sets the emergency chunk length for unusually long sentences, in graphemes. A smaller target such as `150` favors shorter emergency chunks. Tsubaki prefers natural pauses or word boundaries, and preserves technical and phonetic units where possible; indivisible units may exceed the target. Values below `1` use `200`. |
+| `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. `false` avoids the extra split, which can be useful for preserving first-sentence rhythm in buffered output. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
+| `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. For example, `0.15` shortens transitions and `0` disables added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
 
 Tsubaki reads supported symbols by name in identifiers, URLs, emails, paths, and attached operators. Ordinary punctuation and numbers keep their normal reading. Symbol and emoji names follow the model's language and dialect even when a request specifies another language. [`ReadEmojis`](#language-detection-configuration) controls emoji reading. Unsupported emoji are skipped without losing nearby punctuation. Emoji do not trigger sentence breaks or language changes.
 
@@ -1181,14 +1181,14 @@ In `appsettings.json`, `HardwareSettings` sets the devices, active slots, and wa
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `MaxConcurrentGpuRequests` | `3` | Limits simultaneous GPU synthesis requests and, separately, GPU cloning chunks. Try `1` to reduce VRAM use with DirectML or WebGPU session pools; increasing their size requires more VRAM. CUDA uses shared sessions. Values below `1` give one slot. |
-| `MaxConcurrentCpuRequests` | `2` | Limits simultaneous CPU synthesis requests and, separately, CPU cloning chunks. Use `1` for one active CPU request. Positive values are capped by logical processors; `0` or less divides logical processors by [`IntraOpNumThreads`](#onnx-runtime-optimization), rounds down, and allows at least one slot. Automatic threads (`0`) give one automatic slot. |
-| `PiperGpuDeviceId` | `0` | Selects the GPU device for Piper when GPU execution is enabled. Use `0` for the first device, or `1` for the second if available. |
-| `OpenVoiceGpuDeviceId` | `0` | Selects the GPU device for OpenVoice cloning. Use `0` for the first device, or `1` for the second if available. See the WebGPU restriction below. |
-| `ForcePiperToCpu` | `true` | Controls whether Piper is restricted to CPU execution. Set `false` to allow GPU speech synthesis in a GPU-enabled build. OpenVoice can still use a GPU while Piper runs on CPU. |
-| `PhonemizeSlots` | `2` | Limits active requests for `/tsbk/audio/phonemize` across all clients. Set `1` to process them one at a time; values below `1` also give one slot. |
-| `PhonemizeQueueLimit` | `0` | Caps waiting requests for `/tsbk/audio/phonemize` across all clients. Set `16` to allow 16 waiting requests; with two active slots, a new request is rejected with HTTP `429` when 2 are running and 16 are waiting. `0` or less disables the queue limit. |
-| `SynthesisQueueLimit` | `0` | Caps waiting requests across both speech endpoints. Set `64` to allow up to 64 waiting requests; new requests that need to wait when the queue is full receive HTTP `429`. `0` or less disables the queue limit. |
+| `MaxConcurrentGpuRequests` | `3` | Limits simultaneous GPU synthesis requests and, separately, GPU cloning chunks. A limit of `1` can reduce VRAM use with DirectML or WebGPU session pools; increasing their size requires more VRAM. CUDA uses shared sessions. Values below `1` give one slot. |
+| `MaxConcurrentCpuRequests` | `2` | Limits simultaneous CPU synthesis requests and, separately, CPU cloning chunks. A limit of `1` permits one active CPU synthesis request. Positive values are capped by logical processors; `0` or less divides logical processors by [`IntraOpNumThreads`](#onnx-runtime-optimization), rounds down, and allows at least one slot. Automatic threads (`0`) give one automatic slot. |
+| `PiperGpuDeviceId` | `0` | Selects the GPU device for Piper when GPU execution is enabled. `0` selects the first device; `1` selects the second if available. |
+| `OpenVoiceGpuDeviceId` | `0` | Selects the GPU device for OpenVoice cloning. `0` selects the first device; `1` selects the second if available. See the WebGPU restriction below. |
+| `ForcePiperToCpu` | `true` | Controls whether Piper is restricted to CPU execution. `false` allows GPU speech synthesis in a GPU-enabled build. OpenVoice can still use a GPU while Piper runs on CPU. |
+| `PhonemizeSlots` | `2` | Limits active requests for `/tsbk/audio/phonemize` across all clients. `1` processes them one at a time; values below `1` also give one slot. |
+| `PhonemizeQueueLimit` | `0` | Caps waiting requests for `/tsbk/audio/phonemize` across all clients. For example, `16` allows up to 16 waiting requests; with two active slots, a new request is rejected with HTTP `429` when 2 are running and 16 are waiting. `0` or less disables the queue limit. |
+| `SynthesisQueueLimit` | `0` | Caps waiting requests across both speech endpoints. For example, `64` allows up to 64 waiting requests; new requests that need to wait when the queue is full receive HTTP `429`. `0` or less disables the queue limit. |
 
 Missing or invalid values for `PhonemizeSlots` and the two queue limits use the defaults above. [Per-IP limits](#per-ip-rate-limits) apply independently, even when both queues are uncapped.
 
@@ -1210,8 +1210,8 @@ Missing or invalid values for `PhonemizeSlots` and the two queue limits use the 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
 | `PermitLimit` | `20` | Requests allowed per IP in each group per window. For example, `10` allows ten per group before queuing. Must be positive. |
-| `WindowSeconds` | `10` | Duration of each fixed window. Set `60` to count requests per minute. Must be positive. |
-| `QueueLimit` | `5` | Caps excess requests waiting per IP and group for a new rate-limit window. Set `0` to reject excess requests immediately. A full queue returns HTTP `429`; negative values are invalid. |
+| `WindowSeconds` | `10` | Duration of each fixed window. A value of `60` gives a one-minute window. Must be positive. |
+| `QueueLimit` | `5` | Caps excess requests waiting per IP and group for a new rate-limit window. `0` rejects excess requests immediately. A full queue returns HTTP `429`; negative values are invalid. |
 
 ---
 
@@ -1241,9 +1241,9 @@ Missing or invalid values for `PhonemizeSlots` and the two queue limits use the 
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `EnableGraphOptimization` | `true` | Controls whether ONNX Runtime optimizes the model graph. Set `false` to compare an unoptimized session when investigating behavior. |
-| `Cpu` | CPU profile above | Sets the inference threading and memory profile for CPU execution. Adjust the fields below to trade individual request latency against concurrency. |
-| `Gpu` | GPU profile above | Sets the inference threading and memory profile for GPU execution. Adjust the fields below subject to provider requirements. |
+| `EnableGraphOptimization` | `true` | Controls whether ONNX Runtime optimizes the model graph. `false` disables graph optimization, which can be useful for diagnostic comparisons. |
+| `Cpu` | CPU profile above | Sets the inference threading and memory profile for CPU execution. The fields below control the trade-off between individual request latency and concurrency. |
+| `Gpu` | GPU profile above | Sets the inference threading and memory profile for GPU execution. The fields below are subject to provider requirements. |
 
 Each profile uses the same fields.
 
@@ -1252,8 +1252,8 @@ Each profile uses the same fields.
 | `ExecutionMode` | `"Sequential"` | `"Sequential"` | ONNX graph execution mode. `"Parallel"` allows independent nodes to run in parallel on providers that support it. Sequential mode is the tested choice for Piper and OpenVoice. |
 | `IntraOpNumThreads` | `4` | `1` | Threads used within a single graph node. `0` lets ONNX Runtime choose. The CPU default balances request speed with concurrency. |
 | `InterOpNumThreads` | `1` | `1` | Thread budget across nodes. Higher values mainly affect parallel graph execution and can add contention. `0` lets ONNX Runtime choose. |
-| `EnableMemoryPattern` | `true` | `true` | Reuses a memory allocation plan for compatible input shapes. Set `false` to skip this optimization. DirectML always disables it for GPU sessions. |
-| `EnableCpuMemArena` | `true` | `false` | Lets ONNX Runtime reuse CPU memory for tensors. Set `false` to disable its arena. Tsubaki manages its C# buffers separately. |
+| `EnableMemoryPattern` | `true` | `true` | Reuses a memory allocation plan for compatible input shapes. `false` disables this optimization. DirectML always disables it for GPU sessions. |
+| `EnableCpuMemArena` | `true` | `false` | Lets ONNX Runtime reuse CPU memory for tensors. `false` disables its arena. Tsubaki manages its C# buffers separately. |
 
 Thread counts are capped by the available logical processors. DirectML and WebGPU run the graph sequentially within each session and can run several pooled sessions concurrently.
 
