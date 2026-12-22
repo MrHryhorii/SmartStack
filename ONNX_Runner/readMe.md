@@ -1,5 +1,25 @@
 # Tsubaki TTS Engine v1.0.12
 
+[![C#](https://img.shields.io/badge/C%23-512BD4?style=flat)](https://learn.microsoft.com/dotnet/csharp/)
+[![.NET 10](https://img.shields.io/badge/.NET%2010-512BD4?style=flat)](https://dotnet.microsoft.com/)
+[![ASP.NET Core](https://img.shields.io/badge/ASP.NET%20Core-512BD4?style=flat)](https://dotnet.microsoft.com/apps/aspnet)
+[![JavaScript](https://img.shields.io/badge/JavaScript-9A6700?style=flat)](wwwroot/js)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-356A9A?style=flat)](https://github.com/microsoft/onnxruntime)
+[![Piper](https://img.shields.io/badge/Piper-465A72?style=flat)](https://github.com/rhasspy/piper)
+[![OpenVoice V2](https://img.shields.io/badge/OpenVoice%20V2-465A72?style=flat)](https://github.com/myshell-ai/OpenVoice)
+[![eSpeak NG](https://img.shields.io/badge/eSpeak%20NG-465A72?style=flat)](https://github.com/espeak-ng/espeak-ng)
+[![Lingua](https://img.shields.io/badge/Lingua-465A72?style=flat)](https://github.com/searchpioneer/lingua-dotnet)
+
+[![Local & Offline](https://img.shields.io/badge/Local%20%26%20Offline-267A68?style=flat)](#quick-start)
+[![OpenAI-compatible TTS](https://img.shields.io/badge/OpenAI--compatible%20TTS-267A68?style=flat)](#openai-api-compatibility)
+[![Voice Cloning](https://img.shields.io/badge/Voice%20Cloning-267A68?style=flat)](#voice-cloning-openvoice-v2)
+[![Multilingual](https://img.shields.io/badge/Multilingual-267A68?style=flat)](#cross-language-pronunciation)
+[![Real-Time Streaming](https://img.shields.io/badge/Real--Time%20Streaming-267A68?style=flat)](#real-time-streaming)
+[![Built-in Web UI](https://img.shields.io/badge/Built--in%20Web%20UI-267A68?style=flat)](#web-dashboard)
+[![Audio DSP](https://img.shields.io/badge/Audio%20DSP-267A68?style=flat)](#audio--dsp)
+[![CPU / GPU](https://img.shields.io/badge/CPU%20%2F%20GPU-465A72?style=flat)](#download)
+[![Windows / Linux](https://img.shields.io/badge/Windows%20%2F%20Linux-465A72?style=flat)](#download)
+
 **Tsubaki is an open-source local text-to-speech (TTS) engine with zero-shot voice cloning and an OpenAI-compatible API.**
 
 A Piper (VITS) model provides the base voice and its inventory of speech sounds. Tsubaki adds **interchangeable voices, cross-language pronunciation, and audio control** without replacing that model. Shape speech for a particular character, device, or environment.
