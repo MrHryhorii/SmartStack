@@ -35,18 +35,22 @@ internal static class ScriptOnlyLanguageChecks
             );
         }
 
-        yield return ("Script-only routing: null settings use the shared defaults", () =>
+        yield return ("Default routing: null settings use the shipped candidates", () =>
         {
             var detector = new MixedLanguagePhonemizer(null!, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance);
-            Require(Read(detector, EnglishSentence).All(token => token.DetectedLanguage == "en-us"),
-                "Null settings did not retain model/script routing.");
+            var configured = Create(new PhonemizerSettings { SupportedLanguages = ["en", "es", "fr"] });
+            Require(detector.DetectionLanguages.SequenceEqual(configured.DetectionLanguages) &&
+                Read(detector, EnglishSentence).Select(token => token.DetectedLanguage)
+                    .SequenceEqual(Read(configured, EnglishSentence).Select(token => token.DetectedLanguage)),
+                "Null settings did not retain the shipped language candidates.");
         }
         );
 
-        yield return ("Script-only routing: missing JSON candidates keep automatic script routing", () =>
+        yield return ("Default routing: missing JSON candidates keep automatic script routing", () =>
         {
             var settings = System.Text.Json.JsonSerializer.Deserialize<PhonemizerSettings>("{}")!;
-            Require(Read(Create(settings), "Слова").Single().DetectedLanguage == "uk",
+            Require(settings.SupportedLanguages.SequenceEqual(["en", "es", "fr"]) &&
+                Read(Create(settings), "Слова").Single().DetectedLanguage == "uk",
                 "An older configuration lost foreign-script fallback.");
         }
         );
@@ -89,7 +93,7 @@ internal static class ScriptOnlyLanguageChecks
         {
             yield return ($"Script-only routing: {Name}", () =>
             {
-                var tokens = Read(Create(new PhonemizerSettings(), Model), Input);
+                var tokens = Read(Create(new PhonemizerSettings { SupportedLanguages = [] }, Model), Input);
                 Require(tokens.All(token => token.DetectedLanguage == Language &&
                     token.IsReliable == Reliable), "The model/script route differs from its declared fixture.");
                 if (!Reliable)
@@ -104,6 +108,7 @@ internal static class ScriptOnlyLanguageChecks
         {
             var settings = new PhonemizerSettings
             {
+                SupportedLanguages = [],
                 LocalWinnerProbabilityFloor = 1.01,
                 LocalWinnerMarginFloor = 1.01,
                 ReliabilityProbabilityThreshold = 1.01,
@@ -118,7 +123,7 @@ internal static class ScriptOnlyLanguageChecks
         yield return ("Script-only routing: mixed scripts keep source and language boundaries", () =>
         {
             const string input = "English user_name, Їжак дані_значення, かな, 漢字.";
-            var tokens = Read(Create(new PhonemizerSettings()), input);
+            var tokens = Read(Create(new PhonemizerSettings { SupportedLanguages = [] }), input);
             foreach (var (Text, Language) in new[]
             {
                 (Text: "English", Language: "en-us"), (Text: "user_name", Language: "en-us"),
@@ -135,7 +140,7 @@ internal static class ScriptOnlyLanguageChecks
         yield return ("Script-only routing: technical spans keep the surrounding model dialect", () =>
         {
             const string input = "Dr. Morgan and J. R. R. Tolkien checked user_name before opening build_output.";
-            var tokens = Read(Create(new PhonemizerSettings(), "en-gb-x-rp"), input);
+            var tokens = Read(Create(new PhonemizerSettings { SupportedLanguages = [] }, "en-gb-x-rp"), input);
             Require(tokens.All(token => token.DetectedLanguage == "en-gb-x-rp"), "A technical span changed the model dialect.");
             Require(tokens.Where(token => token.IsTechnical).Select(token => token.Text)
                 .SequenceEqual(["user_name", "build_output"]), "Initials or prose were misclassified as technical syntax.");
@@ -144,7 +149,7 @@ internal static class ScriptOnlyLanguageChecks
 
         yield return ("Script-only routing: forced language overrides all script routes", () =>
         {
-            var tokens = Read(Create(new PhonemizerSettings()), "English user_name, Їжак, かな, 漢字.", "FR-CA");
+            var tokens = Read(Create(new PhonemizerSettings { SupportedLanguages = [] }), "English user_name, Їжак, かな, 漢字.", "FR-CA");
             Require(tokens.All(token => token.DetectedLanguage == "fr-ca" && token.IsReliable && token.Probability == 1.0),
                 "A script route overrode the explicitly requested language.");
         }
@@ -152,7 +157,7 @@ internal static class ScriptOnlyLanguageChecks
 
         yield return ("Script-only routing: forced base language inherits the model dialect", () =>
         {
-            var tokens = Read(Create(new PhonemizerSettings(), "en-gb-x-rp"), EnglishSentence, "en");
+            var tokens = Read(Create(new PhonemizerSettings { SupportedLanguages = [] }, "en-gb-x-rp"), EnglishSentence, "en");
             Require(tokens.All(token => token.DetectedLanguage == "en-gb-x-rp" && token.IsReliable),
                 "Removing Lingua changed forced-language dialect inheritance.");
         }
@@ -160,7 +165,7 @@ internal static class ScriptOnlyLanguageChecks
 
         yield return ("Script-only routing: explicit Japanese overrides Latin romaji routing", () =>
         {
-            var tokens = Read(Create(new PhonemizerSettings()), "watashi wa gakusei desu", "ja");
+            var tokens = Read(Create(new PhonemizerSettings { SupportedLanguages = [] }), "watashi wa gakusei desu", "ja");
             Require(tokens.All(token => token.DetectedLanguage == "ja" && token.IsReliable),
                 "An explicit Japanese request was replaced by Latin fallback.");
         }
@@ -175,7 +180,7 @@ internal static class ScriptOnlyLanguageChecks
                 PhonemeIdMap = new() { ["."] = [1] }
             };
             var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config,
-                Create(new PhonemizerSettings()));
+                Create(new PhonemizerSettings { SupportedLanguages = [] }));
             phonemizer.GetPhonemes("English user_name, Їжак, かな.");
             Require(bridge.Calls.Any(call => call.Voice == "en-us") &&
                 bridge.Calls.Any(call => call.Voice == "uk") &&
@@ -187,7 +192,7 @@ internal static class ScriptOnlyLanguageChecks
 
         yield return ("Script-only routing: candidate changes take effect after recreation", () =>
         {
-            var settings = new PhonemizerSettings();
+            var settings = new PhonemizerSettings { SupportedLanguages = [] };
             var detector = Create(settings);
             settings.SupportedLanguages = ["fr"];
             Require(Read(detector, "bonjour").Single().DetectedLanguage == "en-us",

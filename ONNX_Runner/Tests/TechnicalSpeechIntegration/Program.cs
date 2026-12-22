@@ -167,7 +167,7 @@ EmojiPronunciationChecks.Run(bridge, config, detector, adapter, Check);
 
 // The declared English model language keeps these routing fixtures independent of the
 // supplied Piper inventory. Both routes use that inventory and the same native dictionaries.
-var scriptOnlyDetector = new MixedLanguagePhonemizer(new PhonemizerSettings(),
+var scriptOnlyDetector = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [] },
     "en-us", NullLogger<MixedLanguagePhonemizer>.Instance, chunker);
 var scriptOnlyPhonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config, rules),
     config, scriptOnlyDetector, adapter);

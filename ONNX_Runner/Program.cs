@@ -144,8 +144,8 @@ if (responseFormatDefaults.Warning != null)
 }
 Console.WriteLine();
 var startupConfig = builder.Configuration.GetSection("StartupSettings").Get<StartupSettings>() ?? new StartupSettings();
-var corsConfig = builder.Configuration.GetSection("CorsSettings").Get<CorsSettings>() ?? new CorsSettings();
-var phonemizerConfig = builder.Configuration.GetSection("PhonemizerSettings").Get<PhonemizerSettings>() ?? new PhonemizerSettings();
+var corsConfig = CollectionSettingsReader.ReadCors(builder.Configuration);
+var phonemizerConfig = CollectionSettingsReader.ReadPhonemizer(builder.Configuration);
 var chunkerConfig = builder.Configuration.GetSection("ChunkerSettings").Get<ChunkerSettings>() ?? new ChunkerSettings();
 // Optional additions are merged into one immutable catalog before services are created.
 var chunkerRules = TextChunkerRules.LoadForApplication(

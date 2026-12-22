@@ -27,12 +27,12 @@ public class ModelSettings
     /// <summary>
     /// Direct download URL for the fallback Piper model used when no primary model can be loaded.
     /// </summary>
-    public string FallbackModelUrl { get; set; } = string.Empty;
+    public string FallbackModelUrl { get; set; } = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx";
 
     /// <summary>
     /// Direct download URL for the fallback Piper model configuration.
     /// </summary>
-    public string FallbackConfigUrl { get; set; } = string.Empty;
+    public string FallbackConfigUrl { get; set; } = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json";
 
     /// <summary>
     /// Downloads the fallback model without asking for console confirmation.

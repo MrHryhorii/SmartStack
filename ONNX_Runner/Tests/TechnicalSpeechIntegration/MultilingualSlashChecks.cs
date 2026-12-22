@@ -65,7 +65,7 @@ internal static class MultilingualSlashChecks
             // Vary the eSpeak model voice while retaining the supplied Piper token inventory.
             // These checks exercise text routing and model adaptation, not foreign ONNX voices.
             var model = new PiperConfig { Espeak = new() { Voice = modelVoice }, PhonemeIdMap = config.PhonemeIdMap };
-            var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings(), modelVoice,
+            var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [] }, modelVoice,
                 NullLogger<MixedLanguagePhonemizer>.Instance);
             var routes = modelVoice == config.Espeak.Voice
                 ? new MixedLanguagePhonemizer?[] { null, scriptOnly, detector }

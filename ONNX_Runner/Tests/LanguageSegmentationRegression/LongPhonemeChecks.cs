@@ -15,7 +15,7 @@ internal static class LongPhonemeChecks
             PhonemeIdMap = new Dictionary<string, int[]> { ["."] = [1], ["?"] = [2], ["!"] = [3], [" "] = [4] }
         };
         var mapper = new DynamicPunctuationMapper(config);
-        var detector = new MixedLanguagePhonemizer(new PhonemizerSettings(), "en-us", NullLogger<MixedLanguagePhonemizer>.Instance);
+        var detector = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [] }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance);
         string[] bodies =
         [
             string.Join(" ", Enumerable.Repeat("həˈloʊ", 50)),

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,6 +9,7 @@ using ONNX_Runner.Endpoints;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Requests;
+using ONNX_Runner.Services.Infrastructure;
 using static TestRun;
 
 internal static class ConfigurationChecks
@@ -90,22 +92,8 @@ internal static class ConfigurationChecks
 
         using ConfigurationRoot shipped = (ConfigurationRoot)new ConfigurationBuilder().AddJsonFile(Path.GetFullPath("appsettings.json")).Build();
         using ConfigurationRoot missing = (ConfigurationRoot)new ConfigurationBuilder().AddJsonStream(new MemoryStream("{}"u8.ToArray())).Build();
-        foreach (Type type in SettingsTypes)
-        {
-            run.Check("Absent configuration section retains declared defaults: " + type.Name, () =>
-            {
-                object declared = Activator.CreateInstance(type)!;
-                object actual = missing.GetSection(type.Name).Get(type) ?? Activator.CreateInstance(type)!;
-                Require(JsonSerializer.Serialize(actual, type) == JsonSerializer.Serialize(declared, type), "Missing section changed constructor defaults.");
-            });
-            object defaults = Activator.CreateInstance(type)!;
-            object resolved = shipped.GetSection(type.Name).Get(type) ?? Activator.CreateInstance(type)!;
-            foreach (PropertyInfo property in type.GetProperties().Where(property => property.CanWrite))
-            {
-                object? fallback = property.GetValue(defaults), preset = property.GetValue(resolved);
-                run.Evidence.Add(new { Setting = type.Name + ":" + property.Name, DeclaredFallback = fallback, ShippedPreset = preset });
-            }
-        }
+        SettingsParity(run, shipped, missing);
+        CollectionOverrides(run);
         foreach (string json in new[] { "{}", "{\"OnnxSettings\":{\"Cpu\":{}}}", "{\"OnnxSettings\":{\"Cpu\":null,\"Gpu\":null}}", "{\"OnnxSettings\":{\"Gpu\":{\"InterOpNumThreads\":2}}}" })
             run.Check("ONNX profiles retain CPU/GPU role defaults: " + json, () =>
             {
@@ -113,28 +101,138 @@ internal static class ConfigurationChecks
                 var settings = config.GetSection("OnnxSettings").Get<OnnxSettings>() ?? new();
                 Require(settings.Cpu is { IntraOpNumThreads: 4, EnableCpuMemArena: true } && settings.Gpu is { IntraOpNumThreads: 1, EnableCpuMemArena: false }, "Partial/null profile reset role-specific defaults.");
             });
-        run.Check("Shipped preset remains distinct from no-file fallback", () =>
-        {
-            var dsp = shipped.GetSection("DspSettings").Get<DspSettings>()!;
-            var cloner = shipped.GetSection("ClonerSettings").Get<ClonerSettings>()!;
-            Require(dsp.LowPassCutoffFrequency == 11000 && dsp.LowPassQFactor == .577f && dsp.VolumeBoosterDb == 8 && cloner.ToneTemperature == .7f, "Accepted shipped defaults changed.");
-            Require(new DspSettings() is { LowPassCutoffFrequency: 7500, LowPassQFactor: .707f, VolumeBoosterDb: 0 } && new ClonerSettings().ToneTemperature == 1, "Constructor fallback changed silently.");
-        });
         RequestLimits(run, shipped, missing);
         ProviderPriority(run);
         ResponseDecisions(run);
         ValidationContracts(run, shipped);
+        run.Check("Startup validates defaults without the configuration file", () =>
+            Validate(typeof(SynthesisRequest).Assembly.GetType("ONNX_Runner.Services.Infrastructure.ServerConfigurationValidator")!, missing));
         OptionalFallbacks(run);
         TextAndScalarConversions(run);
     }
 
+    private static void SettingsParity(TestRun run, IConfiguration shipped, IConfiguration missing)
+    {
+        var json = JsonNode.Parse(File.ReadAllText("appsettings.json"))!.AsObject();
+        run.Check("Every shipped settings section is covered", () =>
+            Require(json.Select(section => section.Key).Where(key => key.EndsWith("Settings", StringComparison.Ordinal))
+                .Order().SequenceEqual(SettingsTypes.Select(type => type.Name).Order()), "A settings section was not checked."));
+
+        foreach (Type type in SettingsTypes)
+        {
+            object defaults = Activator.CreateInstance(type)!;
+            object resolved = ResolveSettings(shipped, type);
+            string expected = JsonSerializer.Serialize(defaults, type);
+            run.Check("Shipped and built-in defaults match: " + type.Name, () =>
+                Require(JsonSerializer.Serialize(resolved, type) == expected, "The shipped settings differ from the configuration model."));
+            run.Check("Absent configuration section uses the same defaults: " + type.Name, () =>
+                Require(JsonSerializer.Serialize(ResolveSettings(missing, type), type) == expected, "Missing section changed the effective defaults."));
+
+            foreach (PropertyInfo property in type.GetProperties().Where(property => property.CanWrite))
+            {
+                object? fallback = property.GetValue(defaults), preset = property.GetValue(resolved);
+                run.Evidence.Add(new { Setting = type.Name + ":" + property.Name, DeclaredFallback = fallback, ShippedPreset = preset });
+                run.Check($"Omitted configuration key preserves shipped default: {type.Name}:{property.Name}", () =>
+                {
+                    var section = json[type.Name]!.DeepClone().AsObject();
+                    Require(section.Remove(property.Name), "The shipped configuration is missing a writable setting.");
+                    using var partial = JsonConfig(new JsonObject { [type.Name] = section }.ToJsonString());
+                    Require(JsonSerializer.Serialize(ResolveSettings(partial, type), type) == expected, "Partial configuration changed the effective defaults.");
+                });
+            }
+        }
+
+        foreach (string role in new[] { nameof(OnnxSettings.Cpu), nameof(OnnxSettings.Gpu) })
+        foreach (PropertyInfo property in typeof(OnnxProfile).GetProperties().Where(property => property.CanWrite))
+            run.Check($"Omitted ONNX profile key preserves shipped default: {role}:{property.Name}", () =>
+            {
+                var section = json[nameof(OnnxSettings)]!.DeepClone().AsObject();
+                Require(section[role]!.AsObject().Remove(property.Name), "The shipped profile is missing a writable setting.");
+                using var partial = JsonConfig(new JsonObject { [nameof(OnnxSettings)] = section }.ToJsonString());
+                Require(JsonSerializer.Serialize(ResolveSettings(partial, typeof(OnnxSettings))) == JsonSerializer.Serialize(new OnnxSettings()),
+                    "Partial profile changed the effective defaults.");
+            });
+    }
+
+    private static object ResolveSettings(IConfiguration configuration, Type type) => type.Name switch
+    {
+        nameof(CorsSettings) => CollectionSettingsReader.ReadCors(configuration),
+        nameof(PhonemizerSettings) => CollectionSettingsReader.ReadPhonemizer(configuration),
+        nameof(HardwareSettings) => ResolveHardware(configuration),
+        _ => configuration.GetSection(type.Name).Get(type) ?? Activator.CreateInstance(type)!
+    };
+
+    private static HardwareSettings ResolveHardware(IConfiguration configuration) =>
+        (HardwareSettings)typeof(HardwareSettings).Assembly
+            .GetType("ONNX_Runner.Services.Infrastructure.HardwareSettingsReader")!.GetMethod("Read")!
+            .Invoke(null, [configuration, NullLogger.Instance])!;
+
+    private static void CollectionOverrides(TestRun run)
+    {
+        run.Check("Configured lists replace defaults and preserve other settings", () =>
+        {
+            using var configuration = JsonConfig("""
+                {
+                    "CorsSettings": { "AllowAnyOrigin": false, "AllowedOrigins": ["https://example.com"] },
+                    "PhonemizerSettings": { "ReadEmojis": false, "SupportedLanguages": ["uk"] }
+                }
+                """);
+            var cors = CollectionSettingsReader.ReadCors(configuration);
+            var phonemizer = CollectionSettingsReader.ReadPhonemizer(configuration);
+            Require(!cors.AllowAnyOrigin && cors.AllowedOrigins.SequenceEqual(["https://example.com"]) &&
+                !phonemizer.ReadEmojis && phonemizer.SupportedLanguages.SequenceEqual(["uk"]),
+                "Explicit lists were extended with the built-in defaults or another setting was lost.");
+        });
+        foreach (string value in new[] { "[]", "null" })
+            run.Check("Explicit empty or null collection stays empty: " + value, () =>
+            {
+                using var configuration = JsonConfig($$"""
+                    { "CorsSettings": { "AllowAnyOrigin": false, "AllowedOrigins": {{value}} },
+                      "PhonemizerSettings": { "SupportedLanguages": {{value}} } }
+                    """);
+                var cors = CollectionSettingsReader.ReadCors(configuration);
+                var phonemizer = CollectionSettingsReader.ReadPhonemizer(configuration);
+                Require(!cors.AllowAnyOrigin && cors.AllowedOrigins.Length == 0 && phonemizer.SupportedLanguages.Count == 0,
+                    "An explicitly empty allowlist or language list unexpectedly restored the defaults.");
+            });
+        run.Check("Partial sections inherit only omitted values", () =>
+        {
+            using var configuration = JsonConfig("""
+                { "CorsSettings": { "AllowAnyOrigin": false }, "PhonemizerSettings": { "ReadEmojis": false },
+                  "DspSettings": { "VolumeBoosterDb": 0, "LowPassQFactor": 0.707 },
+                  "ClonerSettings": { "ToneTemperature": 1 },
+                  "ModelSettings": { "FallbackModelUrl": "", "FallbackConfigUrl": "" } }
+                """);
+            var cors = CollectionSettingsReader.ReadCors(configuration);
+            var phonemizer = CollectionSettingsReader.ReadPhonemizer(configuration);
+            Require(!cors.AllowAnyOrigin && cors.AllowedOrigins.SequenceEqual(new CorsSettings().AllowedOrigins) &&
+                !phonemizer.ReadEmojis && phonemizer.SupportedLanguages.SequenceEqual(new PhonemizerSettings().SupportedLanguages),
+                "Missing collection did not inherit the default list.");
+            Require(ResolveSettings(configuration, typeof(DspSettings)) is DspSettings { VolumeBoosterDb: 0, LowPassQFactor: .707f, LowPassCutoffFrequency: 11000 } &&
+                ResolveSettings(configuration, typeof(ClonerSettings)) is ClonerSettings { ToneTemperature: 1 } &&
+                ResolveSettings(configuration, typeof(ModelSettings)) is ModelSettings { FallbackModelUrl: "", FallbackConfigUrl: "", AutoDownloadFallbackModel: false },
+                "Explicit audio or model configuration was overwritten by a fallback.");
+        });
+        run.Check("List entries from command-line configuration do not append built-in defaults", () =>
+        {
+            using var configuration = JsonConfig("{}", args: ["--CorsSettings:AllowedOrigins:0=https://example.com", "--PhonemizerSettings:SupportedLanguages:0=uk"]);
+            Require(CollectionSettingsReader.ReadCors(configuration).AllowedOrigins.SequenceEqual(["https://example.com"]) &&
+                CollectionSettingsReader.ReadPhonemizer(configuration).SupportedLanguages.SequenceEqual(["uk"]),
+                "Provider-supplied lists were extended with built-in defaults.");
+        });
+        run.Check("Default lists are independent for each instance", () =>
+        {
+            var cors = new CorsSettings();
+            cors.AllowedOrigins[0] = "https://example.com";
+            var phonemizer = new PhonemizerSettings();
+            phonemizer.SupportedLanguages.Clear();
+            Require(new CorsSettings().AllowedOrigins[0] != "https://example.com" && new PhonemizerSettings().SupportedLanguages.Count == 3,
+                "A modified settings object changed another instance's defaults.");
+        });
+    }
+
     private static void RequestLimits(TestRun run, IConfiguration shipped, IConfiguration missing)
     {
-        MethodInfo read = typeof(HardwareSettings).Assembly
-            .GetType("ONNX_Runner.Services.Infrastructure.HardwareSettingsReader")!.GetMethod("Read")!;
-        HardwareSettings Resolve(IConfiguration configuration) =>
-            (HardwareSettings)read.Invoke(null, [configuration, NullLogger.Instance])!;
-
         run.Check("Request limits use the shipped defaults when omitted", () =>
         {
             using var legacy = JsonConfig("""{"HardwareSettings":{"MaxConcurrentCpuRequests":1}}""");
@@ -142,9 +240,9 @@ internal static class ConfigurationChecks
                 shipped["HardwareSettings:PhonemizeSlots"] == "2" &&
                 shipped["HardwareSettings:PhonemizeQueueLimit"] == "0" &&
                 shipped["HardwareSettings:SynthesisQueueLimit"] == "0" &&
-                Resolve(shipped) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0 } &&
-                Resolve(missing) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0 } &&
-                Resolve(legacy) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0, MaxConcurrentCpuRequests: 1 },
+                ResolveHardware(shipped) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0 } &&
+                ResolveHardware(missing) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0 } &&
+                ResolveHardware(legacy) is { PhonemizeSlots: 2, PhonemizeQueueLimit: 0, SynthesisQueueLimit: 0, MaxConcurrentCpuRequests: 1 },
                 "Shipped or omitted values changed the defaults or displaced another hardware setting.");
         });
 
@@ -168,7 +266,7 @@ internal static class ConfigurationChecks
                     }
                 }
                 """);
-                HardwareSettings settings = Resolve(config);
+                HardwareSettings settings = ResolveHardware(config);
                 Require(settings.PhonemizeSlots == (expected ?? 2) &&
                     settings.PhonemizeQueueLimit == (expected ?? 0) && settings.SynthesisQueueLimit == (expected ?? 0) &&
                     settings is { PiperGpuDeviceId: 3, ForcePiperToCpu: false },
@@ -181,7 +279,7 @@ internal static class ConfigurationChecks
             using var config = JsonConfig(
                 """{"HardwareSettings":{"PhonemizeSlots":1,"PhonemizeQueueLimit":16,"SynthesisQueueLimit":2}}""",
                 args: ["--HardwareSettings:SynthesisQueueLimit=64"]);
-            Require(Resolve(config) is { PhonemizeSlots: 1, PhonemizeQueueLimit: 16, SynthesisQueueLimit: 64 },
+            Require(ResolveHardware(config) is { PhonemizeSlots: 1, PhonemizeQueueLimit: 16, SynthesisQueueLimit: 64 },
                 "The queue limits did not preserve independent values and provider priority.");
         });
     }
@@ -342,7 +440,7 @@ internal static class ConfigurationChecks
 
     private static void Validate(Type validator, IConfiguration configuration)
     {
-        object Bound(Type type) => configuration.GetSection(type.Name).Get(type) ?? Activator.CreateInstance(type)!;
+        object Bound(Type type) => ResolveSettings(configuration, type);
         Type[] types = [typeof(DspSettings), typeof(StreamSettings), typeof(EffectsSettings), typeof(ClonerSettings), typeof(ChunkerSettings), typeof(RateLimitSettings), typeof(PhonemizerSettings)];
         validator.GetMethod("Validate")!.Invoke(null, types.Select(Bound).ToArray());
     }

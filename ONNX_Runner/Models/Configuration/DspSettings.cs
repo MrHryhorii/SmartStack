@@ -26,14 +26,14 @@ public class DspSettings
 
     /// <summary>
     /// The cutoff frequency in Hertz. Any audio frequencies above this value will be smoothly attenuated.
-    /// 7500Hz is a sweet spot for removing robotic digital artifacts while preserving human voice clarity.
+    /// The default cutoff is 11000 Hz; lower values attenuate more high-frequency noise.
     /// </summary>
-    public float LowPassCutoffFrequency { get; set; } = 7500f;
+    public float LowPassCutoffFrequency { get; set; } = 11000f;
 
     /// <summary>
-    /// Resonance Q-Factor. 0.707 (Butterworth) provides the most natural, flat frequency response without peaking.
+    /// Resonance Q-factor. The default 0.577 (Bessel) provides a gradual roll-off; 0.707 gives a Butterworth response.
     /// </summary>
-    public float LowPassQFactor { get; set; } = 0.707f;
+    public float LowPassQFactor { get; set; } = 0.577f;
 
 
     /// <summary>
@@ -54,5 +54,5 @@ public class DspSettings
     /// Compensates for Piper's quiet baseline output without skewing <see cref="DefaultVolume"/>.
     /// 0 = no boost. Composed with volume as a single multiplier with no extra audio pass.
     /// </summary>
-    public float VolumeBoosterDb { get; set; } = 0f;
+    public float VolumeBoosterDb { get; set; } = 8f;
 }

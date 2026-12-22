@@ -72,7 +72,7 @@ internal static class EmojiChecks
 
         foreach (bool detectorEnabled in new[] { false, true })
         {
-            var detector = detectorEnabled ? new MixedLanguagePhonemizer(new PhonemizerSettings(), "en-us",
+            var detector = detectorEnabled ? new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [] }, "en-us",
                 NullLogger<MixedLanguagePhonemizer>.Instance, new TextChunker(new ChunkerSettings())) : null;
             foreach (bool read in new[] { false, true })
             {

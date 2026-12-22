@@ -8,7 +8,7 @@ internal static class SlashWordPronunciationChecks
     internal static void Run(EspeakWrapper bridge, PiperConfig config, MixedLanguagePhonemizer detector,
         PhonemeFallbackMapper adapter, Action<string, Action> check)
     {
-        var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings(),
+        var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [] },
             "en-us", NullLogger<MixedLanguagePhonemizer>.Instance);
         foreach (var route in new MixedLanguagePhonemizer?[] { null, scriptOnly, detector })
         foreach (var (text, language) in new[]

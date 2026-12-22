@@ -28,7 +28,7 @@ var chunker = new TextChunker(new ChunkerSettings { MaxChunkLength = 200 });
 var boundedChunker = new TextChunker(new ChunkerSettings { MaxChunkLength = 64 });
 var detector = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = ["en", "uk"] },
     "en-us", NullLogger<MixedLanguagePhonemizer>.Instance, chunker);
-var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings(),
+var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [] },
     "en-us", NullLogger<MixedLanguagePhonemizer>.Instance, chunker);
 var mapper = new DynamicPunctuationMapper(new PiperConfig
 {

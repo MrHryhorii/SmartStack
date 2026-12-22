@@ -483,7 +483,7 @@ Use `ClonerSettings` in `appsettings.json` to control voice loading and default 
 | `EnableCloning` | `true` | Controls whether OpenVoice and the voices in `Voices/` are initialized at startup. Set `false` for Piper only; this skips OpenVoice downloads, loading, and fingerprint processing. |
 | `ParallelChunks` | `false` | Controls whether one request can use multiple cloning slots. Set `true` to use free [global cloning slots](#resource-management) for several chunks in parallel; this can shorten total processing time but may delay first audio or other requests. With `false`, each request clones sequentially and total cloning slots are capped by synthesis capacity. |
 | `CloneIntensity` | `1.0` | Controls the blend between the base and target voice. Use `0.5` for an even blend, `0.0` to skip cloning, or `1.0` for the target voice. Values above `1.0` up to `2.0` exaggerate the difference from Piper. |
-| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. Try `0.5` if a clone warbles. Higher values can add variation or artifacts depending on the model. `1.0` is standard OpenVoice behavior and the built-in value if the key is omitted. |
+| `ToneTemperature` | `0.7` | Controls OpenVoice variation (`tau`, range `0.1`–`2.0`), not emotion. Try `0.5` if a clone warbles. Higher values can add variation or artifacts depending on the model. `1.0` is standard OpenVoice behavior. |
 | `ReferenceAudioTargetLufs` | `-23.0` | Sets the integrated loudness target for user recordings and Piper's base reference before fingerprinting. For example, `-20.0` requests a 3 LU higher reference target than the shipped `-23.0`. A change rebuilds fingerprints at startup where the WAV is available. For playback loudness, see [Cloned Voice Volume](#cloned-voice-volume). |
 
 ### Cloned Voice Volume
@@ -576,8 +576,8 @@ Tsubaki loads one Piper model and its JSON configuration at startup. Choose a fo
 | `ModelDirectory` | `"Model"` | Selects the directory searched for Piper model and configuration files. Use `"Models/Piper"` after [creating that directory and placing a matching pair there](#option-b--change-directory). Relative paths start at the executable directory. |
 | `ExactModelFilePath` | `""` | Selects the exact ONNX file when both exact paths are nonempty. For example, `"Models/Piper/en_US-lessac-medium.onnx"` after placing the [Lessac pair there](#option-c--exact-file-paths-advanced). Leave both exact paths empty for directory discovery. |
 | `ExactConfigFilePath` | `""` | Selects the matching JSON for `ExactModelFilePath`. For the Lessac example, use `"Models/Piper/en_US-lessac-medium.onnx.json"`. Both exact files must exist. |
-| `FallbackModelUrl` | [`hfc_female` ONNX](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx) | Sets the direct download URL for the [fallback model](#fallback-model-settings). Change both URLs together to use another compatible eSpeak Piper voice. Omitting this key leaves the URL empty. |
-| `FallbackConfigUrl` | [`hfc_female` JSON](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json) | Sets the direct download URL for the fallback model's matching JSON. Both URLs are required for downloads; omitting this key leaves the URL empty. |
+| `FallbackModelUrl` | [`hfc_female` ONNX](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx) | Sets the direct download URL for the [fallback model](#fallback-model-settings). Change both URLs together to use another compatible eSpeak Piper voice. |
+| `FallbackConfigUrl` | [`hfc_female` JSON](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json) | Sets the direct download URL for the fallback model's matching JSON. Both URLs are required for downloads; set either to `""` to disable fallback downloads. |
 | `AutoDownloadFallbackModel` | `false` | Controls whether missing fallback files are downloaded without asking. Set `true` for unattended services when downloads are allowed. With `false`, interactive launches ask for permission. Docker enables it. |
 | `DownloadTimeoutSeconds` | `180` | Sets the timeout in seconds for download response headers or body inactivity for Piper fallback and OpenVoice files. Try `300` on a slow connection; `0` or less disables it. |
 | `Speaker` | `""` | Selects one speaker in a multi-speaker Piper model. Copy a key from the loaded model's `speaker_id_map`. For example, if the map contains `"3922": 0`, set `"Speaker": "3922"`, not `0`. Empty or invalid values select a valid `default_speaker_id`, then the lowest valid mapped ID, then `0`. Single-speaker models ignore it. |
@@ -681,11 +681,11 @@ Use `DspSettings` in `appsettings.json` to set pitch, loudness, and output rate 
 | --- | --- | --- |
 | <a name="defaultsamplerate"></a>`DefaultSampleRate` | `0` | Sets the default output sample rate in Hz. Use `24000` for a client that expects 24 kHz PCM, or `0` for the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats). Send `"samplerate": 0` to restore the normal rate for one request. |
 | `EnableLowPassFilter` | `true` | Controls the filter used to reduce high-frequency artifacts from cloning. Set `false` to hear the unfiltered clone. |
-| `LowPassCutoffFrequency` | `11000.0` | Sets the low-pass cutoff frequency in Hz for cloned speech. Try `7500` to soften more high-frequency noise. The value must be positive and defaults to `7500` if omitted. |
-| <a name="lowpassqfactor"></a>`LowPassQFactor` | `0.577` | Shapes the cutoff response of the low-pass filter. `0.577` (Bessel) gives a smooth, gradual roll-off without a resonant peak; `0.707` (Butterworth) keeps more energy below the cutoff and rolls off more sharply, which may leave more high-frequency artifacts audible. The difference is subtle; compare the same cloned sample, especially metallic high-frequency noise. Range `0.1`–`1.0`; if omitted, `0.707` is used. Request field `low_pass_q_factor`. |
+| `LowPassCutoffFrequency` | `11000.0` | Sets the low-pass cutoff frequency in Hz for cloned speech. Try `7500` to soften more high-frequency noise. The value must be positive. |
+| <a name="lowpassqfactor"></a>`LowPassQFactor` | `0.577` | Shapes the cutoff response of the low-pass filter. `0.577` (Bessel) gives a smooth, gradual roll-off without a resonant peak; `0.707` (Butterworth) keeps more energy below the cutoff and rolls off more sharply, which may leave more high-frequency artifacts audible. The difference is subtle; compare the same cloned sample, especially metallic high-frequency noise. Range `0.1`–`1.0`. Request field `low_pass_q_factor`. |
 | <a name="defaultpitch"></a>`DefaultPitch` | `1.0` | Sets the default pitch multiplier. Try `0.9` for a slightly lower voice; `1.0` preserves the original pitch. The limits `0.5` and `2.0` shift the voice down and up one octave. Request field `pitch`. |
 | <a name="defaultvolume"></a>`DefaultVolume` | `1.0` | Sets the default output volume multiplier, independently of `VolumeBoosterDb`. At `1.0` no extra volume gain is applied; use `0.0` to mute, `0.5` for about −6 dB, `2.0` for about +6 dB, or `4.0` for about +12 dB before the fixed boost and peak protection. Request field `volume`. |
-| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Sets baseline output gain in dB, including requests with their own `volume`. The shipped `8.0` compensates for quiet output; `0` disables this correction. Omitting the key gives `0` dB. Server only; use `volume` for individual requests. |
+| <a name="volumeboosterdb"></a>`VolumeBoosterDb` | `8.0` | Sets baseline output gain in dB, including requests with their own `volume`. The shipped `8.0` compensates for quiet output; `0` disables this correction. Server only; use `volume` for individual requests. |
 
 ---
 
@@ -853,7 +853,7 @@ With the server running in the Development environment, open [Swagger UI](http:/
 
 ## Server Configuration (appsettings.json)
 
-Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index lists the main server settings in configuration file order and links to their references. **Default** shows the shipped value; missing keys may use different built-in values where noted.
+Edit the matching block of `appsettings.json` next to the executable and restart Tsubaki. Leave settings unchanged unless you need to alter the server's behavior. The following index lists the main server settings in configuration file order and links to their references. **Default** shows the shipped value. Missing Tsubaki settings use the same built-in defaults.
 
 > [!IMPORTANT]
 > JSON examples are blocks inside the existing file; keep the other settings intact. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
@@ -942,7 +942,7 @@ Use `Kestrel` to choose the listening address and port. The shipped address allo
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
 | `AllowAnyOrigin` | `true` | Controls whether any browser origin may access the server. Set `false` to restrict cross-origin browser access to `AllowedOrigins`. |
-| `AllowedOrigins` | List in the example | Lists permitted browser origins when `AllowAnyOrigin` is `false`. Use `["http://localhost:3000"]` for one frontend. Match scheme, hostname, and port. An omitted list permits no cross-origin browser requests in this mode. |
+| `AllowedOrigins` | List in the example | Lists permitted browser origins when `AllowAnyOrigin` is `false`. Use `["http://localhost:3000"]` for one frontend. Match scheme, hostname, and port. An explicit `[]` permits no cross-origin browser requests in this mode. |
 
 ### API Settings
 
@@ -989,7 +989,7 @@ Use `PhonemizerSettings` in `appsettings.json` to choose the languages Tsubaki s
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is always included. For an English model reading English and Ukrainian, try `["uk"]`. Keep the list short to reduce ambiguity. `[]` or an omitted list adds no candidates. |
+| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is always included. For an English model reading English and Ukrainian, try `["uk"]`. Keep the list short to reduce ambiguity. `[]` adds no candidates. |
 | `UseLanguageDetector` | `true` | Controls automatic language routing. With at least two distinct recognized languages, it uses Lingua; otherwise it uses model-language and script rules. Set `false` to use the model language unless a Tsubaki request supplies `language`. |
 | `ReadEmojis` | `true` | Controls whether supported emoji names are spoken in the model's language and dialect. Set `false` to skip emoji even inside technical text. |
 

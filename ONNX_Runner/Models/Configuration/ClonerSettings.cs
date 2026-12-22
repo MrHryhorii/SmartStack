@@ -26,7 +26,7 @@ public class ClonerSettings
     /// Tau parameter for adjusting tone diversity. 
     /// 1.0 = Standard. < 1.0 = More conservative/stable. > 1.0 = More expressive/diverse.
     /// </summary>
-    public float ToneTemperature { get; set; } = 1.0f;
+    public float ToneTemperature { get; set; } = 0.7f;
 
     /// <summary>
     /// Target integrated loudness (LUFS, ITU-R BS.1770-4) for reference audio.

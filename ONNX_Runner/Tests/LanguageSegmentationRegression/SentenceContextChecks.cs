@@ -138,7 +138,7 @@ internal static class SentenceContextChecks
 
         yield return ("Sentence context: script-only mode keeps its configured routing", () =>
         {
-            var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings(), "en-us",
+            var scriptOnly = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [] }, "en-us",
                 NullLogger<MixedLanguagePhonemizer>.Instance);
             RequireVoice(Render(scriptOnly, french[0].Text, true, 48), "merci", "en-us");
         }

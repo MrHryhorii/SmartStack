@@ -49,7 +49,7 @@ internal static class SlashWordChecks
         var detectors = new MixedLanguagePhonemizer?[]
         {
             null,
-            new(new PhonemizerSettings(), "en-us", NullLogger<MixedLanguagePhonemizer>.Instance),
+            new(new PhonemizerSettings { SupportedLanguages = [] }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance),
             new(new PhonemizerSettings { SupportedLanguages = ["en", "fr", "uk"] }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance)
         };
         foreach (var detector in detectors)

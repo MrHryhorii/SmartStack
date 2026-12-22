@@ -15,7 +15,7 @@ internal static class ImplicitPhonemeRoutingChecks
         var routes = new MixedLanguagePhonemizer?[]
         {
             null,
-            new(new PhonemizerSettings(), "en-us", NullLogger<MixedLanguagePhonemizer>.Instance),
+            new(new PhonemizerSettings { SupportedLanguages = [] }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance),
             new(new PhonemizerSettings { SupportedLanguages = ["en", "fr", "uk"] }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance)
         };
         foreach (var route in routes)

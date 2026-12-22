@@ -9,7 +9,7 @@ public class PhonemizerSettings
     /// Additional language candidates; the model language is included automatically.
     /// Fewer than two distinct recognized languages use model/script routing without Lingua.
     /// </summary>
-    public List<string> SupportedLanguages { get; set; } = [];
+    public List<string> SupportedLanguages { get; set; } = ["en", "es", "fr"];
 
     public bool UseLanguageDetector { get; set; } = true;
 

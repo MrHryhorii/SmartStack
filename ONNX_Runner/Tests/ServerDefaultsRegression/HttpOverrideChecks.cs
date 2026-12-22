@@ -19,7 +19,7 @@ internal static class HttpOverrideChecks
 
         await using (var host = await Host.Start("shipped", serverDll, configPath, results, new()))
         {
-            await run.CheckAsync("HTTP shipped preset is bound without changing fallback classes", async () =>
+            await run.CheckAsync("HTTP shipped audio defaults are applied", async () =>
             {
                 JsonElement status = await host.Status();
                 Require(status.GetProperty("dsp").GetProperty("defaultVolume").GetSingle() == 1 && status.GetProperty("dsp").GetProperty("volumeBoosterDb").GetSingle() == 8 && status.GetProperty("streaming").GetProperty("enabled").GetBoolean(), "The shipped preset was not active.");
