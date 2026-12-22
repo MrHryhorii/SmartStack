@@ -338,7 +338,7 @@ On `/tsbk/audio/speech`, omit a field or send `null` to inherit the correspondin
 | `effect_intensity` | float | `DefaultIntensity` | Controls the selected character effect from `0.0` (off) to `1.0` (full strength). Try `0.5` for a milder effect. |
 | `environment` | string | `DefaultEnvironment` | Selects a [spatial environment](#available-environments). Try `"LivingRoom"` for soft reflections or `"None"` to bypass this layer. |
 | `environment_intensity` | float | `DefaultEnvironmentIntensity` | Controls room strength from `0.0` (off) to `1.0` (full strength). Try `0.25` for subtle reflections. |
-| `extend_reverb_tail` | bool | `ExtendReverbTailOnFinish` | Controls whether the active environment's final echoes [fade after speech](#reverb-tail-extension); does not extend character effects. Use `false` for intermediate fragments sent as separate requests and `true` for the last fragment. |
+| `extend_reverb_tail` | bool | `ExtendReverbTailOnFinish` | Controls the active environment's [reverb tail after speech](#reverb-tail-extension). `true` allows the remaining reflections to decay, which may increase audio duration; `false` omits the extra tail and may cut off audible reflections. Applies only to active environments, not character effects. |
 
 ### Synthesis Parameters
 
@@ -650,14 +650,14 @@ Both speech routes inherit `EffectsSettings` if the client does not specify a so
 | `DefaultIntensity` | `1.0` | Controls the default strength of an active character effect, from `0.0` (off) to `1.0` (full strength). If you select `"Telephone"`, set `0.8` for a less pronounced effect. Has no effect when no character effect is selected. |
 | `DefaultEnvironment` | `"None"` | Sets the default [spatial environment](#available-environments) for requests without an override. With global effects enabled, set `"LivingRoom"` for soft reflections on those requests or `"ConcreteHall"` for longer reverb. `"None"` disables only the default environment. |
 | `DefaultEnvironmentIntensity` | `0.25` | Controls the default room strength from `0.0` (off) to `1.0` (full strength). If an environment is selected, set `0.1` for subtler reflections. Has no effect when no environment is selected. |
-| `ExtendReverbTailOnFinish` | `true` | Controls whether the [final spatial echoes decay after speech](#reverb-tail-extension). Set `false` for back-to-back clips that should end immediately. The request field `extend_reverb_tail` overrides it. |
-| `ReverbTailSilenceFloor` | `0.005` | Sets the linear amplitude threshold below which the tail can end (`0.0`–`1.0`, server only). The default is about −46 dBFS. Try `0.01` to end sooner or `0.001` for a longer fade. |
+| `ExtendReverbTailOnFinish` | `true` | Sets the default for [reverb tail extension](#reverb-tail-extension). `true` allows spatial reflections to decay after speech, potentially increasing audio duration; `false` omits the extra tail and may cut off audible reflections. The request field `extend_reverb_tail` overrides this setting. |
+| `ReverbTailSilenceFloor` | `0.005` | Sets the linear peak amplitude threshold below which the spatial tail can end (`0.0`–`1.0`, server only). The default is about −46 dBFS. A higher value such as `0.01` can end the fade sooner; a lower value such as `0.001` lets quieter reflections continue. `0.0` allows the tail to run to the environment's time limit. |
 
 #### Reverb Tail Extension
 
-The spatial tail ends when the sound stays below the silence floor or the environment reaches its time limit. `Hangar` and `Cathedral` can add noticeable time at high intensity. Lowering the intensity can shorten the fade, depending on the final sound. This setting leaves sentence pauses and character effects such as `Telephone` and `LoFiTape` unchanged.
+When enabled for an active environment, the extra tail ends once the measured peak stays below `ReverbTailSilenceFloor` for the required quiet interval or the environment reaches its time limit. Its duration depends on the environment, intensity, final signal level, and silence floor. Long-decay environments such as `Hangar` and `Cathedral` can noticeably increase audio duration. If a shorter result is preferred while retaining a natural fade, lower environment intensity or a shorter-decay environment such as `LivingRoom` can help.
 
-Send a complete turn as one request so Tsubaki carries the room sound across internal chunks. If your client sends each fragment as a separate request, each can add a tail and delay the next fragment. On `/tsbk/audio/speech`, send `"extend_reverb_tail": false` on intermediate fragments and `true` on the last one. For clients without this control, use a room with a short decay or disable the extension on the server.
+Spatial state is carried across internal chunks of a single request, so the tail is extended only once, at the end. Separate requests have independent spatial state and can each produce a tail, increasing total playback duration when clips are played in sequence. Tail extension does not change sentence pauses or prolong character effects such as `Telephone` or `LoFiTape`.
 
 ---
 
