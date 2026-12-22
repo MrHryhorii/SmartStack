@@ -21,11 +21,11 @@ Open the built-in dashboard at [http://localhost:5045](http://localhost:5045) af
 - **Voice and spatial effects** — combine [character effects, room acoustics, and device equalizers](#audio--dsp) to shape the voice and its acoustic setting, with adjustable pitch and volume.
 - **OpenAI-compatible speech API** — [connect existing TTS clients](#openai-api-compatibility) or use the [extended Tsubaki endpoint](#tsubaki-endpoint) to control pronunciation, synthesis, cloning, and effects per request.
 - **Real-time streaming** — start playback before synthesis finishes using [HTTP streaming or Server-Sent Events (SSE)](#real-time-streaming) with supported response formats.
-- **Hardware resource controls** — choose a [CPU, WebGPU, DirectML, or CUDA build](#download) and configure [concurrency and request limits](#resource-management) for personal use or shared servers.
+- **Hardware resource controls** — choose a [CPU, WebGPU, DirectML, or CUDA build](#download) and configure [concurrency and request limits](#resource-management) to reduce the risk of CPU or GPU resource exhaustion under load.
 
 ## Who Is This For?
 
-Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developers, and home voice servers. Use it with TTS-capable clients such as SillyTavern or local LLM frontends such as Open WebUI, or integrate the speech API into LangChain, AutoGen, and custom applications.
+Tsubaki is designed for AI agents, companions, chatbots, VTubers, game developers, and home voice servers. Use it with TTS-capable clients such as SillyTavern or local LLM frontends such as Open WebUI (including Ollama-based setups), or integrate the speech API into LangChain, AutoGen, and custom applications.
 
 ## Documentation
 
@@ -81,7 +81,7 @@ After startup and warm-up, Tsubaki opens the dashboard automatically when possib
 
 ### 4. Test Speech Synthesis
 
-Open the dashboard, select the base voice (`piper_base`), and set **Pronunciation** to **Auto**. Copy the full line below with the example's copy button and paste it into the text box to try mixed-language speech, punctuation, and technical text with a single voice:
+Open the dashboard, select the base voice (`piper_base`), and set **Pronunciation** to **Auto**. Enter any text, or copy the full example below using its copy button and paste it into the text box. It mixes English, Spanish, French, and Ukrainian with punctuation and technical text:
 
 ```text
 Maya checked config.prod.json—twice—and whispered, "No... esto no funciona; but maybe, demain, ça ira?", then added (almost laughing): Я перевірю ще раз — pero, please, don't restart https://example.com/api?v=2.3.1&mode=fast; if Dr. Smith replies, say "sí, d'accord", otherwise... wait.
@@ -90,6 +90,8 @@ Maya checked config.prod.json—twice—and whispered, "No... esto no funciona; 
 Click **Generate**, then play the result or click **Download** to save it. Choose a specific language instead of **Auto** and generate the text again to hear the difference. See [Cross-Language Pronunciation](#cross-language-pronunciation) for language settings and limitations.
 
 To try voice cloning, select an available bundled voice such as `alloy` and generate the same text again. To use your own recording, see [Adding a Voice](#adding-a-voice).
+
+To use Tsubaki from another application, see [OpenAI API Compatibility](#openai-api-compatibility).
 
 ---
 
@@ -116,11 +118,12 @@ The shipped configuration is ready to use without advanced tuning. To change a d
 
 | Goal | First setting to check |
 | --- | --- |
-| Use a different Piper voice | Put the matching model files in `Model/` or select [exact paths](#option-c--exact-file-paths-advanced) if you keep several pairs. |
+| Use a different Piper voice | Put the matching model files in `Model/`, change [`ModelSettings.ModelDirectory`](#adding-a-piper-model) to use another folder, or select [exact paths](#option-c--exact-file-paths-advanced) to choose between several pairs. |
 | Run Piper without OpenVoice | Set [`ClonerSettings.EnableCloning`](#fine-tuning-cloning-behavior) to `false` and use `"piper_base"`. |
-| Read several languages or skip emoji | Choose [`SupportedLanguages`, `UseLanguageDetector`, and `ReadEmojis`](#language-detection-configuration) in `PhonemizerSettings`. |
+| Choose pronunciation languages | Add expected languages to [`PhonemizerSettings.SupportedLanguages`](#language-detection-configuration) for automatic routing, or set [`PhonemizerSettings.UseLanguageDetector`](#language-detection-configuration) to `false` to use the model language by default. |
+| Skip emoji | Set [`PhonemizerSettings.ReadEmojis`](#language-detection-configuration) to `false`. |
 | Get a WAV file from a client that omits the format | Set [`ApiSettings.DefaultResponseFormat`](#api-settings) to `"wav"`. |
-| Hear the first part sooner | Use a [streamable format](#streaming-settings) with `EnableStreaming` and [`EarlySplit`](#text-processing) enabled. WAV waits for the complete file. |
+| Hear the first part sooner | Use a [streamable format](#audio-formats) with [`StreamSettings.EnableStreaming`](#streaming-settings) and [`ChunkerSettings.EarlySplit`](#text-processing) enabled. WAV waits for the complete file. |
 | Adjust pauses between sentences | Change [`ChunkerSettings.SentencePauseSeconds`](#text-processing). |
 | Change the sound for an OpenAI client | Try `"Telephone"` in [`EffectsSettings.DefaultEffect`](#default-equalizer-effects--environments) or adjust [`DspSettings.DefaultPitch` and `DefaultVolume`](#default-pitch-volume--sample-rate). |
 | Bypass effects for all clients | Set [`EffectsSettings.EnableGlobalEffects`](#default-equalizer-effects--environments) to `false`. Pitch, volume, and the low-pass filter still work. |
@@ -187,7 +190,7 @@ The response contains the `text` after applying [`MaxTextLength`](#api-settings)
 
 ## OpenAI API Compatibility
 
-To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, select its OpenAI speech provider. Use a base URL if the client appends `/audio/speech`, or the full speech URL if it requires the complete endpoint. The API key, model, and voice settings apply to both routes.
+To connect an OpenAI-compatible TTS client such as SillyTavern or Open WebUI, select its OpenAI speech provider. Use a base URL if the client appends `/audio/speech`, or the full speech URL if it requires the complete endpoint. Both routes use the same synthesis engine and accept the connection settings below.
 
 | Setting | Value |
 | --- | --- |
@@ -356,7 +359,7 @@ Noise defaults come from the active Piper model's JSON configuration. The other 
 | Parameter | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
 | `samplerate` | int | [`DefaultSampleRate`](#defaultsamplerate) | Sets the output rate in Hz. For example, `24000` produces 24 kHz PCM; `0` restores the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats); `null` inherits the server rate. |
-| `early_split` | bool | [`EarlySplit`](#text-processing) | Controls an optional first-clause split. `true` can reduce time to first audio; `false` leaves the first sentence to the normal sentence and length rules. Later chunks follow those rules in either mode. |
+| `early_split` | bool | [`EarlySplit`](#text-processing) | Controls an optional first-clause split. `true` can reduce time to first audio but may change the first sentence's rhythm or intonation; `false` leaves it to the normal chunking rules. Later chunks follow those rules in either mode. |
 | `language` | string | Automatic routing | Forces [pronunciation rules](#cross-language-pronunciation) for a language or eSpeak dialect without changing the selected voice. `"uk"` selects Ukrainian pronunciation, `"fr-ca"` selects Canadian French, and `"auto"` restores configured automatic routing. |
 | `pitch` | float | [`DefaultPitch`](#defaultpitch) | Controls pitch from `0.5` to `2.0`. For example, `0.9` lowers pitch and `1.1` raises it; `1.0` preserves the original pitch. |
 | `volume` | float | [`DefaultVolume`](#defaultvolume) | Controls output gain from `0.0` to `4.0`. `0.0` mutes the output; `1.0` applies no extra volume gain. The server boost and final peak protection still apply. |
@@ -1082,7 +1085,7 @@ A script does not uniquely identify a language. Without statistical comparison, 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
 | `MaxChunkLength` | `200` | Sets the emergency chunk length for unusually long sentences, in graphemes. A smaller target such as `150` favors shorter emergency chunks. Tsubaki prefers natural pauses or word boundaries, and preserves technical and phonetic units where possible; indivisible units may exceed the target. Values below `1` use `200`. |
-| `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. `false` avoids the extra split, which can be useful for preserving first-sentence rhythm in buffered output. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
+| `EarlySplit` | `true` | Controls one early clause break to reduce time to first audio. `false` avoids the extra split and its possible effect on rhythm or intonation; buffered output gains little from early splitting. Later chunks follow normal rules. Override with `early_split` on `/tsbk/audio/speech`. |
 | `SentencePauseSeconds` | `0.3` | Sets added silence after sentences and ordered-list markers in seconds. For example, `0.15` shortens transitions and `0` disables added silence. Pauses scale with reading speed; early and emergency cuts add no pause. |
 
 Tsubaki reads supported symbols by name in identifiers, URLs, emails, paths, and attached operators. Ordinary punctuation and numbers keep their normal reading. [`ReadEmojis`](#language-detection-configuration) controls emoji reading. Unsupported emoji are skipped without losing nearby punctuation. Emoji do not trigger sentence breaks or language changes.
@@ -1210,7 +1213,7 @@ Missing or invalid values for `PhonemizeSlots` and the two queue limits use the 
 
 ### Per-IP Rate Limits
 
-`RateLimitSettings` limits bursts from one IP before requests compete for [server slots](#resource-management). Each IP gets two independent quotas with the same settings. One covers `/tsbk/audio/phonemize`. The other covers both speech routes, models, voices, effects, environments, equalizers, and server status. Neither health route uses a quota.
+`RateLimitSettings` limits bursts from one IP before requests compete for [server slots](#resource-management). Each IP gets two independent quotas with the same settings. One covers `/tsbk/audio/phonemize`. The other covers both speech routes, models, voices, effects, environments, equalizers, and server status. Neither health route uses a quota. These quotas throttle requests, not network-level denial-of-service attacks; see [Network & Access](#network--access) for public deployments.
 
 ```json
 "RateLimitSettings": {
@@ -1531,6 +1534,3 @@ will sound different from OpenAI's official voices.
 
 Tsubaki TTS Engine's original code is licensed under **GPL-3.0-or-later**;
 see [LICENSE](LICENSE). Bundled components and voices retain their own licenses and
-attribution, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and [VOICE_PROVENANCE.txt](VOICE_PROVENANCE.txt).
-
-A link [back](https://github.com/MrHryhorii/SmartStack/tree/main/ONNX_Runner) to the original repository in your credits is appreciated.
