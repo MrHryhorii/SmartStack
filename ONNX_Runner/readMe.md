@@ -240,13 +240,13 @@ curl --fail -o speech.wav http://localhost:5045/v1/audio/speech \
 
 ### Standard Parameters
 
-Both speech endpoints accept these fields; only `input` is required. Voice types differ as noted below. Examples show alternatives, not additional defaults. Tables list preferred JSON types: both routes also accept parseable numeric and boolean strings, clamp readable numbers to the listed ranges, and use defaults for unusable optional values. Unknown fields are ignored.
+Both speech endpoints accept these fields; only `input` is required. Examples show alternatives, not additional defaults. Tables list preferred JSON types: both routes also accept parseable numeric and boolean strings, clamp readable numbers to the listed ranges, and use defaults for unusable optional values. Unknown fields are ignored.
 
 | Field | Type | If omitted | Purpose and examples |
 | --- | --- | --- | --- |
 | `model` | string | Active Piper model | Compatibility selector (e.g. `"tts-1"`); both routes ignore it and use the loaded Piper model. |
 | `input` | string | Required | Text to synthesize, for example `"Hello world."`. Other non-null JSON values are read as JSON text; missing, null, or blank input is rejected. |
-| `voice` | string; object on `/v1` | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). `"piper_base"` selects the base Piper voice without cloning; `"alloy"` selects the bundled clone when available. Only `/v1/audio/speech` also accepts `{ "id": "alloy" }`. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
+| `voice` | string or object | `"piper_base"` | Selects the base or a [loaded cloned voice](#adding-a-voice). `"piper_base"` selects the base Piper voice without cloning; `"alloy"` or `{ "id": "alloy" }` selects the bundled clone when available. Missing, unsupported, or unavailable voice selections fall back to the base Piper voice. |
 | `response_format` | string | [`DefaultResponseFormat`](#api-settings) (validated) | Selects an [audio format or response representation](#audio-formats). Omitted or unrecognized values use the startup-validated default. WAV needs no LAME; explicit MP3 or Base64 JSON requests without LAME return HTTP `503`. |
 | `instructions` | string | No effect | Accepted for compatibility but ignored: Piper and OpenVoice have no equivalent natural-language style-control input. Voice selection, server defaults, and Tsubaki request parameters provide sound controls instead. |
 | `speed` | float | `1.0` | Speech speed from `0.25` to `4.0`: `1.0` preserves the model's speed, `0.9` slows it, and `1.2` speeds it up. |
@@ -300,7 +300,7 @@ Base64-decode each `audioContent` value separately and **concatenate the decoded
 
 ## Tsubaki Endpoint
 
-Use `/tsbk/audio/speech` for per-utterance [effects](#dsp-effect-parameters), [pronunciation and synthesis](#synthesis-parameters), and [cloning controls](#cloning-parameters) alongside the [standard speech fields](#standard-parameters). The OpenAI route ignores these extensions. Only `input` is required; select voices with a string `voice` ID. Omitted options inherit server or model defaults.
+Use `/tsbk/audio/speech` for per-utterance [effects](#dsp-effect-parameters), [pronunciation and synthesis](#synthesis-parameters), and [cloning controls](#cloning-parameters) alongside the [standard speech fields](#standard-parameters). The OpenAI route ignores these extensions. Only `input` is required. Omitted options inherit server or model defaults.
 
 ### First Tsubaki Request
 
