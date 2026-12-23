@@ -164,7 +164,7 @@ Use the same Piper model for multilingual dialogue, foreign names, or mixed-lang
 ### Choosing the Language
 
 - **Automatic:** select **Auto** in the dashboard's Pronunciation dropdown or leave the request language unset. The server uses its configured language routing. Use this for mixed-language text, such as the [Quick Start example](#4-test-speech-synthesis).
-- **Explicit:** choose the intended language in the dashboard, or set `"language": "fr"` in a [Tsubaki speech request](#tsubaki-endpoint) to use French pronunciation rules. This changes pronunciation, not the selected voice. If eSpeak cannot select the requested language, Tsubaki can fall back to the model's dialect when they share a language family; otherwise the affected text may be skipped.
+- **Explicit:** choose the intended language in the dashboard, or set `"language": "fr"` in a Tsubaki [speech request](#tsubaki-endpoint) or [phonemization request](#phonemize-text) to use French pronunciation rules. This changes pronunciation, not the selected voice. If a requested dialect is unavailable, Tsubaki tries a more general code for the same language.
 
 The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language. For other languages you expect in mixed-language text, add their codes to `PhonemizerSettings.SupportedLanguages` in `appsettings.json` and restart. For example, add `"uk"` for Ukrainian. Script-based routing can recognize Cyrillic, but script alone does not always identify the intended language. **Keep the candidate list focused on the languages you actually use.**
 
@@ -193,12 +193,12 @@ does not automatically bypass normal text pronunciation merely because brackets 
 
 ### Phonemize Text
 
-Use `POST /tsbk/audio/phonemize` to inspect or reuse pronunciation without generating audio: test language detection, prepare phoneme input, or pass it to a compatible engine. Send an `input` string; the endpoint uses configured language routing without a per-request language field. It has its own [slots and queue](#resource-management). With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
+Use `POST /tsbk/audio/phonemize` to inspect or reuse pronunciation without generating audio: test language detection, prepare phoneme input, or pass it to a compatible engine. Send an `input` string and optionally a `language` code to select pronunciation rules for a word or phrase. Omit `language` or set it to `"auto"` for configured language routing. It has its own [slots and queue](#resource-management). With Tsubaki running, use a Bash-compatible shell (such as Git Bash on Windows):
 
 ```bash
 curl http://localhost:5045/tsbk/audio/phonemize \
   -H "Content-Type: application/json" \
-  -d '{"input":"Text to phonemize."}'
+  -d '{"input":"chat","language":"fr"}'
 ```
 
 The response contains the `text` after applying [`MaxTextLength`](#api-settings) and the `phonemes` adapted to the active Piper model. To synthesize the returned phonemes in Tsubaki, wrap them in [`[[...]]`](#inline-phoneme-input) inside the speech request's `input`.
@@ -380,7 +380,7 @@ Noise defaults come from the active Piper model's JSON configuration. The other 
 | --- | --- | --- | --- |
 | `samplerate` | int | [`DefaultSampleRate`](#defaultsamplerate) | Output rate in Hz: `24000` produces 24 kHz PCM; `0` restores the normal model/codec rate. Nonzero values are clamped to `8000`–`48000` and adjusted to [supported codec rates](#audio-formats); `null` inherits the server rate. |
 | `early_split` | bool | [`EarlySplit`](#text-processing) | Optional first-clause split. `true` can reduce time to first audio but may affect the first sentence's rhythm or intonation; `false` uses normal chunking. Later chunks follow normal rules in either mode. |
-| `language` | string | Automatic routing | Forces [pronunciation rules](#cross-language-pronunciation) for a language or eSpeak dialect without changing the selected voice. `"uk"` selects Ukrainian pronunciation, `"fr-ca"` selects Canadian French, and `"auto"` restores configured automatic routing. |
+| `language` | string | Automatic routing | Forces [pronunciation rules](#cross-language-pronunciation) for a language or eSpeak dialect without changing the selected voice. `"uk"` selects Ukrainian pronunciation, `"fr-be"` selects Belgian French, and `"auto"` restores configured automatic routing. |
 | `pitch` | float | [`DefaultPitch`](#defaultpitch) | Controls pitch from `0.5` to `2.0`. For example, `0.9` lowers pitch and `1.1` raises it; `1.0` preserves the original pitch. |
 | `volume` | float | [`DefaultVolume`](#defaultvolume) | Controls output gain from `0.0` to `4.0`. `0.0` mutes the output; `1.0` applies no extra volume gain. The server boost and final peak protection still apply. |
 | `noise_scale` | float | `inference.noise_scale` | Controls pronunciation and intonation variation from `0.0` to `1.0`. Lower values (for example, `0.5`) reduce variation; `null` uses the model value (`0.667` in the [configured fallback model's JSON](https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json)). |
@@ -1033,7 +1033,7 @@ Use `PhonemizerSettings` in `appsettings.json` to choose the languages Tsubaki s
 | `UseLanguageDetector` | `true` | Controls automatic language routing. With at least two distinct recognized languages, it uses Lingua; otherwise it uses model-language and script rules. `false` disables both statistical and automatic script routing; the model language is used unless a Tsubaki request supplies `language`. |
 | `ReadEmojis` | `true` | Controls whether supported emoji names are spoken in the model's language and dialect. `false` skips emoji even inside technical text. |
 
-Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"en-us"` and `"fr-ca"`. Lingua counts only recognized languages, with aliases and duplicates counted once. With detection enabled but no Lingua, compatible scripts use the model language and other scripts use letter hints and script defaults. In both automatic modes, Han routes to Mandarin and Hiragana/Katakana to Japanese.
+Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"en-us"` and `"fr-be"`. Lingua counts only recognized languages, with aliases and duplicates counted once. With detection enabled but no Lingua, compatible scripts use the model language and other scripts use letter hints and script defaults. In both automatic modes, Han routes to Mandarin and Hiragana/Katakana to Japanese.
 
 <details>
 <summary><strong>Advanced: How language detection works and how to tune it</strong></summary>
