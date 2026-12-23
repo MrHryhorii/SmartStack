@@ -103,6 +103,11 @@ internal static class VoiceLoadingChecks
                     "The real HTTP endpoint did not select distinct eSpeak pronunciations.");
                 Checks.Require(english == await Phonemize(new { input = "chat", language = "en-us" }),
                     "Generic English no longer inherits the model dialect.");
+                string baseFrench = await Phonemize(new { input = "chat", language = "fr" });
+                Checks.Require(baseFrench.Length > 0 && baseFrench == await Phonemize(new { input = "chat", language = "fr-tsubaki-unavailable" }),
+                    "An unavailable dialect did not fall back to its base language.");
+                Checks.Require(english == await Phonemize(new { input = "chat", language = "zz-tsubaki-unavailable" }),
+                    "An unavailable language did not fall back to the configured model voice.");
                 Checks.Require(automatic == await Phonemize(new { input = "chat", language = " AUTO " }) &&
                     automatic == await Phonemize(new { input = "chat", language = new { id = "fr", padding = new string('x', 65536) } }),
                     "Automatic routing changed for auto or an unreadable optional value.");

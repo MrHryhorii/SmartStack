@@ -18,7 +18,7 @@ public partial class UnifiedPhonemizer
 
     // Language analysis has already finished. Emoji spelling cannot cast a new language vote.
     private bool TryAppendEmojiChunk(TextChunk chunk, int tokenIndex, List<TextChunk> tokens,
-        ref PhonemeOutput output, ref bool previousTechnicalSpeech, CancellationToken cancellationToken)
+        ref PhonemeOutput output, ref bool previousTechnicalSpeech, ExplicitLanguage? explicitLanguage, CancellationToken cancellationToken)
     {
         int relative = EmojiTextRecognizer.FindNext(chunk.Text.AsSpan(), _punctuationMapper.Rules, out int length);
         if (relative < 0) return false;
@@ -26,7 +26,7 @@ public partial class UnifiedPhonemizer
         if (!_readEmojis)
         {
             string text = RemoveEmojis(chunk.Text, relative, length, cancellationToken);
-            AppendTextChunk(chunk with { Text = text }, tokenIndex, tokens, ref output, ref previousTechnicalSpeech, cancellationToken);
+            AppendTextChunk(chunk with { Text = text }, tokenIndex, tokens, ref output, ref previousTechnicalSpeech, explicitLanguage, cancellationToken);
             return true;
         }
 
@@ -37,7 +37,7 @@ public partial class UnifiedPhonemizer
             int index = start + relative;
             if (index > start)
                 AppendTextChunk(chunk with { Text = chunk.Text[start..index] }, tokenIndex, tokens,
-                    ref output, ref previousTechnicalSpeech, cancellationToken);
+                    ref output, ref previousTechnicalSpeech, explicitLanguage, cancellationToken);
 
             AppendEmojiPhonemes(chunk.Text.Substring(index, length), ref output, cancellationToken);
             // A skipped emoji still separates adjacent words or symbol descriptions.
@@ -48,7 +48,7 @@ public partial class UnifiedPhonemizer
 
         if (start < chunk.Text.Length)
             AppendTextChunk(chunk with { Text = chunk.Text[start..] }, tokenIndex, tokens,
-                ref output, ref previousTechnicalSpeech, cancellationToken);
+                ref output, ref previousTechnicalSpeech, explicitLanguage, cancellationToken);
         return true;
     }
 

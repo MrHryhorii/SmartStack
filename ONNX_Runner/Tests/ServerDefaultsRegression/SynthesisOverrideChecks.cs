@@ -354,15 +354,39 @@ internal static class SynthesisOverrideChecks
                 Require(english == routed.GetPhonemes(text, "en") && french == routed.GetPhonemes(text, "fr-be"),
                     "Native pronunciation differed from the shared phonemizer.");
             });
+            await run.CheckAsync($"Native regional French fallback; detector={detector}", async () =>
+            {
+                string expected = bridge.TryGetIpaPhonemes(text, "fr-ca", out _) ? "fr-ca" : "fr";
+                Require(await Phonemize(routed, text, "fr-ca") == routed.GetPhonemes(text, expected),
+                    "A Canadian French request did not use the available regional or base voice.");
+            });
             foreach (var (language, expected) in new (string?, string?)[]
             {
                 (null, null), (" AUTO ", null), ("  ", null), ("uk", "uk"), ("en-gb-x-rp", "en-gb-x-rp"),
-                ("zz-not-real", "zz-not-real"), ("en-not-real", "en-not-real"), ("fr-ca", "fr-ca")
+                ("zz-tsubaki-unavailable", "en-us"), ("fr-tsubaki-unavailable", "fr")
             })
                 await run.CheckAsync($"Native phonemize endpoint language={language ?? "(omitted)"}; detector={detector}", async () =>
                     Require(await Phonemize(routed, text, language) == routed.GetPhonemes(text, expected),
                         "The endpoint changed automatic routing, explicit pronunciation or native fallback."));
         }
+
+        foreach (var (requested, effective) in new[] { ("fr-tsubaki-unavailable", "fr"), ("zz-tsubaki-unavailable", "en-us") })
+            await run.CheckAsync($"Native language cascade matches synthesis and phonemization: {requested} -> {effective}", async () =>
+            {
+                const string text = "Chat. Read config.prod.json. Chat.";
+                mapper.Fragments.Clear();
+                byte[] expectedWave = await Read(request => request.Language = effective, text);
+                var expected = mapper.Fragments.ToArray();
+                mapper.Fragments.Clear();
+                byte[] actualWave = await Read(request => request.Language = requested, text);
+                Require(expected.Length > 1 && mapper.Fragments.SequenceEqual(expected) && actualWave.SequenceEqual(expectedWave),
+                    "Language fallback changed the resulting model input, continuation or waveform.");
+                string expectedIpa = await Phonemize(phonemizer, text, effective);
+                Require(expectedIpa.Trim().Length > 0 && await Phonemize(phonemizer, text, requested) == expectedIpa,
+                    "The phonemize endpoint and synthesis did not share the same cascade.");
+                run.Evidence.Add(new { RequestedLanguage = requested, EffectiveLanguage = effective, Ipa = expectedIpa,
+                    Chunks = expected.Length });
+            });
 
         async Task<string> Phonemize(UnifiedPhonemizer routed, string text, string? language)
         {

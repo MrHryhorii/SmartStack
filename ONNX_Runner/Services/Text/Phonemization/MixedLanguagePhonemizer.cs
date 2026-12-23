@@ -881,22 +881,17 @@ public partial class MixedLanguagePhonemizer
         string? forcedLanguage,
         SentenceAnalysis? sentenceAnalysis)
     {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return [];
-        }
+        string? resolvedForcedCode = string.IsNullOrWhiteSpace(forcedLanguage) ? null :
+            ResolveForcedLanguageCode(forcedLanguage, _modelEspeakCode, _modelEspeakParts);
+        return ProcessResolvedTextToLanguageTokens(text, resolvedForcedCode, sentenceAnalysis);
+    }
 
+    // The request session has already resolved the explicit voice, including native availability.
+    internal List<TextChunk> ProcessResolvedTextToLanguageTokens(
+        string text, string? resolvedForcedCode, SentenceAnalysis? sentenceAnalysis)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
         var result = new List<TextChunk>(EstimateResultCapacity(text.Length));
-
-        // FORCED LANGUAGE RESOLUTION WITH SMART INHERITANCE
-        string? resolvedForcedCode = null;
-        if (!string.IsNullOrWhiteSpace(forcedLanguage))
-        {
-            resolvedForcedCode = ResolveForcedLanguageCode(
-                forcedLanguage,
-                _modelEspeakCode,
-                _modelEspeakParts);
-        }
 
         // Debug retains the original eager diagnostic order and confidence provenance.
         if (_logger.IsEnabled(LogLevel.Debug)) GetSentenceContext(sentenceAnalysis);

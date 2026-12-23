@@ -7,12 +7,66 @@ namespace ONNX_Runner.Services.Text.Phonemization;
 public partial class UnifiedPhonemizer
 {
     /// <summary>Creates isolated language state for ordered audio chunks of one request.</summary>
-    internal Session CreateSession(string input, string? forcedLanguage = null) => new(this, input, forcedLanguage);
+    internal Session CreateSession(string input, string? forcedLanguage = null, CancellationToken cancellationToken = default) =>
+        new(this, input, ResolveExplicitLanguage(forcedLanguage, cancellationToken));
 
-    internal sealed class Session(UnifiedPhonemizer owner, string input, string? forcedLanguage)
+    internal readonly record struct ExplicitLanguage(string Code, bool Available);
+
+    // Resolve the explicit override once, before any text is segmented or transcribed.
+    // Automatic routing deliberately retains its separate, conservative fallback policy.
+    private ExplicitLanguage? ResolveExplicitLanguage(string? forcedLanguage, CancellationToken cancellationToken)
     {
-        private readonly bool _automatic = owner._mixedPhonemizer != null &&
-            string.IsNullOrWhiteSpace(forcedLanguage);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(forcedLanguage)) return null;
+
+        string candidate = MixedLanguagePhonemizer.ResolveForcedLanguageCode(
+            forcedLanguage, _modelEspeakCode, _modelEspeakParts);
+        const int MaxVoiceCodeLength = 255;
+        bool shortened = candidate.Length > MaxVoiceCodeLength;
+        if (shortened)
+        {
+            // Bound native probes for malformed input without cutting through a language subtag.
+            int boundary = candidate.AsSpan(0, MaxVoiceCodeLength + 1).LastIndexOfAny('-', '_');
+            candidate = boundary > 0 ? candidate[..boundary] : string.Empty;
+        }
+        string code = CanonicalizeEspeakVoiceCode(candidate);
+        if (code.Length > 0 && TrySelect(code)) return shortened ? Fallback(code) : new(code, true);
+
+        var attempted = new HashSet<string>(StringComparer.Ordinal) { code };
+        int separator;
+        while ((separator = candidate.AsSpan().LastIndexOfAny('-', '_')) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            candidate = candidate[..separator];
+            code = CanonicalizeEspeakVoiceCode(candidate);
+            if (!attempted.Add(code) || !TrySelect(code)) continue;
+            return Fallback(code);
+        }
+
+        if (attempted.Add(_modelEspeakVoice) && TrySelect(_modelEspeakVoice))
+            return Fallback(_modelEspeakVoice);
+
+        Console.WriteLine("[WARNING] Neither the requested eSpeak language nor the configured model voice is available.");
+        return new(_modelEspeakVoice, false);
+
+        bool TrySelect(string voice)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bool selected = !voice.Contains('\0') && _espeakWrapper.TrySelectVoice(voice);
+            cancellationToken.ThrowIfCancellationRequested();
+            return selected;
+        }
+
+        static ExplicitLanguage Fallback(string voice)
+        {
+            Console.WriteLine($"[WARNING] Requested eSpeak language is unavailable; using '{voice}'.");
+            return new(voice, true);
+        }
+    }
+
+    internal sealed class Session(UnifiedPhonemizer owner, string input, ExplicitLanguage? explicitLanguage)
+    {
+        private readonly bool _automatic = owner._mixedPhonemizer != null && explicitLanguage == null;
         private MixedLanguagePhonemizer.SentenceAnalysis? _analysis;
         private int _nextSentenceStart;
         private bool _insideQuote;
@@ -30,12 +84,12 @@ public partial class UnifiedPhonemizer
             // Preserve its payload without consuming another semantic sentence.
             if (PhonemeBlockRecognizer.TryGetAt(text, 0, out var block) && block.End == text.Length &&
                 text[block.ContentStart..block.ContentEnd].IsWhiteSpace())
-                return owner.ProcessText(chunk.Text, forcedLanguage, true);
+                return owner.ProcessText(chunk.Text, explicitLanguage, true);
             if (_automatic && !EnsureSentence()) throw new InvalidOperationException("No semantic sentence remains for this audio chunk.");
 
             var result = chunk.Technical is { } fragment
                 ? ProcessTechnicalFragment(chunk.Text, fragment)
-                : owner.ProcessText(chunk.Text, forcedLanguage, true, _analysis);
+                : owner.ProcessText(chunk.Text, explicitLanguage, true, _analysis);
             if (_analysis != null) _insideQuote = _analysis.InsideQuote;
             if (chunk.IsSentenceFinished) _analysis = null;
             return result;
@@ -48,18 +102,18 @@ public partial class UnifiedPhonemizer
             try
             {
                 if (fragment.PrefixLength > 0)
-                    output.Append(owner.ProcessText(text[..fragment.PrefixLength], forcedLanguage, true, _analysis));
+                    output.Append(owner.ProcessText(text[..fragment.PrefixLength], explicitLanguage, true, _analysis));
 
                 if (_technicalTokens == null || !_technicalSource.Equals(fragment.Source))
                 {
                     _technicalSource = fragment.Source;
                     string original = fragment.Source.ToString();
                     if (owner._mixedPhonemizer != null)
-                        _technicalTokens = owner._mixedPhonemizer.ProcessTextToLanguageTokens(original, forcedLanguage, _analysis);
+                        _technicalTokens = owner._mixedPhonemizer.ProcessResolvedTextToLanguageTokens(original, explicitLanguage?.Code, _analysis);
                     else
                     {
                         _technicalTokens = [];
-                        owner.AddFallbackTokens(original, owner.ResolveFallbackLanguage(forcedLanguage), _technicalTokens);
+                        owner.AddFallbackTokens(original, explicitLanguage?.Code ?? owner._modelEspeakCode, _technicalTokens);
                     }
                     _technicalPosition = _technicalTokenIndex = _technicalTokenOffset = 0;
                     _technicalLastPhoneme = null;
@@ -86,7 +140,7 @@ public partial class UnifiedPhonemizer
                 var body = new PhonemeOutput(Math.Max(64, fragment.Length * 2), true);
                 try
                 {
-                    owner.AppendTokens(parts, ref body);
+                    owner.AppendTokens(parts, ref body, explicitLanguage);
                     var sequence = body.Build();
                     if (sequence.Text.Length > 0)
                     {
@@ -100,7 +154,7 @@ public partial class UnifiedPhonemizer
 
                 int suffixStart = fragment.PrefixLength + fragment.Length;
                 if (suffixStart < text.Length)
-                    output.Append(owner.ProcessText(text[suffixStart..], forcedLanguage, true, _analysis));
+                    output.Append(owner.ProcessText(text[suffixStart..], explicitLanguage, true, _analysis));
                 if (_technicalPosition == fragment.Source.Length)
                 {
                     _technicalTokens = null;
@@ -117,7 +171,7 @@ public partial class UnifiedPhonemizer
             cancellationToken.ThrowIfCancellationRequested();
             int end = owner.FindSentenceEnd(input, 0, out _);
             if (end == input.Length)
-                return owner.ProcessText(input, forcedLanguage, captureAdaptations,
+                return owner.ProcessText(input, explicitLanguage, captureAdaptations,
                     _automatic ? new MixedLanguagePhonemizer.SentenceAnalysis(input.AsMemory()) : null, cancellationToken);
 
             var output = new PhonemeOutput(Math.Max(64, input.Length * 2), captureAdaptations);
@@ -137,7 +191,7 @@ public partial class UnifiedPhonemizer
                         var analysis = _automatic
                             ? new MixedLanguagePhonemizer.SentenceAnalysis(source, _insideQuote)
                             : null;
-                        output.Append(owner.ProcessText(source.ToString(), forcedLanguage, captureAdaptations, analysis, cancellationToken));
+                        output.Append(owner.ProcessText(source.ToString(), explicitLanguage, captureAdaptations, analysis, cancellationToken));
                         if (analysis != null) _insideQuote = analysis.InsideQuote;
                     }
                     start = end;

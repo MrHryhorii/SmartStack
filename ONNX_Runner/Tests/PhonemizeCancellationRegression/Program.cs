@@ -32,6 +32,94 @@ try
 {
     foreach (bool detector in new[] { false, true })
     {
+        foreach (var (language, probes, effective) in new (string, string[], string)[]
+        {
+            (" FR-BE ", ["fr-be"], "fr-be"),
+            ("en", ["en-us"], "en-us"),
+            ("fr-ca", ["fr-ca", "fr"], "fr"),
+            ("fr_ca", ["fr_ca", "fr"], "fr"),
+            ("fr-ca-x-test", ["fr-ca-x-test", "fr-ca-x", "fr-ca", "fr"], "fr"),
+            ("en-not-real", ["en-not-real", "en-not", "en"], "en"),
+            ("zz-not-real", ["zz-not-real", "zz-not", "zz", "en-us"], "en-us"),
+            ("zh-hans-cn", ["zh-hans-cn", "cmn"], "cmn"),
+            ("zh-cn", ["cmn", "en-us"], "en-us"),
+            ("fr-" + new string('x', 4000), ["fr"], "fr"),
+            (new string('z', 4000), ["en-us"], "en-us")
+        })
+            await Check($"Resolve explicit language once per endpoint request; detector={detector}; language={language}", async () =>
+            {
+                var fixture = Create(detector);
+                fixture.Bridge.UnavailableVoices.UnionWith(probes.SkipLast(1));
+                IResult response = await Invoke(new() { Input = "First. config.prod.json. Second.", Language = language }, fixture);
+                Require(response is IStatusCodeHttpResult { StatusCode: 200 }, "Language resolution failed the request.");
+                Require(fixture.Bridge.VoiceSelections.SequenceEqual(probes), "The voice cascade was repeated or used the wrong order.");
+                var calls = fixture.Bridge.Calls.Where(call => call.Kind == "text").ToArray();
+                Require(calls.Length > 2 && calls.All(call => call.Voice == effective),
+                    "The resolved voice was not reused for all ordinary and technical text.");
+                Require(fixture.Bridge.Calls.Where(call => call.Kind == "character").All(call => call.Voice == "en-us"),
+                    "Technical symbols lost the configured model voice.");
+            });
+
+        await Check($"Two chunked requests retain independent resolved voices; detector={detector}", () =>
+        {
+            var fixture = Create(detector);
+            fixture.Bridge.UnavailableVoices.UnionWith(["fr-ca", "de-test"]);
+            const string input = "First. Second. Third.";
+            var first = fixture.Phonemizer.CreateSession(input, "fr-ca");
+            var second = fixture.Phonemizer.CreateSession(input, "de-test");
+            Require(fixture.Bridge.VoiceSelections.SequenceEqual(new[] { "fr-ca", "fr", "de-test", "de" }),
+                "Each session must resolve its explicit language before processing any chunk.");
+            foreach (var chunk in fixture.Chunker.Split(input, true))
+            {
+                first.GetSequence(chunk);
+                second.GetSequence(chunk);
+            }
+            var calls = fixture.Bridge.Calls.ToArray();
+            Require(calls.Length >= 6 && calls.Select((call, index) => call.Voice == (index % 2 == 0 ? "fr" : "de")).All(match => match)
+                && fixture.Bridge.VoiceSelections.Count == 4,
+                "Interleaved chunks repeated resolution or inherited another request's voice.");
+            return Task.CompletedTask;
+        });
+
+        await Check($"Cancellation during voice resolution stops before transcription; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            fixture.Bridge.UnavailableVoices.Add("fr-ca");
+            using var cancellation = new CancellationTokenSource();
+            fixture.Bridge.OnVoiceSelection = _ => cancellation.Cancel();
+            await Canceled(Invoke(new() { Input = "First. Second.", Language = "fr-ca" }, fixture, cancellation.Token));
+            Require(fixture.Bridge.VoiceSelections.SequenceEqual(new[] { "fr-ca" }) && fixture.Bridge.Calls.IsEmpty,
+                "Canceled resolution tried another language or transcribed text.");
+        });
+
+        await Check($"Unavailable model voice does not repeat failed resolution; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            fixture.Bridge.UnavailableVoices.UnionWith(["zz", "en-us"]);
+            await Invoke(new() { Input = "First. Second.", Language = "zz" }, fixture);
+            Require(fixture.Bridge.VoiceSelections.SequenceEqual(new[] { "zz", "en-us" }) && fixture.Bridge.Calls.IsEmpty,
+                "An unavailable model voice was repeatedly selected during transcription.");
+        });
+
+        await Check($"Explicit language never reroutes raw IPA or emoji names; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            fixture.Bridge.UnavailableVoices.Add("fr-ca");
+            IResult response = await Invoke(new() { Input = "[[a]] \U0001F600", Language = "fr-ca" }, fixture);
+            Require(response is IStatusCodeHttpResult { StatusCode: 200 } && fixture.Bridge.Calls.All(call =>
+                call.Kind == "emoji" && call.Voice == "en-us") && fixture.Bridge.Calls.Count == 1 &&
+                fixture.Bridge.VoiceSelections.SequenceEqual(new[] { "fr-ca", "fr" }), "Raw IPA or emoji routing changed.");
+        });
+
+        await Check($"Automatic routing has no explicit-language cascade; detector={detector}", async () =>
+        {
+            var fixture = Create(detector);
+            fixture.Bridge.UnavailableVoices.Add("uk");
+            await Invoke(new() { Input = "Привіт." }, fixture);
+            Require(fixture.Bridge.VoiceSelections.IsEmpty && fixture.Bridge.Calls.All(call => call.Voice == (detector ? "uk" : "en-us")),
+                "Automatic routing fell back to an unrelated language or entered explicit resolution.");
+        });
+
         foreach (string input in new[] { "Hello. Next!", "High-fantasy/sci-fi", "user_name config.prod.json",
             "Hello \U0001F600 world.", "[[a.b!c?]]", "[[a]] Hello [[b]]. Next!", "Привіт. Hello!" })
             await Check($"Successful response preserves phonemes; detector={detector}; input={input}", async () =>

@@ -59,22 +59,6 @@ public partial class UnifiedPhonemizer
             StringSplitOptions.RemoveEmptyEntries);
     }
 
-    // Mirrors MixedLanguagePhonemizer's own forced-language resolution (smart inheritance +
-    // trim/lowercase normalization) for the no-detector fallback, so the "language" parameter
-    // behaves the same regardless of whether the statistical detector is registered.
-    private string ResolveFallbackLanguage(string? forcedLanguage)
-    {
-        if (string.IsNullOrWhiteSpace(forcedLanguage))
-        {
-            return _modelEspeakCode;
-        }
-
-        return MixedLanguagePhonemizer.ResolveForcedLanguageCode(
-            forcedLanguage,
-            _modelEspeakCode,
-            _modelEspeakParts);
-    }
-
     // Extracts raw IPA blocks to prevent the language detector and eSpeak
     // from treating hand-written phonemes as ordinary orthographic text.
     private static List<(string Text, bool IsRawPhonemes)> SplitRawPhonemeBlocks(string text, CancellationToken cancellationToken)
@@ -122,7 +106,7 @@ public partial class UnifiedPhonemizer
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(text)) return new(string.Empty);
-        return CreateSession(text, forcedLanguage).ProcessRequest(captureAdaptations, cancellationToken);
+        return CreateSession(text, forcedLanguage, cancellationToken).ProcessRequest(captureAdaptations, cancellationToken);
     }
 
     /// <summary>Keeps semantic boundaries available without enabling language detection or audio length cuts.</summary>
@@ -130,7 +114,7 @@ public partial class UnifiedPhonemizer
         ? _mixedPhonemizer.FindSentenceEnd(text, start, out finished)
         : _fallbackSentenceChunker!.FindSentenceEnd(text.AsSpan(), start, out finished);
 
-    private PhonemeSequence ProcessText(string text, string? forcedLanguage, bool captureAdaptations,
+    private PhonemeSequence ProcessText(string text, ExplicitLanguage? explicitLanguage, bool captureAdaptations,
         MixedLanguagePhonemizer.SentenceAnalysis? sentenceAnalysis = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -181,28 +165,27 @@ public partial class UnifiedPhonemizer
                     continue;
                 }
 
-                // Pass forcedLanguage to the detector. If the detector is disabled, resolve the
-                // language locally using the same smart-inheritance rule.
+                // Explicit language resolution has already finished for this request.
                 if (_mixedPhonemizer != null)
                 {
                     tokens.AddRange(
-                        sentenceAnalysis == null
-                            ? _mixedPhonemizer.ProcessTextToLanguageTokens(segmentText, forcedLanguage)
-                            : _mixedPhonemizer.ProcessTextToLanguageTokens(segmentText, forcedLanguage, sentenceAnalysis));
+                        sentenceAnalysis == null && explicitLanguage == null
+                            ? _mixedPhonemizer.ProcessTextToLanguageTokens(segmentText)
+                            : _mixedPhonemizer.ProcessResolvedTextToLanguageTokens(segmentText, explicitLanguage?.Code, sentenceAnalysis));
 
                     continue;
                 }
 
-                AddFallbackTokens(segmentText, ResolveFallbackLanguage(forcedLanguage), tokens, cancellationToken);
+                AddFallbackTokens(segmentText, explicitLanguage?.Code ?? _modelEspeakCode, tokens, cancellationToken);
             }
 
-            AppendTokens(tokens, ref finalPhonemes, cancellationToken);
+            AppendTokens(tokens, ref finalPhonemes, explicitLanguage, cancellationToken);
             return finalPhonemes.Build();
         }
         finally { finalPhonemes.Dispose(); }
     }
 
-    private void AppendTokens(List<TextChunk> tokens, ref PhonemeOutput output, CancellationToken cancellationToken = default)
+    private void AppendTokens(List<TextChunk> tokens, ref PhonemeOutput output, ExplicitLanguage? explicitLanguage, CancellationToken cancellationToken = default)
     {
         bool previousTechnicalSpeech = false;
         for (int index = 0; index < tokens.Count; index++)
@@ -215,21 +198,21 @@ public partial class UnifiedPhonemizer
                 previousTechnicalSpeech = false;
                 continue;
             }
-            if (TryAppendEmojiChunk(chunk, index, tokens, ref output, ref previousTechnicalSpeech, cancellationToken)) continue;
-            AppendTextChunk(chunk, index, tokens, ref output, ref previousTechnicalSpeech, cancellationToken);
+            if (TryAppendEmojiChunk(chunk, index, tokens, ref output, ref previousTechnicalSpeech, explicitLanguage, cancellationToken)) continue;
+            AppendTextChunk(chunk, index, tokens, ref output, ref previousTechnicalSpeech, explicitLanguage, cancellationToken);
         }
         cancellationToken.ThrowIfCancellationRequested();
     }
 
     /// <summary>Appends a chunk using technical named reading or ordinary punctuation-aware phonemization.</summary>
     private void AppendTextChunk(TextChunk chunk, int tokenIndex, List<TextChunk> tokens,
-        ref PhonemeOutput finalPhonemes, ref bool previousTechnicalSpeech, CancellationToken cancellationToken)
+        ref PhonemeOutput finalPhonemes, ref bool previousTechnicalSpeech, ExplicitLanguage? explicitLanguage, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (chunk.IsTechnical &&
             TechnicalTextRecognizer.ShouldSpeak(chunk.Text.AsSpan(), _punctuationMapper.Rules))
         {
-            AppendTechnicalPhonemes(chunk.Text, chunk.DetectedLanguage, ref finalPhonemes, cancellationToken);
+            AppendTechnicalPhonemes(chunk.Text, chunk.DetectedLanguage, ref finalPhonemes, explicitLanguage, cancellationToken);
             previousTechnicalSpeech = true;
             return;
         }
@@ -269,7 +252,7 @@ public partial class UnifiedPhonemizer
             string core = chunkSpan[start..end].ToString();
             string? rawPhonemes = TryGetIpaPhonemesSafely(
                 core,
-                chunk.DetectedLanguage, cancellationToken);
+                chunk.DetectedLanguage, explicitLanguage, cancellationToken);
 
             if (rawPhonemes != null)
             {
@@ -293,7 +276,7 @@ public partial class UnifiedPhonemizer
     // Splits a protected token without allocating a list of parts or spelling names.
     // Number/version/time/IP exceptions are handled before this method.
     private void AppendTechnicalPhonemes(string text, string detectedLanguage, ref PhonemeOutput output,
-        CancellationToken cancellationToken)
+        ExplicitLanguage? explicitLanguage, CancellationToken cancellationToken)
     {
         int start = 0;
 
@@ -309,7 +292,7 @@ public partial class UnifiedPhonemizer
 
             if (index > start)
             {
-                AppendTechnicalPart(text[start..index], detectedLanguage, ref output, cancellationToken);
+                AppendTechnicalPart(text[start..index], detectedLanguage, ref output, explicitLanguage, cancellationToken);
             }
 
             if (!_technicalCharacterCache.TryGetValue(character, out PhonemeSequence phonemes))
@@ -331,14 +314,14 @@ public partial class UnifiedPhonemizer
 
         if (start < text.Length)
         {
-            AppendTechnicalPart(text[start..], detectedLanguage, ref output, cancellationToken);
+            AppendTechnicalPart(text[start..], detectedLanguage, ref output, explicitLanguage, cancellationToken);
         }
     }
 
     /// <summary>Phonemizes a technical text fragment in its selected language and appends validated model-compatible phonemes.</summary>
-    private void AppendTechnicalPart(string text, string language, ref PhonemeOutput output, CancellationToken cancellationToken)
+    private void AppendTechnicalPart(string text, string language, ref PhonemeOutput output, ExplicitLanguage? explicitLanguage, CancellationToken cancellationToken)
     {
-        string? phonemes = TryGetIpaPhonemesSafely(text, language, cancellationToken);
+        string? phonemes = TryGetIpaPhonemesSafely(text, language, explicitLanguage, cancellationToken);
         if (string.IsNullOrWhiteSpace(phonemes))
         {
             return;
@@ -434,13 +417,14 @@ public partial class UnifiedPhonemizer
         }
     }
 
-    // Atomically selects an eSpeak voice and phonemizes the text without falling back across
+    // Explicit requests reuse their resolved voice; automatic routing never falls back across
     // unrelated language families. Voice selection and native transcription happen under one
     // EspeakWrapper lock, eliminating the SetVoice -> GetIpaPhonemes race between requests.
-    private string? TryGetIpaPhonemesSafely(string text, string language, CancellationToken cancellationToken)
+    private string? TryGetIpaPhonemesSafely(string text, string language, ExplicitLanguage? explicitLanguage, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string resolvedLanguage = CanonicalizeEspeakVoiceCode(language);
+        if (explicitLanguage is { Available: false }) return null;
+        string resolvedLanguage = explicitLanguage?.Code ?? CanonicalizeEspeakVoiceCode(language);
 
         bool selected = _espeakWrapper.TryGetIpaPhonemes(
                 text,
@@ -451,6 +435,8 @@ public partial class UnifiedPhonemizer
         {
             return phonemes;
         }
+
+        if (explicitLanguage != null) return null;
 
         // Falling back to an English/model voice for a foreign script produces spoken labels
         // such as "Chinese letter" for every Han character. Only use the model voice when the

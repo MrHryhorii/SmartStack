@@ -7,6 +7,8 @@ public sealed class EspeakWrapper
 {
     public List<(string Text, string Voice)> Calls { get; } = [];
 
+    public bool TrySelectVoice(string voice) => true;
+
     /// <summary>Records ordinary text and voice selection, returning the text as a test phoneme payload.</summary>
     public bool TryGetIpaPhonemes(string text, string voice, out string phonemes)
     {

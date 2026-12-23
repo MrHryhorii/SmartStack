@@ -10,12 +10,22 @@ public sealed class EspeakWrapper
     internal ConcurrentQueue<Call> Calls { get; } = new();
     internal Action<Call>? OnCall { get; set; }
     internal bool RejectFirstVoice { get; set; }
+    internal ConcurrentQueue<string> VoiceSelections { get; } = new();
+    internal HashSet<string> UnavailableVoices { get; } = new(StringComparer.Ordinal);
+    internal Action<string>? OnVoiceSelection { get; set; }
+
+    public bool TrySelectVoice(string voice)
+    {
+        VoiceSelections.Enqueue(voice);
+        OnVoiceSelection?.Invoke(voice);
+        return !UnavailableVoices.Contains(voice);
+    }
 
     public bool TryGetIpaPhonemes(string text, string voice, out string phonemes)
     {
         Record("text", text, voice);
         phonemes = text;
-        return !RejectFirstVoice || Calls.Count > 1;
+        return !UnavailableVoices.Contains(voice) && (!RejectFirstVoice || Calls.Count > 1);
     }
 
     public bool TryGetCharacterPhonemes(char character, string voice, out string phonemes)

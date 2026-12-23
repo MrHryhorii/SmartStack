@@ -183,7 +183,7 @@ internal static class AudioGenerationPipeline
                 // Defaults to true, assuming the very first chunk is the start of a new thought.
                 bool previousChunkWasFinished = true;
                 bool pitchPending = false;
-                var phonemization = ctx.Phonemizer.CreateSession(request.Input, request.Language);
+                var phonemization = ctx.Phonemizer.CreateSession(request.Input, request.Language, producerToken);
                 foreach (var textChunk in textChunks)
                 {
                     producerToken.ThrowIfCancellationRequested();

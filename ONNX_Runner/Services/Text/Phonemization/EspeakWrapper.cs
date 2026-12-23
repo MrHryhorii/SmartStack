@@ -172,7 +172,13 @@ public partial class EspeakWrapper : IDisposable
     }
 
     // Must be called only while _espeakLock is held.
-    private static bool TrySelectVoiceLocked(string voice)
+    // Availability checks share the native state lock; actual transcription still selects its own voice.
+    internal bool TrySelectVoice(string voice)
+    {
+        lock (_espeakLock) return TrySelectVoiceLocked(voice, logFailure: false);
+    }
+
+    private static bool TrySelectVoiceLocked(string voice, bool logFailure = true)
     {
         if (string.Equals(_currentNativeVoice, voice, StringComparison.Ordinal))
         {
@@ -186,7 +192,7 @@ public partial class EspeakWrapper : IDisposable
             // eSpeak normally leaves the previous voice intact, invalidating the cache makes
             // the next successful call explicitly re-establish the requested native state.
             _currentNativeVoice = null;
-            Console.WriteLine($"[WARNING] Failed to set espeak voice to '{voice}'.");
+            if (logFailure) Console.WriteLine($"[WARNING] Failed to set espeak voice to '{voice}'.");
             return false;
         }
 
