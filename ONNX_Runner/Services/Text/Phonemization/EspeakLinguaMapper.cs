@@ -3,70 +3,52 @@ using Lingua;
 namespace ONNX_Runner.Services.Text.Phonemization;
 
 /// <summary>
-/// Acts as a translation layer between eSpeak-ng language codes and the Lingua language detection library.
-/// eSpeak uses standard ISO codes or regional tags (e.g., "en-us", "zh-cn"), whereas Lingua uses strict 
-/// strongly-typed enums. This mapper allows the system to seamlessly detect the input text language 
-/// and route it back to the correct eSpeak voice variant.
+/// Translates validated eSpeak voice codes to Lingua languages and remembers the actual
+/// selected native voice for each detector candidate.
 /// </summary>
 public class EspeakLinguaMapper
 {
     private readonly Dictionary<Language, string> _linguaToEspeak = [];
 
-    /// <summary>
-    /// Builds a unique collection of Lingua Enum languages based on the provided eSpeak codes.
-    /// Also caches the mapping to allow reverse lookups later (e.g., mapping Lingua.English back to "en-us").
-    /// </summary>
+    /// <summary>Builds ordered unique candidates from validated voice codes, retaining the first code for each language.</summary>
     public Language[] BuildLinguaList(IEnumerable<string> espeakCodes)
     {
-        var linguaLangs = new HashSet<Language>();
+        _linguaToEspeak.Clear();
+        var languages = new List<Language>();
 
-        foreach (var code in espeakCodes)
+        foreach (string code in espeakCodes)
         {
             string cleanCode = code.Trim().ToLowerInvariant();
+            Language? language = GetNormalizedLanguage(cleanCode);
 
-            // Attempt to find an exact match for base codes like "en", "cmn", or "nb"
-            if (EspeakLanguageCatalog.TryGetLanguage(cleanCode, out var linguaLang))
+            if (language == null)
             {
-                linguaLangs.Add(linguaLang);
-
-                // Cache the association for reverse mapping (Lingua Enum -> eSpeak string)
-                _linguaToEspeak.TryAdd(linguaLang, cleanCode);
+                Console.WriteLine($"[WARNING] EspeakLinguaMapper encountered an unknown code: {cleanCode}");
+                continue;
             }
-            else
-            {
-                // If no exact match is found, strip the dialect part (everything after the hyphen or underscore)
-                string baseFamily = cleanCode.Split('-', '_')[0];
 
-                if (EspeakLanguageCatalog.TryGetLanguage(baseFamily, out var fallbackLang))
-                {
-                    linguaLangs.Add(fallbackLang);
-
-                    // CRITICAL: Cache the original cleanCode (e.g., "en-us"), not the baseFamily.
-                    // Lingua will search using the base language enum, but espeak-ng will receive the exact dialect string.
-                    _linguaToEspeak.TryAdd(fallbackLang, cleanCode);
-                }
-                else
-                {
-                    Console.WriteLine($"[WARNING] EspeakLinguaMapper encountered an unknown code: {cleanCode}");
-                }
-            }
+            if (_linguaToEspeak.TryAdd(language.Value, cleanCode))
+                languages.Add(language.Value);
         }
-        return [.. linguaLangs];
+
+        return [.. languages];
     }
 
-    /// <summary>
-    /// Converts a detected Lingua language enum back into the corresponding eSpeak code string.
-    /// </summary>
-    public string MapBackToEspeak(Language lang, string fallback)
-    {
-        return _linguaToEspeak.TryGetValue(lang, out var espeakCode) ? espeakCode : fallback;
-    }
+    /// <summary>Returns the selected native code, not an ISO code reconstructed from the Lingua enum.</summary>
+    public string MapBackToEspeak(Language lang, string fallback) =>
+        _linguaToEspeak.TryGetValue(lang, out string? espeakCode) ? espeakCode : fallback;
 
-    /// <summary>
-    /// Directly maps an eSpeak code string to its corresponding Lingua Enum, if available.
-    /// </summary>
-    public Language? GetLinguaLanguage(string espeakCode)
+    /// <summary>Resolves the language identity of a base or dialect code, independently of native availability.</summary>
+    public Language? GetLinguaLanguage(string espeakCode) =>
+        GetNormalizedLanguage(espeakCode.Trim().ToLowerInvariant());
+
+    private static Language? GetNormalizedLanguage(string code)
     {
-        return EspeakLanguageCatalog.TryGetLanguage(espeakCode.Trim().ToLowerInvariant(), out var lang) ? lang : null;
+        if (EspeakLanguageCatalog.TryGetLanguage(code, out Language language)) return language;
+
+        int separator = code.AsSpan().IndexOfAny('-', '_');
+        return separator > 0 && EspeakLanguageCatalog.TryGetLanguage(code[..separator], out language)
+            ? language
+            : null;
     }
 }

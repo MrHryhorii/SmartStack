@@ -162,12 +162,7 @@ public partial class MixedLanguagePhonemizer
         // Pre-cache model code segments once to optimize performance in hot execution paths
         _modelEspeakParts = _modelEspeakCode.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries);
 
-        // SPLIT: Extract the base language family (e.g., "en", "pt") to use with the Lingua library
-        // from the already cached segments instead of splitting the same code twice.
-        string baseFamily = _modelEspeakParts.Length > 0 ? _modelEspeakParts[0] : _modelEspeakCode;
-
-        // Pass the base code to the mapper to get the strongly-typed Lingua Enum
-        _modelLinguaLang = _mapper.GetLinguaLanguage(baseFamily);
+        _modelLinguaLang = _mapper.GetLinguaLanguage(_modelEspeakCode);
         _modelScript = GetPrimaryScriptForLanguage(_modelLinguaLang);
 
         // Cache tuning once; omitted JSON values use the PhonemizerSettings defaults.
@@ -248,7 +243,10 @@ public partial class MixedLanguagePhonemizer
                 int separator = candidate.LastIndexOf('-');
                 if (separator < 0)
                 {
-                    candidate = string.Empty;
+                    // A different eSpeak build may expose the other standard ISO code.
+                    // Do not substitute a related language or an unverified selector.
+                    string? alternative = EspeakLanguageCatalog.GetIsoAlternative(candidate);
+                    candidate = alternative != null && IsCandidate(alternative) ? alternative : string.Empty;
                     break;
                 }
                 candidate = candidate[..separator];
@@ -276,8 +274,7 @@ public partial class MixedLanguagePhonemizer
                 available = isVoiceAvailable?.Invoke(code) != false;
                 availability.Add(code, available);
             }
-            return available && (_mapper.GetLinguaLanguage(code) ??
-                _mapper.GetLinguaLanguage(GetBaseFamily(code))) != null;
+            return available && _mapper.GetLinguaLanguage(code) != null;
         }
 
         static bool IsLanguageCode(string code)
@@ -674,16 +671,6 @@ public partial class MixedLanguagePhonemizer
         }
 
         return false;
-    }
-
-    // Extracts the base language family from an eSpeak language code.
-    private static string GetBaseFamily(string languageCode)
-    {
-        int separator = languageCode.AsSpan().IndexOfAny('-', '_');
-
-        return separator >= 0
-            ? languageCode[..separator]
-            : languageCode;
     }
 
     // Returns the diagnostic name for a detected script.

@@ -11,9 +11,11 @@ using ONNX_Runner.Models.Inference;
 using ONNX_Runner.Models.Text;
 using ONNX_Runner.Services;
 
+bool languageMappingOnly = args.Contains("--language-mapping-only", StringComparer.Ordinal);
+args = args.Where(argument => argument != "--language-mapping-only").ToArray();
 if (args.Length is < 1 or > 3 || !File.Exists(args[0]))
 {
-    Console.Error.WriteLine("Usage: <model.onnx.json> [native-library-path] [eSpeak-data-parent]");
+    Console.Error.WriteLine("Usage: <model.onnx.json> [native-library-path] [eSpeak-data-parent] [--language-mapping-only]");
     return 2;
 }
 
@@ -30,6 +32,13 @@ NativeLibraryResolver.Initialize(library);
 using var bridge = new EspeakWrapper(args.Length > 2 ? Path.GetFullPath(args[2]) : nativeDirectory, voice);
 var names = new Dictionary<char, string>();
 int total = 0, failures = 0;
+
+NativeLanguageMappingChecks.Run(bridge, voice, Check);
+if (languageMappingOnly)
+{
+    Console.WriteLine($"Result: {total - failures}/{total} passed");
+    return failures == 0 ? 0 : 1;
+}
 
 foreach (char symbol in "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~≤×±♯€＿")
 {

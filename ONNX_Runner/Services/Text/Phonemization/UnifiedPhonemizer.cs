@@ -52,7 +52,7 @@ public partial class UnifiedPhonemizer
         _modelEspeakCode = _modelEspeakVoice
             .Trim()
             .ToLowerInvariant();
-        _canonicalModelEspeakCode = CanonicalizeEspeakVoiceCode(_modelEspeakCode);
+        _canonicalModelEspeakCode = ResolveAutomaticEspeakVoiceCode(_modelEspeakCode);
 
         _modelEspeakParts = _modelEspeakCode.Split(
             ['-', '_'],
@@ -424,7 +424,7 @@ public partial class UnifiedPhonemizer
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (explicitLanguage is { Available: false }) return null;
-        string resolvedLanguage = explicitLanguage?.Code ?? CanonicalizeEspeakVoiceCode(language);
+        string resolvedLanguage = explicitLanguage?.Code ?? ResolveAutomaticEspeakVoiceCode(language);
 
         bool selected = _espeakWrapper.TryGetIpaPhonemes(
                 text,
@@ -454,6 +454,18 @@ public partial class UnifiedPhonemizer
             out phonemes);
         cancellationToken.ThrowIfCancellationRequested();
         return selected ? phonemes : null;
+    }
+
+    // Keep a startup-confirmed native selector even when legacy aliases would normally
+    // be canonicalized. Only aliases need this lookup; explicit API requests keep their own policy.
+    private string ResolveAutomaticEspeakVoiceCode(string language)
+    {
+        string canonical = CanonicalizeEspeakVoiceCode(language);
+        if (canonical != language && _mixedPhonemizer != null &&
+            _mixedPhonemizer.DetectionLanguages.Contains(language, StringComparer.Ordinal))
+            return language;
+
+        return canonical;
     }
 
     // Normalizes equivalent eSpeak language aliases to one canonical code.
