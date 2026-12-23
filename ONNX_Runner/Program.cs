@@ -288,8 +288,11 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
             phonemizerConfig,
             piperConfig.Espeak.Voice ?? EspeakConfig.DefaultVoice,
             startupLog.CreateLogger<MixedLanguagePhonemizer>(),
-            textChunker
+            textChunker,
+            mixedEspeak.TrySelectVoice
         );
+        // Startup validation selects native voices; restore the model before serving requests.
+        mixedEspeak.TrySelectVoice(piperConfig.Espeak.Voice ?? EspeakConfig.DefaultVoice);
         builder.Services.AddSingleton(mixedPhonemizer);
     }
 

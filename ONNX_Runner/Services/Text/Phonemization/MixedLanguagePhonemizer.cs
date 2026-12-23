@@ -146,7 +146,8 @@ public partial class MixedLanguagePhonemizer
         PhonemizerSettings settings,
         string modelEspeakCode,
         ILogger<MixedLanguagePhonemizer> logger,
-        TextChunker? textChunker = null)
+        TextChunker? textChunker = null,
+        Func<string, bool>? isVoiceAvailable = null)
     {
         settings ??= new PhonemizerSettings();
         _logger = logger;
@@ -181,47 +182,26 @@ public partial class MixedLanguagePhonemizer
         _reliabilityProbabilityThreshold = settings.ReliabilityProbabilityThreshold;
 
 
-        var finalCodesToSupport = new List<string>();
-        var seenBaseFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        // Guarantee that the base language of the loaded TTS model is ALWAYS supported.
-        // It occupies the slot for its base family first, blocking any user-defined dialect duplicates.
-        finalCodesToSupport.Add(_modelEspeakCode);
-        seenBaseFamilies.Add(baseFamily);
-
-        // Load user-defined supported languages to optimize memory.
-        // Lingua takes a lot of RAM if loading all 75 languages.
-        if (settings.SupportedLanguages != null)
-        {
-            foreach (var code in settings.SupportedLanguages)
-            {
-                if (string.IsNullOrWhiteSpace(code)) continue;
-
-                string cleanCode = code.Trim();
-                string currentBaseFamily = GetBaseFamily(cleanCode);
-
-                // Add the dialect only if its base language hasn't been claimed yet
-                if (seenBaseFamilies.Add(currentBaseFamily))
-                {
-                    finalCodesToSupport.Add(cleanCode);
-                }
-            }
-        }
-
-        var linguaLangs = _mapper.BuildLinguaList(finalCodesToSupport);
+        // The server supplies the initialized native voice selector. Standalone language
+        // tests can construct the detector without loading a native library.
+        var linguaLangs = _mapper.BuildLinguaList(ResolveDetectionCodes(settings, isVoiceAvailable));
         DetectionLanguages = Array.AsReadOnly(linguaLangs
             .Select(language => _mapper.MapBackToEspeak(language, _modelEspeakCode))
             .ToArray());
+
+        string candidateList = DetectionLanguages.Count == 0
+            ? string.Empty
+            : $": {string.Join(", ", DetectionLanguages)}";
 
         // Statistical comparison needs at least two distinct recognized languages. Script routing
         // and model-language fallback remain available without loading any Lingua models.
         if (linguaLangs.Length < 2)
         {
-            Console.WriteLine($"[INFO] {linguaLangs.Length} recognized language candidate(s); using model/script routing without Lingua.");
+            Console.WriteLine($"[INFO] {linguaLangs.Length} recognized language candidate(s){candidateList}; using model/script routing without Lingua.");
             return;
         }
 
-        Console.WriteLine($"[INFO] Preloading Lingua language models for {linguaLangs.Length} language(s)...");
+        Console.WriteLine($"[INFO] Preloading Lingua language models for {linguaLangs.Length} language(s){candidateList}.");
 
         _detector = LanguageDetectorBuilder
             .FromLanguages(linguaLangs)
@@ -231,6 +211,94 @@ public partial class MixedLanguagePhonemizer
         Console.ForegroundColor = ConsoleColor.Green;
         Console.WriteLine("[INFO] Lingua models loaded successfully.");
         Console.ResetColor();
+    }
+
+    // Startup-only validation. The validated codes reach the existing mapper in priority order,
+    // so one Lingua language can claim only one eSpeak voice and the model gets the first slot.
+    private List<string> ResolveDetectionCodes(PhonemizerSettings settings, Func<string, bool>? isVoiceAvailable)
+    {
+        var codes = new List<string>();
+        var availability = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+        if (IsCandidate(_modelEspeakCode))
+            codes.Add(_modelEspeakCode);
+        else
+            Console.WriteLine($"[INFO] Model language '{_modelEspeakCode}' is not a usable Lingua candidate.");
+
+        if (settings.SupportedLanguages == null) return codes;
+
+        foreach (string? value in settings.SupportedLanguages)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                Warn("Ignoring empty SupportedLanguages entry.");
+                continue;
+            }
+
+            string requested = value.Trim().ToLowerInvariant().Replace('_', '-');
+            if (!IsLanguageCode(requested))
+            {
+                Warn("Ignoring malformed SupportedLanguages entry.");
+                continue;
+            }
+
+            string candidate = requested;
+            while (!IsCandidate(candidate))
+            {
+                int separator = candidate.LastIndexOf('-');
+                if (separator < 0)
+                {
+                    candidate = string.Empty;
+                    break;
+                }
+                candidate = candidate[..separator];
+            }
+
+            if (candidate.Length == 0)
+            {
+                Warn($"Ignoring unsupported language code '{requested}': no usable eSpeak and Lingua candidate.");
+                continue;
+            }
+
+            if (candidate != requested)
+                Warn($"Unsupported language code '{requested}'; using '{candidate}' instead.");
+
+            codes.Add(candidate);
+        }
+
+        return codes;
+
+        bool IsCandidate(string code)
+        {
+            if (!IsLanguageCode(code)) return false;
+            if (!availability.TryGetValue(code, out bool available))
+            {
+                available = isVoiceAvailable?.Invoke(code) != false;
+                availability.Add(code, available);
+            }
+            return available && (_mapper.GetLinguaLanguage(code) ??
+                _mapper.GetLinguaLanguage(GetBaseFamily(code))) != null;
+        }
+
+        static bool IsLanguageCode(string code)
+        {
+            // Reject malformed or oversized values before passing them to native eSpeak.
+            const int MaxVoiceCodeLength = 255;
+            if (code.Length is 0 or > MaxVoiceCodeLength || !char.IsAsciiLetter(code[0]) ||
+                code[^1] is '-' or '_' || code.Contains("--", StringComparison.Ordinal))
+                return false;
+
+            foreach (char c in code)
+                if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')) return false;
+            return true;
+        }
+
+        static void Warn(string message)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            try { Console.WriteLine($"[WARNING] {message}"); }
+            finally { Console.ResetColor(); }
+        }
     }
 
     /// <summary>

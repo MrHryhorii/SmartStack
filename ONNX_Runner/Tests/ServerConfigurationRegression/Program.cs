@@ -214,25 +214,8 @@ if (!synthesisOnly)
         });
     }
 
-    foreach (var (Name, Model, Codes, Statistical, Expected) in new (string Name, string Model, string[] Codes, bool Statistical, string[] Expected)[]
-    {
-        ("Empty candidates", "en-us", [], false, ["en-us"]),
-        ("Model dialect duplicates", "en-us", ["en", "en-gb", "en_US"], false, ["en-us"]),
-        ("Unknown additional codes", "en-us", ["unknown-test-code"], false, ["en-us"]),
-        ("Unmapped model", "as", [], false, []),
-        ("Enum aliases", "nb", ["no", "nb"], false, ["nb"]),
-        ("Statistical dialect candidates", "en-us", ["fr-ca", "fr"], true, ["en-us", "fr-ca"])
-    })
-    {
-        Check($"Runtime detector metadata: {Name}", () =>
-        {
-            var detector = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = [.. Codes] },
-                Model, NullLogger<MixedLanguagePhonemizer>.Instance);
-            Require(detector.UsesStatisticalDetection == Statistical &&
-                detector.DetectionLanguages.Order().SequenceEqual(Expected.Order()), "Runtime candidates or mode are incorrect.");
-            Require(detector.DetectionLanguages is ICollection<string> { IsReadOnly: true }, "Runtime candidates expose mutable state.");
-        });
-    }
+    LanguageCandidateChecks.Run(Check);
+
 }
 
 if (paths.Length >= 2) await SynthesisChecks.Run(paths[0], paths[1], native, CheckAsync,

@@ -93,9 +93,19 @@ internal static class VoiceLoadingChecks
                     ["environment"] = "Development",
                     ["ClonerSettings:EnableCloning"] = "false",
                     ["PhonemizerSettings:UseLanguageDetector"] = detector ? "true" : "false",
-                    ["PhonemizerSettings:SupportedLanguages:0"] = "fr"
+                    ["PhonemizerSettings:SupportedLanguages:0"] = "fr-tsubaki-unavailable",
+                    ["PhonemizerSettings:SupportedLanguages:1"] = "fr",
+                    ["PhonemizerSettings:SupportedLanguages:2"] = "en",
+                    ["PhonemizerSettings:SupportedLanguages:3"] = "zz-tsubaki-unavailable"
                 };
                 await using var host = await Host.Start(root, Path.Combine(results, $"phonemize-language-{detector}.log"), settings);
+                JsonElement language = (await host.Status()).GetProperty("language");
+                string[] configured = language.GetProperty("supportedLanguages").EnumerateArray().Select(item => item.GetString()!).ToArray();
+                string[] candidates = language.GetProperty("detectionLanguages").EnumerateArray().Select(item => item.GetString()!).ToArray();
+                Checks.Require(configured.SequenceEqual(["fr-tsubaki-unavailable", "fr", "en", "zz-tsubaki-unavailable"]) &&
+                    candidates.SequenceEqual(detector ? ["en-us", "fr"] : Array.Empty<string>()) &&
+                    language.GetProperty("detectionMode").GetString() == (detector ? "lingua" : "disabled"),
+                    "The startup configuration, effective candidates or detection mode are incorrect.");
                 string automatic = await Phonemize(new { input = "chat" });
                 string english = await Phonemize(new { input = "chat", language = "en" });
                 string french = await Phonemize(new { input = "chat", language = " FR-BE " });
@@ -121,7 +131,12 @@ internal static class VoiceLoadingChecks
                     (type.ValueKind == JsonValueKind.String ? type.GetString() == "string" :
                         type.EnumerateArray().Any(item => item.GetString() == "string")),
                     "The generated OpenAPI schema did not expose an optional string language.");
-                checks.Evidence.Add(new { Detector = detector, Automatic = automatic, English = english, French = french });
+                await host.Stop();
+                Checks.Require(host.Text.Contains("Unsupported language code 'fr-tsubaki-unavailable'; using 'fr' instead.", StringComparison.Ordinal) == detector &&
+                    host.Text.Contains("Ignoring unsupported language code 'zz-tsubaki-unavailable'", StringComparison.Ordinal) == detector &&
+                    host.Text.Contains("Preloading Lingua language models for 2 language(s): en-us, fr.", StringComparison.Ordinal) == detector,
+                    "Startup candidate diagnostics are incorrect or ran while detection was disabled.");
+                checks.Evidence.Add(new { Detector = detector, Automatic = automatic, English = english, French = french, Candidates = candidates });
 
                 async Task<string> Phonemize(object payload)
                 {
@@ -132,6 +147,40 @@ internal static class VoiceLoadingChecks
                     return body.GetProperty("phonemes").GetString()!;
                 }
             });
+
+        await checks.RunAsync("Live server rejected candidates preserve script-only routing", async () =>
+        {
+            var settings = new Dictionary<string, string>
+            {
+                ["environment"] = "Development",
+                ["ClonerSettings:EnableCloning"] = "false",
+                ["PhonemizerSettings:UseLanguageDetector"] = "true",
+                ["PhonemizerSettings:SupportedLanguages:0"] = "zz-tsubaki-unavailable",
+                ["PhonemizerSettings:SupportedLanguages:1"] = "en",
+                ["PhonemizerSettings:SupportedLanguages:2"] = "en-us"
+            };
+            await using var host = await Host.Start(root, Path.Combine(results, "phonemize-script-only.log"), settings);
+            JsonElement language = (await host.Status()).GetProperty("language");
+            Checks.Require(language.GetProperty("detectionMode").GetString() == "model_script" &&
+                language.GetProperty("detectionLanguages").EnumerateArray().Select(item => item.GetString()!).SequenceEqual(["en-us"]),
+                "Rejecting unsupported candidates changed the effective script-only mode.");
+
+            string automatic = await Phonemize(new { input = "Καλημέρα" });
+            string greek = await Phonemize(new { input = "Καλημέρα", language = "el" });
+            Checks.Require(automatic.Length > 0 && automatic == greek, "Native script-only routing stopped selecting Greek.");
+            await host.Stop();
+            Checks.Require(host.Text.Contains("1 recognized language candidate(s): en-us; using model/script routing without Lingua.", StringComparison.Ordinal) &&
+                !host.Text.Contains("Lingua models loaded successfully.", StringComparison.Ordinal),
+                "Script-only startup falsely advertised statistical language loading.");
+            checks.Evidence.Add(new { Mode = "model_script", Automatic = automatic, Greek = greek });
+
+            async Task<string> Phonemize(object payload)
+            {
+                using var response = await host.Client.PostAsJsonAsync("/tsbk/audio/phonemize", payload);
+                response.EnsureSuccessStatusCode();
+                return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("phonemes").GetString()!;
+            }
+        });
     }
 
     private static async Task CheckSpeechVoiceFormats(Checks checks, string root, string results)

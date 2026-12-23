@@ -71,7 +71,40 @@ Check("Concurrent text and character operations preserve native state", () =>
 var rules = TextChunkerRules.Default;
 var chunker = new TextChunker(new ChunkerSettings(), rules, config.PhonemeIdMap);
 var detector = new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = ["en", "fr", "es", "uk"] },
-    voice, NullLogger<MixedLanguagePhonemizer>.Instance, chunker);
+    voice, NullLogger<MixedLanguagePhonemizer>.Instance, chunker, bridge.TrySelectVoice);
+Check("Native startup candidate validation keeps usable codes and deduplicates cascades", () =>
+{
+    Require(bridge.TrySelectVoice("en-us") && bridge.TrySelectVoice("fr"), "Required native voice unavailable.");
+    const string unsupported = "fr-tsubaki-regression-unavailable";
+    Require(!bridge.TrySelectVoice(unsupported), "The invalid fixture unexpectedly resolved.");
+    string french = bridge.TrySelectVoice("fr-ca") ? "fr-ca" : "fr";
+    var candidateDetector = new MixedLanguagePhonemizer(new PhonemizerSettings
+    {
+        SupportedLanguages = ["en", "fr-ca", "fr", unsupported, "FR", "tsubaki-unknown-language"]
+    }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance, chunker, bridge.TrySelectVoice);
+
+    Require(candidateDetector.DetectionLanguages.SequenceEqual(new[] { "en-us", french }),
+        $"Incorrect validated candidates: {string.Join(", ", candidateDetector.DetectionLanguages)}");
+    Require(candidateDetector.UsesStatisticalDetection, "Valid French candidate was not loaded.");
+    var tokens = candidateDetector.ProcessTextToLanguageTokens("Bonjour, je vous souhaite une excellente journée.")
+        .Where(token => !token.IsPunctuationOrSpace).ToArray();
+    Require(tokens.Any(token => token.DetectedLanguage == french) &&
+        tokens.All(token => candidateDetector.DetectionLanguages.Contains(token.DetectedLanguage)),
+        "The detector returned a stale or unsupported French voice.");
+    Require(bridge.TryGetIpaPhonemes("Bonjour", french, out string ipa) && ipa.Length > 0,
+        "The resolved native candidate did not produce phonemes.");
+
+    var scriptDetector = new MixedLanguagePhonemizer(new PhonemizerSettings
+    {
+        SupportedLanguages = ["tsubaki-unknown-language", "en"]
+    }, "en-us", NullLogger<MixedLanguagePhonemizer>.Instance, chunker, bridge.TrySelectVoice);
+    Require(!scriptDetector.UsesStatisticalDetection &&
+        scriptDetector.DetectionLanguages.SequenceEqual(new[] { "en-us" }) &&
+        scriptDetector.ProcessTextToLanguageTokens("Καλημέρα").Single().DetectedLanguage == "el",
+        "Rejecting invalid candidates disabled script-only routing.");
+    Require(bridge.TryGetIpaPhonemes("Ordinary text is still readable.", voice, out string after) && after == normal,
+        "Startup probes contaminated later native phonemization.");
+});
 var adapter = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), config);
 var tensorMapper = new PiperPhonemizer(config, NullLogger<PiperPhonemizer>.Instance);
 
