@@ -9,7 +9,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="SearchPioneer.Lingua" Version="2.0.0" />
     <Compile Include="../../Models/Configuration/ApiSettings.cs;../../Models/Configuration/ChunkerSettings.cs;../../Models/Configuration/PhonemizerSettings.cs" Link="Production/%(Filename)%(Extension)" />
-    <Compile Include="../../Models/Audio/AudioFormat.cs;../../Models/Inference/PiperConfig.cs;../../Models/Requests/PhonemizeRequest.cs;../../Models/Text/*.cs" Link="Production/%(Filename)%(Extension)" />
+    <Compile Include="../../Models/Audio/AudioFormat.cs;../../Models/Inference/PiperConfig.cs;../../Models/Requests/PhonemizeRequest.cs;../../Models/Requests/LanguageOverride.cs;../../Models/Text/*.cs" Link="Production/%(Filename)%(Extension)" />
     <Compile Include="../../Services/Text/**/*.cs" Exclude="../../Services/Text/Phonemization/EspeakWrapper*.cs" Link="Production/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../Endpoints/PhonemizeEndpoint.cs" Link="Production/PhonemizeEndpoint.cs" />
     <Compile Include="../../Services/Infrastructure/RequestWorkLimiter.cs" Link="Production/RequestWorkLimiter.cs" />

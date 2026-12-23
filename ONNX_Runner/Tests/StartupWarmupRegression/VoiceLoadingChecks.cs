@@ -67,8 +67,66 @@ internal static class VoiceLoadingChecks
                 });
             await CheckSpeechVoiceFormats(checks, root, results);
             await CheckConverterWarmup(checks, root, results);
+            await CheckPhonemizeLanguage(checks, root, results);
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static async Task CheckPhonemizeLanguage(Checks checks, string root, string results)
+    {
+        string source = Path.GetDirectoryName(typeof(SpeechSynthesisService).Assembly.Location)!;
+        foreach (string code in new[] { "en", "es", "fr" })
+            CopyDirectory(Path.Combine(source, "Lingua", "LanguageModels", code), Path.Combine(root, "Lingua", "LanguageModels", code));
+        var config = new PiperConfig
+        {
+            Espeak = new() { Voice = "en-us" },
+            PhonemeIdMap = "_^$ abcdefghijklmnopqrstuvwxyz.!?æʃʒɪɑəɹˈː".Distinct()
+                .Select((symbol, index) => (symbol, index))
+                .ToDictionary(item => item.symbol.ToString(), item => new[] { item.index })
+        };
+        File.WriteAllText(Path.Combine(root, "Model", "fixture.onnx.json"), JsonSerializer.Serialize(config));
+        foreach (bool detector in new[] { false, true })
+            await checks.RunAsync($"Live server phonemize language override; detector={detector}", async () =>
+            {
+                var settings = new Dictionary<string, string>
+                {
+                    ["environment"] = "Development",
+                    ["ClonerSettings:EnableCloning"] = "false",
+                    ["PhonemizerSettings:UseLanguageDetector"] = detector ? "true" : "false",
+                    ["PhonemizerSettings:SupportedLanguages:0"] = "fr"
+                };
+                await using var host = await Host.Start(root, Path.Combine(results, $"phonemize-language-{detector}.log"), settings);
+                string automatic = await Phonemize(new { input = "chat" });
+                string english = await Phonemize(new { input = "chat", language = "en" });
+                string french = await Phonemize(new { input = "chat", language = " FR-BE " });
+                Checks.Require(english.Length > 0 && french.Length > 0 && english != french,
+                    "The real HTTP endpoint did not select distinct eSpeak pronunciations.");
+                Checks.Require(english == await Phonemize(new { input = "chat", language = "en-us" }),
+                    "Generic English no longer inherits the model dialect.");
+                Checks.Require(automatic == await Phonemize(new { input = "chat", language = " AUTO " }) &&
+                    automatic == await Phonemize(new { input = "chat", language = new { id = "fr", padding = new string('x', 65536) } }),
+                    "Automatic routing changed for auto or an unreadable optional value.");
+                JsonElement document = await host.Client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+                File.WriteAllText(Path.Combine(results, $"phonemize-openapi-{detector}.json"), document.GetRawText());
+                JsonElement schema = document.GetProperty("components").GetProperty("schemas").GetProperty("PhonemizeRequest");
+                JsonElement required = schema.GetProperty("required");
+                JsonElement type = schema.GetProperty("properties").GetProperty("language").GetProperty("type");
+                Checks.Require(required.EnumerateArray().Any(item => item.GetString() == "input") &&
+                    !required.EnumerateArray().Any(item => item.GetString() == "language") &&
+                    (type.ValueKind == JsonValueKind.String ? type.GetString() == "string" :
+                        type.EnumerateArray().Any(item => item.GetString() == "string")),
+                    "The generated OpenAPI schema did not expose an optional string language.");
+                checks.Evidence.Add(new { Detector = detector, Automatic = automatic, English = english, French = french });
+
+                async Task<string> Phonemize(object payload)
+                {
+                    using var response = await host.Client.PostAsJsonAsync("/tsbk/audio/phonemize", payload);
+                    response.EnsureSuccessStatusCode();
+                    var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+                    Checks.Require(body.GetProperty("text").GetString() == "chat", "The real HTTP endpoint changed the response text.");
+                    return body.GetProperty("phonemes").GetString()!;
+                }
+            });
     }
 
     private static async Task CheckSpeechVoiceFormats(Checks checks, string root, string results)

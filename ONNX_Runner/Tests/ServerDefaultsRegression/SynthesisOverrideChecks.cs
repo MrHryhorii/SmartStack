@@ -57,8 +57,8 @@ internal static class SynthesisOverrideChecks
         openVoice.VoiceLibrary["piper_base"] = [.1f, 0];
         openVoice.VoiceLibrary["fixture"] = [0, .1f];
         using var bridge = new EspeakWrapper(Path.GetFullPath("PiperNative"), model.Espeak.Voice);
-        var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(model), model,
-            fallbackMapper: new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), model));
+        var fallbackMapper = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), model);
+        var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(model), model, fallbackMapper: fallbackMapper);
         var dsp = new DspSettings { EnableLowPassFilter = false, VolumeBoosterDb = 0 };
         var effects = new EffectsSettings();
         var cloner = new ClonerSettings { EnableCloning = true, CloneIntensity = .5f, ToneTemperature = .4f };
@@ -317,6 +317,63 @@ internal static class SynthesisOverrideChecks
                 Require(mapper.Fragments.SequenceEqual(expected) && replay.SequenceEqual(direct),
                     "Replaying the endpoint's phonemes changed the model stream, context or WAV output.");
             });
+
+        foreach (var (text, language) in new[] { ("chat.", "fr-be"), ("schedule.", "en-gb-x-rp") })
+            await run.CheckAsync($"Forced phonemization matches the synthesis IPA: {language}", async () =>
+            {
+                mapper.Fragments.Clear();
+                await Read(request => request.Language = language, text);
+                var expected = mapper.Fragments.ToArray();
+                string ipa = await Phonemize(phonemizer, text, language);
+                Require(ipa.Length > 0 && expected.Length == 1 && expected[0].Text == ipa,
+                    "The forced endpoint pronunciation differed from the IPA used for synthesis.");
+                mapper.Fragments.Clear();
+                await Read(text: "[[" + ipa + "]]");
+                Require(mapper.Fragments.Select(fragment => fragment.Text).SequenceEqual(expected.Select(fragment => fragment.Text)),
+                    "Replaying forced IPA changed the phoneme text.");
+                // The plain IPA response does not encode contextual continuation flags.
+                run.Evidence.Add(new { Language = language, Ipa = ipa, Direct = expected.Select(fragment => new
+                    { fragment.Continuation, fragment.Finished }).ToArray(), Replay = mapper.Fragments.Select(fragment => new
+                    { fragment.Continuation, fragment.Finished }).ToArray() });
+            });
+
+        foreach (bool detector in new[] { false, true })
+        {
+            var routed = detector
+                ? new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(model), model,
+                    new MixedLanguagePhonemizer(new PhonemizerSettings { SupportedLanguages = ["en", "fr", "uk"] },
+                        model.Espeak.Voice, NullLogger<MixedLanguagePhonemizer>.Instance), fallbackMapper)
+                : phonemizer;
+            const string text = "chat";
+            await run.CheckAsync($"Native phonemize endpoint selects distinct pronunciation; detector={detector}", async () =>
+            {
+                string english = await Phonemize(routed, text, "en");
+                string french = await Phonemize(routed, text, " FR-BE ");
+                Require(english.Length > 0 && french.Length > 0 && english != french,
+                    "The real eSpeak language override did not change pronunciation.");
+                Require(english == routed.GetPhonemes(text, "en") && french == routed.GetPhonemes(text, "fr-be"),
+                    "Native pronunciation differed from the shared phonemizer.");
+            });
+            foreach (var (language, expected) in new (string?, string?)[]
+            {
+                (null, null), (" AUTO ", null), ("  ", null), ("uk", "uk"), ("en-gb-x-rp", "en-gb-x-rp"),
+                ("zz-not-real", "zz-not-real"), ("en-not-real", "en-not-real"), ("fr-ca", "fr-ca")
+            })
+                await run.CheckAsync($"Native phonemize endpoint language={language ?? "(omitted)"}; detector={detector}", async () =>
+                    Require(await Phonemize(routed, text, language) == routed.GetPhonemes(text, expected),
+                        "The endpoint changed automatic routing, explicit pronunciation or native fallback."));
+        }
+
+        async Task<string> Phonemize(UnifiedPhonemizer routed, string text, string? language)
+        {
+            IResult response = await PhonemizeEndpoint.HandlePhonemizeRequest(new PhonemizeRequest { Input = text, Language = language },
+                routed, api, services.GetRequiredService<TextChunker>());
+            Require(response is IStatusCodeHttpResult { StatusCode: 200 } && response is IValueHttpResult,
+                "The native phonemize endpoint did not return HTTP 200.");
+            var body = JsonSerializer.SerializeToElement(((IValueHttpResult)response).Value);
+            Require(body.GetProperty("text").GetString() == text, "The language override changed the response text.");
+            return body.GetProperty("phonemes").GetString()!;
+        }
     }
 
     private static float[] Samples(byte[] wave) => MemoryMarshal.Cast<byte, short>(wave.AsSpan(44)).ToArray().Select(sample => sample / 32767f).ToArray();

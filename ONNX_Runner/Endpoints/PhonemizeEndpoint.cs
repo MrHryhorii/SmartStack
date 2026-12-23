@@ -55,8 +55,9 @@ public static class PhonemizeEndpoint
             // CPU-BOUND TASK OFFLOADING
             // =================================================================
             // Execute CPU-bound analysis and native phonemization on the thread pool.
+            string? language = LanguageOverride.Normalize(request.Language);
             string phonemes = await Task.Run(
-                () => unifiedPhonemizer.GetPhonemes(request.Input, null, cancellationToken), cancellationToken);
+                () => unifiedPhonemizer.GetPhonemes(request.Input, language, cancellationToken), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
             return Results.Ok(new { text = request.Input, phonemes });

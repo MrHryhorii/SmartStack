@@ -5,11 +5,13 @@ using ONNX_Runner.Services.Text.Phonemization;
 using ONNX_Runner.Services.Infrastructure;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
+using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Models.Text;
 using ONNX_Runner.Services;
 using ONNX_Runner.Endpoints;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Logging.Console;
+using Microsoft.OpenApi;
 
 // Set console output encoding to UTF-8 to properly display international characters and phonemes in logs and diagnostics.
 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -66,7 +68,13 @@ var startupLog = new StartupConsoleLog(bootstrapLoggerFactory);
 
 // Add Swagger support for API documentation and easy testing
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer((schema, context, _) =>
+{
+    // The tolerant JSON converter accepts unusable values, but the preferred language type is a nullable string.
+    if (context.JsonPropertyInfo?.CustomConverter is OptionalLanguageJsonConverter)
+        schema.Type = JsonSchemaType.String | JsonSchemaType.Null;
+    return Task.CompletedTask;
+}));
 
 // Read the model directory configuration BEFORE attempting to load the model.
 // This prevents CrashLoopBackOff in Docker if the folder doesn't exist yet.

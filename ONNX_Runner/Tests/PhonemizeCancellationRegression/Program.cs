@@ -4,6 +4,7 @@ global using Microsoft.AspNetCore.Http;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
@@ -210,7 +211,8 @@ try
             Require(limiter.GetStatistics()?.CurrentQueuedCount == 0, "Canceled requests retained queue positions.");
         });
     }
-    await HttpChecks();
+    foreach (bool detector in new[] { false, true })
+        await HttpChecks(detector);
 }
 finally { Directory.Delete(directory, true); }
 
@@ -255,13 +257,14 @@ string Convert(string input, UnifiedPhonemizer phonemizer, CancellationToken tok
     }
 }
 
-async Task HttpChecks()
+async Task HttpChecks(bool detector)
 {
-    var fixture = Create(false);
+    var fixture = Create(detector);
+    var apiSettings = new ApiSettings();
     var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = directory, Args = [] });
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
-    builder.Services.AddSingleton(fixture.Phonemizer).AddSingleton(fixture.Chunker).AddSingleton(new ApiSettings());
+    builder.Services.AddSingleton(fixture.Phonemizer).AddSingleton(fixture.Chunker).AddSingleton(apiSettings);
     builder.Services.AddSingleton(_ => RequestWorkLimiter.Create(1, 1));
     await using var app = builder.Build();
     var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -278,7 +281,7 @@ async Task HttpChecks()
     await app.StartAsync();
     string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
     using var client = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(10) };
-    await Check("HTTP disconnect reaches the endpoint and stops later bridge calls", async () =>
+    await Check($"HTTP disconnect reaches the endpoint and stops later bridge calls; detector={detector}", async () =>
     {
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -288,7 +291,7 @@ async Task HttpChecks()
             Require(release.Wait(TimeSpan.FromSeconds(5)), "The HTTP bridge fixture was not released.");
         };
         using var cancellation = new CancellationTokenSource();
-        Task<HttpResponseMessage> response = client.PostAsJsonAsync("/phonemize", new { input = "First. Second. Third." }, cancellation.Token);
+        Task<HttpResponseMessage> response = client.PostAsJsonAsync("/phonemize", new { input = "First. Second. Third.", language = "uk" }, cancellation.Token);
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -298,17 +301,18 @@ async Task HttpChecks()
         }
         finally { release.Set(); }
         await finished.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Require(fixture.Bridge.Calls.Count == 1, "A disconnected HTTP client left later sentences running.");
+        Require(fixture.Bridge.Calls.Count == 1 && fixture.Bridge.Calls.Single().Voice == "uk",
+            "A disconnected HTTP client lost its forced language or left later sentences running.");
     });
     fixture.Bridge.OnCall = null;
-    await Check("HTTP recovery returns the normal JSON response after cancellation", async () =>
+    await Check($"HTTP recovery returns the normal JSON response after cancellation; detector={detector}", async () =>
     {
         using var response = await client.PostAsJsonAsync("/phonemize", new { input = "Recovered." });
         var value = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
         Require(response.StatusCode == HttpStatusCode.OK && value.GetProperty("text").GetString() == "Recovered."
             && value.GetProperty("phonemes").GetString() == "Recovered.", "HTTP recovery changed the normal contract.");
     });
-    await Check("The phonemization queue rejects overflow and releases a canceled position", async () =>
+    await Check($"The phonemization queue rejects overflow and releases a canceled position; detector={detector}", async () =>
     {
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -365,7 +369,78 @@ async Task HttpChecks()
         using var recovered = await client.PostAsJsonAsync("/phonemize", new { input = "Recovered." });
         Require(recovered.StatusCode == HttpStatusCode.OK, "The next operation could not acquire the slot.");
     });
+    var languageCases = new (string? Json, string? Forced, string? Voice, bool Reject)[]
+    {
+        (null, null, null, false),
+        ("null", null, null, false),
+        ("\"\"", null, null, false),
+        ("\"  \"", null, null, false),
+        ("\"auto\"", null, null, false),
+        ("\" AUTO \"", null, null, false),
+        ("123", null, null, false),
+        ("true", null, null, false),
+        ("""{"id":"uk"}""", null, null, false),
+        ("""["uk"]""", null, null, false),
+        ("\" UK \"", "uk", "uk", false),
+        ("\" FR-BE \"", "fr-be", "fr-be", false),
+        ("\"en\"", "en", "en-us", false),
+        ("\"en-gb-x-rp\"", "en-gb-x-rp", "en-gb-x-rp", false),
+        ("\"zz-not-real\"", "zz-not-real", "zz-not-real", true),
+        ("\"en-not-real\"", "en-not-real", "en-not-real", true)
+    };
+    foreach (var (language, forced, voice, reject) in languageCases)
+        await Check($"HTTP phonemize language={language ?? "(omitted)"}; detector={detector}", async () =>
+        {
+            const string input = "Hello. Привіт!";
+            fixture.Bridge.Calls.Clear();
+            fixture.Bridge.RejectFirstVoice = reject;
+            try
+            {
+                string expected = fixture.Phonemizer.GetPhonemes(input, forced);
+                var expectedCalls = fixture.Bridge.Calls.ToArray();
+                Require(expectedCalls.Length > 0 && (voice == null || expectedCalls.Any(call => call.Voice == voice)),
+                    "The fixture did not exercise the intended language.");
+                fixture.Bridge.Calls.Clear();
+                string json = "{\"input\":" + JsonSerializer.Serialize(input) + (language == null ? "" : ",\"language\":" + language) + "}";
+                using var response = await Post(json);
+                Require(response.StatusCode == HttpStatusCode.OK, "A usable request did not return HTTP 200.");
+                var value = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+                Require(value.GetProperty("text").GetString() == input && value.GetProperty("phonemes").GetString() == expected &&
+                    fixture.Bridge.Calls.SequenceEqual(expectedCalls), "The endpoint changed pronunciation routing, fallback or the response contract.");
+            }
+            finally { fixture.Bridge.RejectFirstVoice = false; }
+        });
+    foreach (string json in new[] { """{"language":"uk"}""", """{"input":null,"language":"uk"}""",
+        """{"input":"  ","language":"uk"}""", """{"input":123,"language":"uk"}""", """{"input":"Hello","language":{"id":}}""" })
+        await Check($"HTTP phonemize rejects invalid input or JSON; detector={detector}; body={json}", async () =>
+        {
+            fixture.Bridge.Calls.Clear();
+            using var response = await Post(json);
+            Require(response.StatusCode == HttpStatusCode.BadRequest && fixture.Bridge.Calls.IsEmpty,
+                "Accepting an optional language loosened input or JSON validation.");
+        });
+    await Check($"HTTP language override preserves MaxTextLength; detector={detector}", async () =>
+    {
+        fixture.Bridge.Calls.Clear();
+        apiSettings.MaxTextLength = 5;
+        try
+        {
+            using var response = await Post("""{"input":"Hello world","language":"uk"}""");
+            Require(response.StatusCode == HttpStatusCode.OK, "A bounded request failed.");
+            var value = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+            Require(value.GetProperty("text").GetString() == "Hello" && fixture.Bridge.Calls.Count > 0 &&
+                fixture.Bridge.Calls.All(call => call.Text == "Hello" && call.Voice == "uk"),
+                "The forced language changed truncation or was not applied to the truncated text.");
+        }
+        finally { apiSettings.MaxTextLength = 0; }
+    });
     await app.StopAsync();
+
+    async Task<HttpResponseMessage> Post(string json)
+    {
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        return await client.PostAsync("/phonemize", content);
+    }
 
     async Task WaitForQueue(int length)
     {

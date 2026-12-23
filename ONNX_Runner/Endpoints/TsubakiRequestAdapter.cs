@@ -18,13 +18,6 @@ public static class TsubakiRequestAdapter
 
         // dto.Instructions is intentionally accepted but ignored.
         // It is a wire-compatibility field only and must not enter SynthesisRequest.
-        string? cleanLanguage = dto.Language?.Trim().ToLowerInvariant();
-        if (string.IsNullOrWhiteSpace(cleanLanguage) || cleanLanguage == "auto")
-        {
-            // If the client passed "auto", " AUTO " or just spaces - we reset to null.
-            // Then the backend will understand that it is necessary to enable Lingua detection or the default model.
-            cleanLanguage = null;
-        }
         return (new SynthesisRequest
         {
             Input = dto.Input,
@@ -44,7 +37,7 @@ public static class TsubakiRequestAdapter
             EnvironmentIntensity = dto.EnvironmentIntensity,
             Pitch = dto.Pitch,
             Volume = dto.Volume,
-            Language = cleanLanguage,
+            Language = LanguageOverride.Normalize(dto.Language),
             CloneIntensity = dto.CloneIntensity,
             ToneTemperature = dto.ToneTemperature,
             LowPassQFactor = dto.LowPassQFactor,
