@@ -166,7 +166,7 @@ Use the same Piper model for multilingual dialogue, foreign names, or mixed-lang
 - **Automatic:** select **Auto** in the dashboard's Pronunciation dropdown or leave the request language unset. The server uses its configured language routing. Use this for mixed-language text, such as the [Quick Start example](#4-test-speech-synthesis).
 - **Explicit:** choose the intended language in the dashboard, or set `"language": "fr"` in a [Tsubaki speech request](#tsubaki-endpoint) to use French pronunciation rules. This changes pronunciation, not the selected voice. If eSpeak cannot select the requested language, Tsubaki can fall back to the model's dialect when they share a language family; otherwise the affected text may be skipped.
 
-The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language. For other languages you expect in mixed-language text, add their codes to `PhonemizerSettings.SupportedLanguages` in `appsettings.json` and restart. For example, add `"uk"` for Ukrainian. Script-based routing can recognize Cyrillic, but script alone does not always identify the intended language. Keep the candidate list focused on the languages you actually use.
+The shipped statistical detection candidates are English, Spanish, French, and the loaded model's language. For other languages you expect in mixed-language text, add their codes to `PhonemizerSettings.SupportedLanguages` in `appsettings.json` and restart. For example, add `"uk"` for Ukrainian. Script-based routing can recognize Cyrillic, but script alone does not always identify the intended language. **Keep the candidate list focused on the languages you actually use.**
 
 See [Language Detection Configuration](#language-detection-configuration) for the full settings and advanced tuning.
 
@@ -1086,6 +1086,9 @@ Set `Logging.LogLevel.ONNX_Runner` to `"Debug"` in `appsettings.json` and inspec
 
 A script does not uniquely identify a language. Without statistical comparison, same-script prose uses the model language, and romaji remains Latin rather than automatically becoming Japanese. Short names and mixed-language phrases can remain ambiguous; pass `language` when it is known.
 
+> [!TIP]
+> If you prefer to rely on Piper for text written in the model's native script, keep `SupportedLanguages` empty and `UseLanguageDetector` enabled. This preserves automatic routing for other supported scripts while avoiding unexpected language switching caused by shared or borrowed words.
+
 </details>
 
 ---
@@ -1442,7 +1445,7 @@ Open [http://localhost:5045](http://localhost:5045) after startup. Use `docker c
 Compose mounts project directories `Model/`, `Cloner/`, and `Voices/`, preserving downloaded models and voices across container recreations. The image sets `ModelSettings__AutoDownloadFallbackModel=true` for unattended fallback downloads and disables `StartupSettings__OpenBrowserOnStart` to avoid launching a browser.
 
 > [!WARNING]
-> The included Compose configuration exposes port 5045 on all host interfaces and uses the Development environment. For local-only access, change the port mapping to `127.0.0.1:5045:5045`. For a production deployment, set `ASPNETCORE_ENVIRONMENT=Production` and review [Network & Access](#network--access).
+> The included Compose configuration publishes port 5045 on all host interfaces and uses the Development environment. For local-only access, change the port mapping to `127.0.0.1:5045:5045`. For a production deployment, set `ASPNETCORE_ENVIRONMENT=Production` and review [Network & Access](#network--access).
 
 ### Bare-Metal Linux (CPU)
 
