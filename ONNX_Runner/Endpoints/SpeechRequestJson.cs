@@ -40,7 +40,7 @@ internal static class SpeechRequestJson
             switch (property.Name.ToLowerInvariant())
             {
                 case "input": request.Input = Input(value); break;
-                case "voice": request.Voice = Text(value) ?? "piper_base"; break;
+                case "voice": request.Voice = Voice(value) ?? "piper_base"; break;
                 case "response_format": request.ResponseFormat = Text(value); break;
                 case "stream_format": request.StreamFormat = Text(value); break;
                 case "speed": request.Speed = Single(value) ?? 1; break;

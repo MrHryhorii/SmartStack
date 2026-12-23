@@ -86,9 +86,7 @@ internal static class ConfigurationChecks
             var request = OpenAiRequestAdapter.ToSynthesisRequest(dto).Request!;
             Require(request.Volume == null && request.Effect == null && request.Environment == null && request.SampleRate == null && request.EarlySplit == null && request.CloneIntensity == null, "An unsupported extension bypassed the OpenAI adapter boundary.");
         });
-        foreach (string voice in new[] { " alloy ", "  ", "piper_base" })
-            run.Check("Tsubaki voice normalization: '" + voice + "'", () =>
-                Require(Adapt(JsonSerializer.Serialize(new { input = "Test.", voice })).Voice == (string.IsNullOrWhiteSpace(voice) ? "piper_base" : voice.Trim()), "Tsubaki and OpenAI disagree on the normalized voice ID."));
+        VoiceFormats(run);
 
         using ConfigurationRoot shipped = (ConfigurationRoot)new ConfigurationBuilder().AddJsonFile(Path.GetFullPath("appsettings.json")).Build();
         using ConfigurationRoot missing = (ConfigurationRoot)new ConfigurationBuilder().AddJsonStream(new MemoryStream("{}"u8.ToArray())).Build();
@@ -109,6 +107,55 @@ internal static class ConfigurationChecks
             Validate(typeof(SynthesisRequest).Assembly.GetType("ONNX_Runner.Services.Infrastructure.ServerConfigurationValidator")!, missing));
         OptionalFallbacks(run);
         TextAndScalarConversions(run);
+    }
+
+    private static void VoiceFormats(TestRun run)
+    {
+        var cases = new (string? Json, string Expected)[]
+        {
+            (null, "piper_base"),
+            ("null", "piper_base"),
+            ("\" alloy \"", "alloy"),
+            ("\"\"", "piper_base"),
+            ("\"  \"", "piper_base"),
+            ("\"piper_base\"", "piper_base"),
+            ("\"unknown_voice\"", "unknown_voice"),
+            ("""{"id":"alloy"}""", "alloy"),
+            ("""{"id":" alloy "}""", "alloy"),
+            ("""{"id":"piper_base"}""", "piper_base"),
+            ("""{"id":"unknown_voice"}""", "unknown_voice"),
+            ("""{"id":"alloy","extra":true}""", "alloy"),
+            ("""{"id":""}""", "piper_base"),
+            ("""{"id":"  "}""", "piper_base"),
+            ("{}", "piper_base"),
+            ("""{"ID":"alloy"}""", "piper_base"),
+            ("""{"id":null}""", "piper_base"),
+            ("""{"id":123}""", "piper_base"),
+            ("""{"id":false}""", "piper_base"),
+            ("""{"id":["alloy"]}""", "piper_base"),
+            ("""{"id":{"id":"alloy"}}""", "piper_base"),
+            ("123", "piper_base"),
+            ("true", "piper_base"),
+            ("""["alloy"]""", "piper_base")
+        };
+        foreach (var (voice, expected) in cases)
+        foreach (string key in new[] { "voice", "VOICE" })
+            run.Check($"Speech HTTP voice parity: {key}={voice ?? "(omitted)"}", () =>
+            {
+                const string controls = """
+                    {"input":"Test.","speed":1.25,"response_format":"pcm","stream":false,"stream_format":"sse","volume":0.5,"language":"en"
+                    """;
+                string json = controls + (voice == null ? "" : $",\"{key}\":{voice}") + "}";
+                var tsubaki = Adapt(json);
+                var openAi = OpenAiRequestAdapter.ToSynthesisRequest(Read<OpenAiSpeechRequest>(json)).Request!;
+                Require(openAi.Voice == expected, "OpenAI voice normalization changed.");
+                Require(tsubaki.Voice == expected, "Tsubaki did not normalize the voice like OpenAI.");
+                foreach (var request in new[] { tsubaki, openAi })
+                    Require(request.Input == "Test." && request.Speed == 1.25f && request.Format == AudioFormat.Pcm &&
+                        request.Stream == false && request.StreamFormat == SpeechStreamFormat.Sse, "Voice parsing changed another speech control.");
+                Require(tsubaki.Volume == .5f && tsubaki.Language == "en" && openAi.Volume == null && openAi.Language == null,
+                    "Voice parsing changed the endpoint-specific controls.");
+            });
     }
 
     private static void SettingsParity(TestRun run, IConfiguration shipped, IConfiguration missing)

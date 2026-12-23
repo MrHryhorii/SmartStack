@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using Microsoft.ML.OnnxRuntime;
 using NAudio.Wave;
@@ -64,9 +65,64 @@ internal static class VoiceLoadingChecks
                     if (profile == "empty-wav") Checks.Require(!File.Exists(Path.Combine(root, "Voices", "bad.voice")), "Empty audio produced a fingerprint.");
                     checks.Evidence.Add(new { Profile = profile, CloningAvailable = canClone, Voices = voices, WavBytes = audio.Length });
                 });
+            await CheckSpeechVoiceFormats(checks, root, results);
             await CheckConverterWarmup(checks, root, results);
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static async Task CheckSpeechVoiceFormats(Checks checks, string root, string results)
+    {
+        var cases = new (string? Json, bool Clone)[]
+        {
+            ("\" healthy \"", true),
+            ("""{"id":"healthy"}""", true),
+            ("""{"id":" healthy "}""", true),
+            ("\"piper_base\"", false),
+            ("""{"id":"piper_base"}""", false),
+            ("\"unknown_voice\"", false),
+            ("""{"id":"unknown_voice"}""", false),
+            (null, false),
+            ("\"\"", false),
+            ("""{"id":"  "}""", false),
+            ("null", false),
+            ("{}", false),
+            ("""{"id":123}""", false),
+            ("""["healthy"]""", false)
+        };
+        var settings = new Dictionary<string, string>
+        {
+            ["Logging:LogLevel:ONNX_Runner.Services.SpeechSynthesisService"] = "Debug"
+        };
+        foreach (string route in new[] { "v1", "tsbk" })
+            await checks.RunAsync($"HTTP {route} speech voice ID formats", async () =>
+            {
+                PrepareVoices(root, "healthy")?.Dispose();
+                await using var host = await Host.Start(root, Path.Combine(results, route + "-speech-voice-formats.log"), settings);
+                Checks.Require((await host.Status()).GetProperty("voiceCloning").GetProperty("available").GetBoolean(), "The cloned voice fixture is unavailable.");
+                foreach (var (voice, _) in cases)
+                {
+                    const string controls = """{"input":"[[a a a a]]","response_format":"wav","stream":false,"speed":1.25""";
+                    string json = controls + (voice == null ? "" : ",\"voice\":" + voice) + "}";
+                    using var body = new StringContent(json, Encoding.UTF8, "application/json");
+                    using var speech = await host.Client.PostAsync($"/{route}/audio/speech", body);
+                    byte[] audio = await speech.Content.ReadAsByteArrayAsync();
+                    Checks.Require(speech.IsSuccessStatusCode && audio.Length > 44 && audio.AsSpan(0, 4).SequenceEqual("RIFF"u8),
+                        $"Voice {voice ?? "(omitted)"} did not return WAV speech.");
+                }
+                await host.Stop();
+                string[] lines = host.Text.Split('\n');
+                for (int i = 0; i < cases.Length; i++)
+                {
+                    var (voice, clone) = cases[i];
+                    string requestId = $"[R{i + 1:D4}] Generation started";
+                    string expected = clone ? "clone=yes" : "clone=no";
+                    Checks.Require(lines.Any(line => line.Contains(requestId, StringComparison.Ordinal) && line.Contains(expected, StringComparison.Ordinal) &&
+                        line.Contains("stream=no", StringComparison.Ordinal) &&
+                        (line.Contains("speed=1.25", StringComparison.Ordinal) || line.Contains("speed=1,25", StringComparison.Ordinal))),
+                        $"Voice {voice ?? "(omitted)"} used the wrong synthesis path or lost another control.");
+                }
+            });
     }
 
     private static async Task CheckConverterWarmup(Checks checks, string root, string results)
