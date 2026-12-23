@@ -696,7 +696,7 @@ An enabled spatial tail ends after the peak stays below `ReverbTailSilenceFloor`
 
 For continuous speech, sending the complete turn as one request preserves spatial state across internal chunks, with any enabled tail extended only once, at the request's end. Separate requests have independent state, so each tail can increase total playback duration when clips are played in sequence. Tail extension changes neither sentence pauses nor character effects such as `Telephone` or `LoFiTape`.
 
-> **Tip:**
+> [!TIP]
 > If a shorter result is preferred while retaining a natural fade, lower environment intensity or a shorter-decay environment such as `LivingRoom` can help.
 
 ---
@@ -1086,7 +1086,7 @@ Set `Logging.LogLevel.ONNX_Runner` to `"Debug"` in `appsettings.json` and inspec
 
 A script does not uniquely identify a language. Without statistical comparison, same-script prose uses the model language, and romaji remains Latin rather than automatically becoming Japanese. Short names and mixed-language phrases can remain ambiguous; pass `language` when it is known.
 
-> [!TIP]
+> **Tip:**
 > If you prefer to rely on Piper for text written in the model's native script, keep `SupportedLanguages` empty and `UseLanguageDetector` enabled. This preserves automatic routing for other supported scripts while avoiding unexpected language switching caused by shared or borrowed words.
 
 </details>
