@@ -696,7 +696,7 @@ An enabled spatial tail ends after the peak stays below `ReverbTailSilenceFloor`
 
 For continuous speech, sending the complete turn as one request preserves spatial state across internal chunks, with any enabled tail extended only once, at the request's end. Separate requests have independent state, so each tail can increase total playback duration when clips are played in sequence. Tail extension changes neither sentence pauses nor character effects such as `Telephone` or `LoFiTape`.
 
-> [!TIP]
+> **Tip:**
 > If a shorter result is preferred while retaining a natural fade, lower environment intensity or a shorter-decay environment such as `LivingRoom` can help.
 
 ---
