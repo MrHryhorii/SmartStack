@@ -1029,11 +1029,11 @@ Use `PhonemizerSettings` in `appsettings.json` to choose the languages Tsubaki s
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
-| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is always included. For an English model reading English and Ukrainian, `["uk"]` adds only Ukrainian to the model language. A shorter candidate list can reduce ambiguity. Set `[]` with detection enabled for lightweight routing by script and letter hints without loading Lingua language models. |
+| `SupportedLanguages` | `["en", "es", "fr"]` | Sets extra candidate languages for statistical detection; the model language is included when supported. For an English model reading English and Ukrainian, `["uk"]` adds only Ukrainian to the model language. A shorter candidate list can reduce ambiguity. Set `[]` with detection enabled for lightweight routing by script and letter hints without loading Lingua language models. |
 | `UseLanguageDetector` | `true` | Controls automatic language routing. With at least two distinct recognized languages, it uses Lingua; otherwise it uses model-language and script rules. `false` disables both statistical and automatic script routing; the model language is used unless a Tsubaki request supplies `language`. |
 | `ReadEmojis` | `true` | Controls whether supported emoji names are spoken in the model's language and dialect. `false` skips emoji even inside technical text. |
 
-Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"en-us"` and `"fr-be"`. Lingua counts only recognized languages, with aliases and duplicates counted once. With detection enabled but no Lingua, compatible scripts use the model language and other scripts use letter hints and script defaults. In both automatic modes, Han routes to Mandarin and Hiragana/Katakana to Japanese.
+Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"en-us"` and `"fr-be"`. Only languages supported by both eSpeak NG and Lingua are counted, with aliases and duplicates counted once. With detection enabled but no Lingua, compatible scripts use the model language and other scripts use letter hints and script defaults. In both automatic modes, Han routes to Mandarin and Hiragana/Katakana to Japanese.
 
 <details>
 <summary><strong>Advanced: How language detection works and how to tune it</strong></summary>
