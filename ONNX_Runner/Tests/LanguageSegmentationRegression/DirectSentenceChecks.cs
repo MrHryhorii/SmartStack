@@ -63,6 +63,25 @@ internal static class DirectSentenceChecks
             }
             );
 
+            yield return ($"Direct sentences: token order through raw and ordinary spans; {Name}", () =>
+            {
+                var (phonemizer, bridge) = Create(Detector, true);
+                const string input = "Hello [[a]][[b]] [[c]] world.";
+                const string expected = "Hello ab c world.";
+                string direct = phonemizer.GetPhonemes(input, Forced);
+                Require(direct == expected,
+                    $"Raw and ordinary token order changed: '{direct}'.");
+                Require(bridge.Calls.Select(call => call.Text.Trim()).SequenceEqual(new[] { "Hello", "world" }),
+                    "Raw IPA or intervening whitespace reached native transcription.");
+
+                bridge.Calls.Clear();
+                var sequence = phonemizer.GetSequence(input, Forced);
+                Require(sequence.Text == direct &&
+                    bridge.Calls.Select(call => call.Text.Trim()).SequenceEqual(new[] { "Hello", "world" }),
+                    "The synthesis path changed the token order or native calls.");
+            }
+            );
+
             yield return ($"Direct sentences: custom semantic boundary; {Name}", () =>
             {
                 string path = Path.GetTempFileName();
