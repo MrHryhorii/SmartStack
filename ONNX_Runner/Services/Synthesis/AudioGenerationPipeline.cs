@@ -130,7 +130,6 @@ internal static class AudioGenerationPipeline
         // =================================================================
         float currentSpeed = (request.Speed > 0.1f) ? request.Speed : 1.0f;
         int silenceSamplesCount = (int)(ctx.OutSampleRate * (ctx.ChunkerConfig.SentencePauseSeconds / currentSpeed));
-        float[] absoluteSilence = new float[silenceSamplesCount];
         // Optional anti-aliasing low-pass filter to clean up cloning artifacts
         NAudio.Dsp.BiQuadFilter? filter = null;
         if (ctx.CanClone && ctx.DspConfig.EnableLowPassFilter)
@@ -359,6 +358,7 @@ internal static class AudioGenerationPipeline
         {
             int processingBlockLength = Math.Max(1, ctx.ProcessingSampleRate / 100);
             float[]? processingBuffer = null;
+            float[]? silenceBuffer = null;
             try
             {
                 if (processingResampler != null)
@@ -373,10 +373,14 @@ internal static class AudioGenerationPipeline
 
                         // SentencePauseSeconds belongs only to real sentence boundaries.
                         // EarlySplit and emergency chunks already carry their own punctuation/context.
-                        if (chunk.IsSentenceFinished)
+                        if (chunk.IsSentenceFinished && silenceSamplesCount > 0)
                         {
-                            Array.Clear(absoluteSilence, 0, absoluteSilence.Length);
-                            ProcessInput(absoluteSilence);
+                            // DSP can modify the pause in place. Clear only the logical span
+                            // before each use and keep the lease local to this consumer.
+                            silenceBuffer ??= ArrayPool<float>.Shared.Rent(silenceSamplesCount);
+                            Span<float> silence = silenceBuffer.AsSpan(0, silenceSamplesCount);
+                            silence.Clear();
+                            ProcessInput(silence);
                         }
                         // Keep flushing every generated chunk so an EarlySplit chunk reaches the client
                         // immediately. The setting name is retained for configuration compatibility.
@@ -441,6 +445,7 @@ internal static class AudioGenerationPipeline
             }
             finally
             {
+                if (silenceBuffer != null) ArrayPool<float>.Shared.Return(silenceBuffer);
                 if (processingBuffer != null) ArrayPool<float>.Shared.Return(processingBuffer);
             }
 
