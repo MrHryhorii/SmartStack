@@ -1,6 +1,7 @@
 using ONNX_Runner.Services.Audio.Encoding;
 using ONNX_Runner.Services.Streaming;
 using System.Buffers;
+using ONNX_Runner.Services.Infrastructure;
 using System.Buffers.Text;
 using System.IO.Pipelines;
 using System.Text;
@@ -240,25 +241,33 @@ internal static class ResponsePipeline
                 throw new ArgumentOutOfRangeException(nameof(plan), plan.Payload, "Unsupported response payload.");
         }
     }
+    /// <summary>Closes the payload and flushes the final transport buffer on the DSP lane.</summary>
+    public static void FinalizePayload(ref State state, Plan plan)
+    {
+        ClosePayload(ref state, plan);
+        if (!plan.UseStreaming) return;
+
+        // The synchronous encoder transport may wait for a slow network reader.
+        try
+        {
+            state.RawStream?.Flush();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
     /// <summary>Completes streaming delivery or returns buffered audio, JSON, or SSE after synthesis finishes.</summary>
     public static async Task<IResult> CompleteAsync(
         State state,
         Plan plan,
         SynthesisRequest request,
         HttpContext httpContext,
+        ComputeExecutors.RequestScope execution,
         CancellationToken cancellationToken)
     {
         if (plan.UseStreaming)
         {
-            // Push the final partially-filled BridgingStream chunk before completing the channel.
-            try
-            {
-                state.RawStream?.Flush();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-
             state.NetworkChannel?.Writer.TryComplete();
             if (state.NetworkSenderTask != null)
             {
@@ -288,7 +297,7 @@ internal static class ResponsePipeline
 
         // Preserve the original behavior: materialize one exact-sized array only when the
         // caller explicitly requested a non-streaming normal response or the format requires it.
-        byte[] finalBytes = memoryStream.ToArray();
+        byte[] finalBytes = await execution.Dsp.StartNew(memoryStream.ToArray, cancellationToken);
         // Buffered audio responses are complete files, so preserve a download filename.
         // B64Json is a JSON payload rather than an audio file and must never be an attachment.
         string? fileName = plan.Payload == PayloadKind.Base64Json

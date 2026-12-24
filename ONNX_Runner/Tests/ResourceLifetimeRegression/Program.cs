@@ -107,7 +107,8 @@ await CheckAsync("Canceling a queued request does not invent a request permit", 
     using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1, QueueLimit = 1 });
     using var active = gate.AttemptAcquire();
     using var cancellation = new CancellationTokenSource();
-    var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), NullLogger<SpeechSynthesisService>.Instance);
+    using var executors = new ComputeExecutors(1, 1);
+    var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), executors, NullLogger<SpeechSynthesisService>.Instance);
     var context = new DefaultHttpContext { RequestAborted = cancellation.Token };
     var pending = synthesis.SynthesizeAsync(Request(), context, cancellation.Token);
     Require(active.IsAcquired && gate.GetStatistics()?.CurrentQueuedCount == 1, "The request never entered the queue.");
@@ -120,7 +121,8 @@ await CheckAsync("A request setup failure releases its acquired permit", async (
 {
     using var services = BasicServices();
     using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
-    var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), NullLogger<SpeechSynthesisService>.Instance);
+    using var executors = new ComputeExecutors(1, 1);
+    var synthesis = new SpeechSynthesisService(gate, services, NativeAudioDependencies.Detect(), executors, NullLogger<SpeechSynthesisService>.Instance);
     // Missing context services cause a failure after the request permit has been acquired.
     var result = await synthesis.SynthesizeAsync(Request(), new DefaultHttpContext(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
     Require(result is IStatusCodeHttpResult { StatusCode: 500 } && gate.GetStatistics()?.CurrentAvailablePermits == 1,

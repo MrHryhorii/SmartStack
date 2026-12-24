@@ -12,6 +12,7 @@ using ONNX_Runner.Services.Audio.Levels;
 using ONNX_Runner.Services.Audio.Spatial;
 using ONNX_Runner.Services.Inference;
 using ONNX_Runner.Services.Synthesis;
+using ONNX_Runner.Services.Infrastructure;
 using ONNX_Runner.Services.Text;
 using ONNX_Runner.Services.Text.Phonemization;
 
@@ -78,7 +79,9 @@ internal static class ProcessingRateChecks
         };
 
         using var output = new MemoryStream();
-        await AudioGenerationPipeline.GenerateAsync(context, output, true, default);
+        using var executors = new ComputeExecutors(1, 1);
+        using var execution = executors.Enter();
+        await AudioGenerationPipeline.GenerateAsync(context, output, true, execution, default);
 
         int pauseFrames = (int)(sourceRate * pause);
         float[] inputPcm = new float[chunks.Length * FramesPerChunk + chunks.Count(c => c.IsSentenceFinished) * pauseFrames];

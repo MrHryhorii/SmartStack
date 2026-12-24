@@ -10,6 +10,7 @@ using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services.Cloning;
 using ONNX_Runner.Services.Inference;
 using ONNX_Runner.Services.Synthesis;
+using ONNX_Runner.Services.Infrastructure;
 using ONNX_Runner.Services.Text;
 using ONNX_Runner.Services.Text.Phonemization;
 
@@ -80,10 +81,12 @@ internal static class RealModelChecks
                 DisplaySampleRate = rate > 0 ? rate : outputRate
             };
         }
-        static async Task<byte[]> Generate(SynthesisContext context)
+        using var executors = new ComputeExecutors(3, 1, openVoice.CloningGate.Capacity);
+        async Task<byte[]> Generate(SynthesisContext context)
         {
             using var output = new MemoryStream();
-            await AudioGenerationPipeline.GenerateAsync(context, output, false, default);
+            using var execution = executors.Enter();
+            await AudioGenerationPipeline.GenerateAsync(context, output, false, execution, default);
             return output.ToArray();
         }
 
@@ -124,9 +127,10 @@ internal static class RealModelChecks
         await check("An output failure drains parallel native work before the request exits", async () =>
         {
             using var output = new FailingOutput();
+            using var execution = executors.Enter();
             try
             {
-                await AudioGenerationPipeline.GenerateAsync(Context(true), output, false, default);
+                await AudioGenerationPipeline.GenerateAsync(Context(true), output, false, execution, default);
                 throw new InvalidOperationException("The output failure was ignored.");
             }
             catch (IOException) { }

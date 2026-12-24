@@ -69,7 +69,8 @@ internal static class SynthesisOverrideChecks
             .AddSingleton(openVoice).AddSingleton(new AudioProcessor(tone)).AddSingleton(dsp).AddSingleton(effects)
             .AddSingleton(cloner).AddSingleton(chunker).AddSingleton(api).AddSingleton(stream).AddSingleton(new TextChunker(chunker)).BuildServiceProvider();
         using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
-        var synthesis = new SpeechSynthesisService(gate, services, native, NullLogger<SpeechSynthesisService>.Instance);
+        using var executors = new ComputeExecutors(1, 1);
+        var synthesis = new SpeechSynthesisService(gate, services, native, executors, NullLogger<SpeechSynthesisService>.Instance);
 
         async Task<byte[]> Read(Action<SynthesisRequest>? change = null, string text = "Hello.")
         {
@@ -307,7 +308,7 @@ internal static class SynthesisOverrideChecks
                 byte[] direct = await Read(text: text);
                 var expected = mapper.Fragments.ToArray();
                 IResult response = await PhonemizeEndpoint.HandlePhonemizeRequest(new PhonemizeRequest { Input = text },
-                    phonemizer, api, services.GetRequiredService<TextChunker>());
+                    phonemizer, api, services.GetRequiredService<TextChunker>(), executors);
                 Require(response is IValueHttpResult, "The phonemize endpoint did not return a JSON value.");
                 string body = JsonSerializer.Serialize(((IValueHttpResult)response).Value);
                 using var json = JsonDocument.Parse(body);
@@ -391,7 +392,7 @@ internal static class SynthesisOverrideChecks
         async Task<string> Phonemize(UnifiedPhonemizer routed, string text, string? language)
         {
             IResult response = await PhonemizeEndpoint.HandlePhonemizeRequest(new PhonemizeRequest { Input = text, Language = language },
-                routed, api, services.GetRequiredService<TextChunker>());
+                routed, api, services.GetRequiredService<TextChunker>(), executors);
             Require(response is IStatusCodeHttpResult { StatusCode: 200 } && response is IValueHttpResult,
                 "The native phonemize endpoint did not return HTTP 200.");
             var body = JsonSerializer.SerializeToElement(((IValueHttpResult)response).Value);

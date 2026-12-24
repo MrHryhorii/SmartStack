@@ -21,6 +21,7 @@ public partial class SpeechSynthesisService(
     ConcurrencyLimiter requestGate,
     IServiceProvider services,
     NativeAudioDependencies nativeAudioDependencies,
+    ComputeExecutors executors,
     ILogger<SpeechSynthesisService> logger)
 {
     private static long s_requestSequence;
@@ -101,6 +102,7 @@ public partial class SpeechSynthesisService(
         ResponsePipeline.State response = default;
         ResponsePipeline.Plan responsePlan = default;
         RateLimitLease? workLease = null;
+        ComputeExecutors.RequestScope? execution = null;
         bool generationStarted = false;
 
         long generationStartedTimestamp = 0;
@@ -117,6 +119,7 @@ public partial class SpeechSynthesisService(
             if (!workLease.IsAcquired) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
 
             queueElapsed = Stopwatch.GetElapsedTime(queueStartedTimestamp);
+            execution = executors.Enter();
             // =================================================================
             // REQUEST CONTEXT
             // =================================================================
@@ -190,6 +193,7 @@ public partial class SpeechSynthesisService(
                     ctx,
                     response.TargetStream!,
                     responsePlan.FlushAfterEachSentence,
+                    execution,
                     cancellationToken);
             TimeSpan generationElapsed =
                 Stopwatch.GetElapsedTime(generationStartedTimestamp);
@@ -198,14 +202,14 @@ public partial class SpeechSynthesisService(
             // =================================================================
             // Finalize only external payload framing. Normal B64Json finalizes its continuous
             // Base64 JSON object here; SSE framing is finalized by its network sender instead.
-            ResponsePipeline.ClosePayload(
-                ref response,
-                responsePlan);
+            await execution.Dsp.StartNew(() => ResponsePipeline.FinalizePayload(ref response, responsePlan),
+                cancellationToken);
             IResult result = await ResponsePipeline.CompleteAsync(
                 response,
                 responsePlan,
                 request,
                 httpContext,
+                execution,
                 cancellationToken);
 
             TimeSpan totalElapsed =
@@ -279,6 +283,7 @@ public partial class SpeechSynthesisService(
             }
             finally
             {
+                execution?.Dispose();
                 workLease?.Dispose();
             }
         }

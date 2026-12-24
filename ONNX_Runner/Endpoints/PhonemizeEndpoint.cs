@@ -5,6 +5,7 @@ using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services;
 using ONNX_Runner.Services.Text;
 using System.Threading.RateLimiting;
+using ONNX_Runner.Services.Infrastructure;
 
 namespace ONNX_Runner.Endpoints;
 
@@ -30,6 +31,7 @@ public static class PhonemizeEndpoint
         [FromServices] UnifiedPhonemizer unifiedPhonemizer,
         [FromServices] ApiSettings apiSettings,
         [FromServices] TextChunker textChunker,
+        [FromServices] ComputeExecutors executors,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -54,9 +56,10 @@ public static class PhonemizeEndpoint
             // =================================================================
             // CPU-BOUND TASK OFFLOADING
             // =================================================================
-            // Execute CPU-bound analysis and native phonemization on the thread pool.
+            // Keep CPU-bound analysis and native phonemization off the HTTP thread pool.
             string? language = LanguageOverride.Normalize(request.Language);
-            string phonemes = await Task.Run(
+            using var execution = executors.Enter();
+            string phonemes = await execution.Phonemize.StartNew(
                 () => unifiedPhonemizer.GetPhonemes(request.Input, language, cancellationToken), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 

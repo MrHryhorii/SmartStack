@@ -6,12 +6,14 @@ using ONNX_Runner.Models.Inference;
 using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services.Text;
 using ONNX_Runner.Services.Text.Phonemization;
+using ONNX_Runner.Services.Infrastructure;
 using static TestRun;
 
 internal static class GraphemeRequestChecks
 {
     internal static async Task Run(TestRun run)
     {
+        using var executors = new ComputeExecutors(1, 1);
         var config = new PiperConfig
         {
             Espeak = new() { Voice = "en-us" },
@@ -31,7 +33,7 @@ internal static class GraphemeRequestChecks
             {
                 var request = new PhonemizeRequest { Input = atom + atom + atom };
                 var settings = new ApiSettings { MaxTextLength = limit };
-                IResult result = await PhonemizeEndpoint.HandlePhonemizeRequest(request, phonemizer, settings, chunker);
+                IResult result = await PhonemizeEndpoint.HandlePhonemizeRequest(request, phonemizer, settings, chunker, executors);
                 string expected = string.Concat(Enumerable.Repeat(atom, limit == 0 ? 3 : limit));
                 Require(result is IStatusCodeHttpResult { StatusCode: 200 } && result is IValueHttpResult,
                     "A valid element-limited request failed.");
@@ -52,7 +54,7 @@ internal static class GraphemeRequestChecks
             {
                 var request = new PhonemizeRequest { Input = fixture.Input };
                 IResult result = await PhonemizeEndpoint.HandlePhonemizeRequest(request, phonemizer,
-                    new ApiSettings { MaxTextLength = fixture.Limit }, chunker);
+                    new ApiSettings { MaxTextLength = fixture.Limit }, chunker, executors);
                 Require(result is IStatusCodeHttpResult { StatusCode: 200 } && result is IValueHttpResult,
                     "A complete raw fragment failed.");
                 var json = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
@@ -64,7 +66,7 @@ internal static class GraphemeRequestChecks
             await run.CheckAsync("Phoneme request rejects an empty limited payload: " + input, async () =>
             {
                 IResult result = await PhonemizeEndpoint.HandlePhonemizeRequest(new() { Input = input }, phonemizer,
-                    new ApiSettings { MaxTextLength = 1 }, chunker);
+                    new ApiSettings { MaxTextLength = 1 }, chunker, executors);
                 Require(result is IStatusCodeHttpResult { StatusCode: 400 },
                     "An input with no retained content did not return a clear client error.");
             });

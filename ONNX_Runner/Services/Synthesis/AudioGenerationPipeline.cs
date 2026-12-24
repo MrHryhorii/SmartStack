@@ -5,6 +5,7 @@ using ONNX_Runner.Services.Audio.Encoding;
 using ONNX_Runner.Services.Audio;
 using ONNX_Runner.Services.Audio.Levels;
 using System.Buffers;
+using ONNX_Runner.Services.Infrastructure;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Inference;
 
@@ -30,10 +31,20 @@ internal static class AudioGenerationPipeline
     /// Runs synthesis, cloning, DSP, and encoding through the producer/consumer pipeline.
     /// Returns the exact logical output duration produced by the audio path.
     /// </summary>
-    public static async Task<GenerationResult> GenerateAsync(
+    public static Task<GenerationResult> GenerateAsync(
         SynthesisContext ctx,
         Stream targetStream,
         bool flushAfterEachSentence,
+        ComputeExecutors.RequestScope execution,
+        CancellationToken cancellationToken)
+        => execution.Dsp.StartNew(() => GenerateCoreAsync(ctx, targetStream, flushAfterEachSentence,
+            execution, cancellationToken), cancellationToken).Unwrap();
+
+    private static async Task<GenerationResult> GenerateCoreAsync(
+        SynthesisContext ctx,
+        Stream targetStream,
+        bool flushAfterEachSentence,
+        ComputeExecutors.RequestScope execution,
         CancellationToken cancellationToken)
     {
         var request = ctx.Request;
@@ -175,7 +186,7 @@ internal static class AudioGenerationPipeline
         // the synthetic OperationCanceledException triggered when unsticking the producer.
         Exception? consumerFault = null;
         // PRODUCER: Phonemizes text and generates raw base audio using Piper ONNX
-        var producerTask = Task.Run(async () =>
+        var producerTask = execution.Producer.StartNew(async () =>
         {
             try
             {
@@ -333,18 +344,18 @@ internal static class AudioGenerationPipeline
                 // would throw InvalidOperationException and mask the original failure.
                 channel.Writer.TryComplete();
             }
-        }, cancellationToken);
+        }, cancellationToken).Unwrap();
         IAsyncEnumerable<AudioChunk> audioChunks = channel.Reader.ReadAllAsync(producerToken);
         if (ctx.CanClone && blendedTarget != null && sourceFingerprint != null)
         {
             float tau = request.ToneTemperature ?? ctx.ClonerConfig.ToneTemperature;
-            var cloning = new VoiceCloningPipeline(ctx.OpenVoice!.CloningGate, ctx.AudioProc!, cloneResampler,
+            var cloning = new VoiceCloningPipeline(ctx.OpenVoice!.CloningGate, ctx.AudioProc!, cloneResampler, execution,
                 (spectrum, frames, bins) => ctx.OpenVoice.ApplyToneColor(
                     spectrum, frames, bins, sourceFingerprint, blendedTarget, tau));
             audioChunks = cloning.ProcessAsync(audioChunks, ctx.ClonerConfig.ParallelChunks, producerToken);
         }
         // CONSUMER: Processes cloned/base chunks in order through one request-local DSP state.
-        var consumerTask = Task.Run(async () =>
+        var consumerTask = execution.Dsp.StartNew(async () =>
         {
             int processingBlockLength = Math.Max(1, ctx.ProcessingSampleRate / 100);
             float[]? processingBuffer = null;
@@ -459,7 +470,7 @@ internal static class AudioGenerationPipeline
                 equalizer?.Apply(samples);
                 WriteOutput(samples, streamManager, outputResampler, filter, outputVolume);
             }
-        }, cancellationToken);
+        }, cancellationToken).Unwrap();
         try
         {
             await Task.WhenAll(producerTask, consumerTask);
