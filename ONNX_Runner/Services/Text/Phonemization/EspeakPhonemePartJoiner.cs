@@ -9,6 +9,29 @@ namespace ONNX_Runner.Services.Text.Phonemization;
 /// </summary>
 internal static class EspeakPhonemePartJoiner
 {
+    // Most native calls produce a single nonempty fragment. Retain its managed string
+    // directly and allocate a builder only when fragments actually need joining.
+    internal struct Accumulator
+    {
+        private string? _first;
+        private StringBuilder? _joined;
+
+        internal void Append(string part)
+        {
+            if (part.Length == 0) return;
+            if (_first == null) { _first = part; return; }
+
+            if (_joined == null)
+            {
+                _joined = new StringBuilder();
+                _joined.Append(_first);
+            }
+            EspeakPhonemePartJoiner.Append(_joined, part);
+        }
+
+        internal readonly string Build() => (_joined?.ToString() ?? _first ?? string.Empty).Trim();
+    }
+
     /// <summary>Appends a phoneme fragment, inserting a word separator when adjacent fragments would join.</summary>
     internal static void Append(StringBuilder output, ReadOnlySpan<char> part)
     {

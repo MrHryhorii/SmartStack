@@ -136,6 +136,66 @@ internal static class TechnicalSpeechChecks
             );
         }
 
+        foreach (var (Name, Parts, Expected) in partsCases)
+        {
+            yield return ($"Native fragment accumulation: {Name}", () =>
+            {
+                var output = new EspeakPhonemePartJoiner.Accumulator();
+                foreach (string part in Parts) output.Append(part);
+                Require(output.Build() == Expected.Trim(), "Deferred joining changed phoneme boundaries.");
+            }
+            );
+        }
+
+        yield return ("Native fragment accumulation: empty and whitespace-only fragments", () =>
+        {
+            var empty = new EspeakPhonemePartJoiner.Accumulator();
+            empty.Append(string.Empty);
+            Require(empty.Build() == string.Empty, "Empty native output changed.");
+
+            var whitespace = new EspeakPhonemePartJoiner.Accumulator();
+            whitespace.Append(" \t");
+            whitespace.Append(string.Empty);
+            whitespace.Append("  ");
+            Require(whitespace.Build() == string.Empty, "Whitespace-only native fragments were not trimmed.");
+        }
+        );
+
+        yield return ("Native fragment accumulation: single part reuses its string without allocations", () =>
+        {
+            string part = new("həlˈoʊ".AsSpan());
+            for (int index = 0; index < 2048; index++)
+            {
+                var warmup = new EspeakPhonemePartJoiner.Accumulator();
+                warmup.Append(part);
+                _ = warmup.Build();
+            }
+
+            long startBytes = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < 1024; index++)
+            {
+                var output = new EspeakPhonemePartJoiner.Accumulator();
+                output.Append(string.Empty);
+                output.Append(part);
+                output.Append(string.Empty);
+                if (!ReferenceEquals(output.Build(), part))
+                    throw new InvalidOperationException("The single native fragment was copied.");
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - startBytes;
+            Require(allocated == 0, $"Single native fragment allocated {allocated} bytes.");
+        }
+        );
+
+        yield return ("Native fragment accumulation: trim only after joining", () =>
+        {
+            var output = new EspeakPhonemePartJoiner.Accumulator();
+            output.Append("  həlˈoʊ ");
+            output.Append("");
+            output.Append("  wˈɜːld  ");
+            Require(output.Build() == "həlˈoʊ   wˈɜːld", "The internal native separators were changed.");
+        }
+        );
+
         yield return ("Technical speech: padding and sentence tokens remain structural", () =>
         {
             var bridge = new EspeakWrapper();
