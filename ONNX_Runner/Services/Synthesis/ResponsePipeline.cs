@@ -19,7 +19,6 @@ namespace ONNX_Runner.Services.Synthesis;
 internal static class ResponsePipeline
 {
     private const int NetworkChannelCapacity = 50;
-    private const int BufferedResponseInitialCapacity = 64 * 1024;
     // Cached once for the entire process. The original monolith allocated these arrays for
     // every B64Json request even though the prefix and suffix never change.
     private static readonly byte[] Base64JsonPrefix = Encoding.UTF8.GetBytes("{\n  \"audioContent\": \"");
@@ -101,8 +100,7 @@ internal static class ResponsePipeline
     {
         if (!plan.UseStreaming)
         {
-            // Start below the LOH threshold. MemoryStream grows only when a larger buffered response actually needs it.
-            state.RawStream = new MemoryStream(BufferedResponseInitialCapacity);
+            state.RawStream = new PooledResponseStream();
             return;
         }
         var channelOptions = new BoundedChannelOptions(NetworkChannelCapacity)
@@ -277,14 +275,14 @@ internal static class ResponsePipeline
             return Results.Empty;
         }
 
-        var memoryStream = state.RawStream as MemoryStream
-            ?? throw new InvalidOperationException("Buffered response does not own a MemoryStream.");
+        var memoryStream = state.RawStream as PooledResponseStream
+            ?? throw new InvalidOperationException("Buffered response does not own a staging buffer.");
 
         if (plan.StreamFormat == SpeechStreamFormat.Sse)
         {
             // stream=false and formats that inherently require buffering (WAV) still use SSE
             // framing, but only after the complete encoded audio is available. Access the owned
-            // MemoryStream buffer directly to avoid materializing another full-size byte array.
+            // staging buffer directly to avoid materializing another full-size byte array.
             await httpContext.Response.StartAsync(cancellationToken);
             await SendBufferedSseAsync(
                 memoryStream,
@@ -295,8 +293,8 @@ internal static class ResponsePipeline
             return Results.Empty;
         }
 
-        // Preserve the original behavior: materialize one exact-sized array only when the
-        // caller explicitly requested a non-streaming normal response or the format requires it.
+        // Keep the returned HTTP file independent of the staging lease: it can be written after
+        // SynthesizeAsync has released the request and returned the pooled buffer.
         byte[] finalBytes = await execution.Dsp.StartNew(memoryStream.ToArray, cancellationToken);
         // Buffered audio responses are complete files, so preserve a download filename.
         // B64Json is a JSON payload rather than an audio file and must never be an attachment.
@@ -444,33 +442,25 @@ internal static class ResponsePipeline
     }
     /// <summary>Frames buffered output as SSE deltas followed by the completion event.</summary>
     private static async Task SendBufferedSseAsync(
-        MemoryStream memoryStream,
+        PooledResponseStream memoryStream,
         PipeWriter responseWriter,
         PayloadKind payload,
         int chunkSize,
         CancellationToken cancellationToken)
     {
-        if (!memoryStream.TryGetBuffer(out ArraySegment<byte> segment) || segment.Array == null)
-        {
-            throw new InvalidOperationException("Buffered response memory is not directly accessible.");
-        }
-
-        byte[] buffer = segment.Array;
-        int offset = segment.Offset;
-        int remaining = segment.Count;
-        while (remaining > 0)
+        ReadOnlyMemory<byte> buffer = memoryStream.WrittenMemory;
+        while (!buffer.IsEmpty)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int length = Math.Min(chunkSize, remaining);
+            int length = Math.Min(chunkSize, buffer.Length);
             WriteSseDelta(
                 responseWriter,
-                buffer.AsSpan(offset, length),
+                buffer.Span[..length],
                 payload);
 
             FlushResult flushResult = await responseWriter.FlushAsync(cancellationToken);
             ThrowIfSseTransportClosed(flushResult, cancellationToken);
-            offset += length;
-            remaining -= length;
+            buffer = buffer[length..];
         }
 
         cancellationToken.ThrowIfCancellationRequested();

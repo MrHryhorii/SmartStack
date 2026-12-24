@@ -128,6 +128,7 @@ await CheckAsync("A request setup failure releases its acquired permit", async (
     Require(result is IStatusCodeHttpResult { StatusCode: 500 } && gate.GetStatistics()?.CurrentAvailablePermits == 1,
         "Failed setup leaked the permit.");
 });
+await BufferedResponseChecks.Run(Check, CheckAsync);
 if (args.Length == 1) File.WriteAllText(args[0], JsonSerializer.Serialize(signatures, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks, Failures = failures, EncodedFormats = signatures.Count }));
 return failures == 0 ? 0 : 1;
