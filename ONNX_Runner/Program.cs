@@ -520,16 +520,6 @@ builder.Services.AddSingleton(sp =>
     Console.WriteLine($"[SYSTEM] Max concurrent synthesis requests: {limit} ({mode} for Piper on {device}).");
     return RequestWorkLimiter.Create(limit, hwConfig.SynthesisQueueLimit);
 });
-builder.Services.AddSingleton(sp =>
-{
-    // Resolved once before listening, while both admission gates are still empty.
-    int synthesisSlots = (int)sp.GetRequiredService<ConcurrencyLimiter>().GetStatistics()!.CurrentAvailablePermits;
-    int phonemizeSlots = (int)sp.GetRequiredKeyedService<ConcurrencyLimiter>(phonemizeLimiterKey).GetStatistics()!.CurrentAvailablePermits;
-    var openVoice = sp.GetService<OpenVoiceRunner>();
-    int cloneSlots = clonerConfig.ParallelChunks && openVoice?.VoiceLibrary.ContainsKey("piper_base") == true
-        ? openVoice.CloningGate.Capacity : 0;
-    return new ComputeExecutors(synthesisSlots, phonemizeSlots, cloneSlots);
-});
 // SpeechSynthesisService is the single shared entry point for every TTS-producing endpoint
 // (OpenAI-compatible, Tsubaki's extended one, and any future ones). It's safe to register
 // unconditionally here, even if the model failed to load above: it only resolves PiperRunner
@@ -579,7 +569,7 @@ using (var scope = app.Services.CreateScope())
 
 // Resolve the existing admission gate before listening so its diagnostic precedes warm-up.
 Console.WriteLine();
-_ = app.Services.GetRequiredService<ComputeExecutors>();
+_ = app.Services.GetRequiredService<ConcurrencyLimiter>();
 
 // =================================================================
 // ENABLE STATIC FILES (WEB UI HOSTING)

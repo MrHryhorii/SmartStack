@@ -10,7 +10,6 @@ using ONNX_Runner.Services.Audio;
 using ONNX_Runner.Services.Cloning;
 using ONNX_Runner.Services.Inference;
 using ONNX_Runner.Services.Synthesis;
-using ONNX_Runner.Services.Infrastructure;
 
 int checks = 0, failures = 0;
 OrtEnv.Instance().DisableTelemetryEvents();
@@ -63,13 +62,9 @@ foreach (int slots in new[] { 1, 2, 3 })
     await Check($"Two requests share {slots} slots with ParallelChunks={parallel}", async () =>
     {
         using var gate = new VoiceCloningGate(slots);
-        using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-        using var execution = executors.Enter();
         int active = 0, peak = 0;
         (float[] Buffer, int Length) Convert(float[] spectrum, int frames, int bins)
         {
-            if (parallel && slots > 1)
-                Require(!Thread.CurrentThread.IsThreadPoolThread, "Parallel native conversion ran on the shared HTTP pool.");
             int current = Interlocked.Increment(ref active);
             int previous;
             do { previous = Volatile.Read(ref peak); }
@@ -77,8 +72,8 @@ foreach (int slots in new[] { 1, 2, 3 })
             try { Thread.Sleep(4); return Copy(spectrum, frames * bins); }
             finally { Interlocked.Decrement(ref active); }
         }
-        var a = new VoiceCloningPipeline(gate, Processor(), null, execution, Convert);
-        var b = new VoiceCloningPipeline(gate, Processor(), null, execution, Convert);
+        var a = new VoiceCloningPipeline(gate, Processor(), null, Convert);
+        var b = new VoiceCloningPipeline(gate, Processor(), null, Convert);
         var results = await Task.WhenAll(Read(a, Source(16), parallel), Read(b, Source(9, 20), parallel));
         Require(peak <= slots && peak > 0 && active == 0, "The global cloning budget was exceeded or leaked.");
         Require(results[0].Count == 16 && results[1].Count == 9, "Chunks crossed requests or disappeared.");
@@ -89,12 +84,12 @@ foreach (int slots in new[] { 1, 2, 3 })
 
 await Check("One request can use every slot of a larger global budget", async () =>
 {
+    ThreadPool.GetMinThreads(out int workers, out int io);
+    ThreadPool.SetMinThreads(Math.Max(workers, 16), io);
     using var gate = new VoiceCloningGate(12);
-    using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-    using var execution = executors.Enter();
     using var started = new CountdownEvent(12);
     using var release = new ManualResetEventSlim();
-    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) =>
+    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) =>
     {
         started.Signal();
         Require(release.Wait(TimeSpan.FromSeconds(3)), "The full-budget fixture timed out.");
@@ -103,11 +98,12 @@ await Check("One request can use every slot of a larger global budget", async ()
     Task<List<ChunkResult>> reading = Read(pipeline, Source(12), true);
     try
     {
-        Require(started.Wait(TimeSpan.FromSeconds(3)), "Free cloning slots remained unused.");
+        Require(await Task.Run(() => started.Wait(TimeSpan.FromSeconds(3))), "Free cloning slots remained unused.");
     }
     finally
     {
         release.Set();
+        ThreadPool.SetMinThreads(workers, io);
     }
     Require((await reading).Count == 12, "The larger budget lost output.");
 });
@@ -115,13 +111,11 @@ await Check("One request can use every slot of a larger global budget", async ()
 await Check("Out-of-order completion preserves samples, chunk order and sentence flags", async () =>
 {
     using var gate = new VoiceCloningGate(3);
-    using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-    using var execution = executors.Enter();
     using var secondFinished = new ManualResetEventSlim();
     var completed = new ConcurrentQueue<int>();
-    var baseline = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) => Copy(data, frames * bins));
+    var baseline = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) => Copy(data, frames * bins));
     var expected = await Read(baseline, Source(8), false);
-    var parallel = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) =>
+    var parallel = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) =>
     {
         int marker = (int)MathF.Round(data[0] / 4);
         if (marker == 1) Require(secondFinished.Wait(TimeSpan.FromSeconds(3)), "A second free slot was not used.");
@@ -138,12 +132,10 @@ await Check("Out-of-order completion preserves samples, chunk order and sentence
 await Check("A slow first chunk bounds completed results and input preparation", async () =>
 {
     using var gate = new VoiceCloningGate(3);
-    using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-    using var execution = executors.Enter();
     using var release = new ManualResetEventSlim();
     var twoFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     int produced = 0, finished = 0;
-    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) =>
+    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) =>
     {
         if (data[0] < 6) Require(release.Wait(TimeSpan.FromSeconds(3)), "Slow-clone fixture timed out.");
         else if (Interlocked.Increment(ref finished) == 2) twoFinished.TrySetResult();
@@ -163,11 +155,9 @@ await Check("A slow first chunk bounds completed results and input preparation",
 await Check("A failed conversion does not stop another request or leak a slot", async () =>
 {
     using var gate = new VoiceCloningGate(2);
-    using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-    using var execution = executors.Enter();
-    var broken = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) =>
+    var broken = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) =>
         data[0] > 6 ? throw new InvalidDataException("Injected conversion failure.") : Copy(data, frames * bins));
-    var healthy = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) => Copy(data, frames * bins));
+    var healthy = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) => Copy(data, frames * bins));
     Task failed = Throws<InvalidDataException>(() => Read(broken, Source(12), true));
     var result = Read(healthy, Source(12, 20), true);
     await failed;
@@ -181,13 +171,11 @@ foreach (bool parallel in new[] { false, true })
     await Check($"Cancellation retains active native input and its slot; parallel={parallel}", async () =>
     {
         using var gate = new VoiceCloningGate(2);
-        using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-        using var execution = executors.Enter();
         using var stop = new CancellationTokenSource();
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool intact = false;
-        var pipeline = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) =>
+        var pipeline = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) =>
         {
             float[] snapshot = data.AsSpan(0, frames * bins).ToArray();
             entered.TrySetResult();
@@ -214,12 +202,10 @@ foreach (bool parallel in new[] { false, true })
 await Check("Cancellation while queued avoids inference and leaves other work usable", async () =>
 {
     using var gate = new VoiceCloningGate(1);
-    using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-    using var execution = executors.Enter();
     using var stop = new CancellationTokenSource();
     using var held = await gate.EnterAsync(default);
     int calls = 0;
-    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) =>
+    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) =>
     {
         Interlocked.Increment(ref calls);
         return Copy(data, frames * bins);
@@ -233,9 +219,7 @@ await Check("Cancellation while queued avoids inference and leaves other work us
 await Check("Abandoning the output waits for owned work and returns every global slot", async () =>
 {
     using var gate = new VoiceCloningGate(3);
-    using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-    using var execution = executors.Enter();
-    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) => Copy(data, frames * bins));
+    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) => Copy(data, frames * bins));
     await using (var reader = pipeline.ProcessAsync(Source(20), true, default).GetAsyncEnumerator())
     {
         Require(await reader.MoveNextAsync(), "No first chunk was produced.");
@@ -249,9 +233,7 @@ await Check("Abandoning the output waits for owned work and returns every global
 await Check("A source failure remains visible after already queued conversions", async () =>
 {
     using var gate = new VoiceCloningGate(2);
-    using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-    using var execution = executors.Enter();
-    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, execution, (data, frames, bins) => Copy(data, frames * bins));
+    var pipeline = new VoiceCloningPipeline(gate, Processor(), null, (data, frames, bins) => Copy(data, frames * bins));
     await Throws<InvalidDataException>(() => Read(pipeline, BrokenSource(), true));
     using var first = await gate.EnterAsync(default);
     using var second = await gate.EnterAsync(default);
@@ -262,11 +244,9 @@ foreach (bool parallel in new[] { false, true })
     await Check($"Short PCM fallback and ordered input resampling remain equivalent; parallel={parallel}", async () =>
     {
         using var gate = new VoiceCloningGate(3);
-        using var executors = new ComputeExecutors(2, 1, gate.Capacity);
-        using var execution = executors.Enter();
-        var baseline = new VoiceCloningPipeline(gate, Processor(), new AudioResampler(16000, 22050), execution,
+        var baseline = new VoiceCloningPipeline(gate, Processor(), new AudioResampler(16000, 22050),
             (data, frames, bins) => Copy(data, frames * bins));
-        var pipeline = new VoiceCloningPipeline(gate, Processor(), new AudioResampler(16000, 22050), execution,
+        var pipeline = new VoiceCloningPipeline(gate, Processor(), new AudioResampler(16000, 22050),
             (data, frames, bins) => Copy(data, frames * bins));
         Equal(await Read(baseline, Source(6, length: 1), false), await Read(pipeline, Source(6, length: 1), parallel));
         Equal(await Read(baseline, Source(6), false), await Read(pipeline, Source(6), parallel));

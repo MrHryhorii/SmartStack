@@ -115,16 +115,16 @@ public partial class EspeakWrapper : IDisposable
 
         IntPtr textPtr = Marshal.StringToCoTaskMemUTF8(text);
         IntPtr currentPtr = textPtr;
-        EspeakPhonemePartJoiner.Accumulator output;
+        var sb = new System.Text.StringBuilder();
 
         try
         {
             lock (_espeakLock)
             {
-                output = PhonemizeLocked(ref currentPtr);
+                PhonemizeLocked(ref currentPtr, sb);
             }
 
-            return output.Build();
+            return sb.ToString().Trim();
         }
         finally
         {
@@ -147,7 +147,7 @@ public partial class EspeakWrapper : IDisposable
 
         IntPtr textPtr = Marshal.StringToCoTaskMemUTF8(text);
         IntPtr currentPtr = textPtr;
-        EspeakPhonemePartJoiner.Accumulator output;
+        var sb = new System.Text.StringBuilder();
 
         try
         {
@@ -159,10 +159,10 @@ public partial class EspeakWrapper : IDisposable
                     return false;
                 }
 
-                output = PhonemizeLocked(ref currentPtr);
+                PhonemizeLocked(ref currentPtr, sb);
             }
 
-            phonemes = output.Build();
+            phonemes = sb.ToString().Trim();
             return true;
         }
         finally
@@ -202,9 +202,10 @@ public partial class EspeakWrapper : IDisposable
 
     // Must be called only while _espeakLock is held. eSpeak advances currentPtr internally
     // until the complete UTF-8 input has been consumed.
-    private static EspeakPhonemePartJoiner.Accumulator PhonemizeLocked(ref IntPtr currentPtr)
+    private static void PhonemizeLocked(
+        ref IntPtr currentPtr,
+        System.Text.StringBuilder output)
     {
-        var output = new EspeakPhonemePartJoiner.Accumulator();
         while (currentPtr != IntPtr.Zero)
         {
             // 1 = textmode (UTF8), 2 = phonememode (IPA)
@@ -212,12 +213,10 @@ public partial class EspeakWrapper : IDisposable
 
             if (resultPtr != IntPtr.Zero)
             {
-                // Copy native memory before another native call can overwrite it.
                 string part = Marshal.PtrToStringUTF8(resultPtr) ?? string.Empty;
-                output.Append(part);
+                EspeakPhonemePartJoiner.Append(output, part);
             }
         }
-        return output;
     }
 
     /// <summary>Suppresses finalization without terminating the process-wide shared eSpeak instance.</summary>

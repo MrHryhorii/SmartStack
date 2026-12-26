@@ -1,5 +1,4 @@
 using System.Buffers;
-using ONNX_Runner.Services.Infrastructure;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using ONNX_Runner.Services.Audio;
@@ -15,7 +14,6 @@ internal sealed class VoiceCloningPipeline(
     VoiceCloningGate gate,
     AudioProcessor processor,
     AudioResampler? resampler,
-    ComputeExecutors.RequestScope execution,
     Func<float[], int, int, (float[] Buffer, int Length)> convert)
 {
     public IAsyncEnumerable<AudioChunk> ProcessAsync(IAsyncEnumerable<AudioChunk> source, bool parallel,
@@ -66,7 +64,7 @@ internal sealed class VoiceCloningPipeline(
             SingleReader = true,
             SingleWriter = true
         });
-        Task producer = execution.ParallelClone.StartNew(() => ProduceAsync(source, output.Writer, window, token)).Unwrap();
+        Task producer = Task.Run(() => ProduceAsync(source, output.Writer, window, token), CancellationToken.None);
         try
         {
             await foreach (var work in output.Reader.ReadAllAsync(token))
@@ -136,7 +134,7 @@ internal sealed class VoiceCloningPipeline(
             lease = await gate.EnterAsync(token);
             token.ThrowIfCancellationRequested();
             var heldLease = lease;
-            Task<AudioChunk> work = execution.ParallelClone.StartNew(() =>
+            Task<AudioChunk> work = Task.Run(() =>
             {
                 using (heldLease)
                 {

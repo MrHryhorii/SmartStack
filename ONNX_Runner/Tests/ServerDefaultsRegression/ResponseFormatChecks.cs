@@ -127,8 +127,7 @@ internal static class ResponseFormatChecks
                 using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
                 var dependencies = Capabilities(false);
                 var defaults = new ResponseFormatDefaults(new ApiSettings(), dependencies);
-                using var executors = new ComputeExecutors(1, 1);
-                var synthesis = new SpeechSynthesisService(gate, services, dependencies, executors, NullLogger<SpeechSynthesisService>.Instance);
+                var synthesis = new SpeechSynthesisService(gate, services, dependencies, NullLogger<SpeechSynthesisService>.Instance);
                 var context = Context("{\"input\":\"Hello.\",\"response_format\":\"" + format + "\"}");
                 using var body = context.Request.Body;
                 IResult result = openAi

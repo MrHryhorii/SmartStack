@@ -23,7 +23,7 @@ using ONNX_Runner.Services.Text.Phonemization;
 
 int checks = 0, failures = 0;
 var evidence = new List<object>();
-using var executors = new ComputeExecutors(2, 2);
+MethodInfo endpoint = typeof(PhonemizeEndpoint).GetMethod(nameof(PhonemizeEndpoint.HandlePhonemizeRequest))!;
 MethodInfo? cancelable = typeof(UnifiedPhonemizer).GetMethod(nameof(UnifiedPhonemizer.GetPhonemes),
     [typeof(string), typeof(string), typeof(CancellationToken)]);
 string directory = Path.Combine(Path.GetTempPath(), "Tsubaki-Phonemize-Cancel-" + Guid.NewGuid().ToString("N"));
@@ -328,8 +328,10 @@ Fixture Create(bool detector)
 
 Task<IResult> Invoke(PhonemizeRequest request, Fixture fixture, CancellationToken token = default, ApiSettings? limits = null)
 {
-    return PhonemizeEndpoint.HandlePhonemizeRequest(request, fixture.Phonemizer, limits ?? new ApiSettings(),
-        fixture.Chunker, executors, token);
+    object[] parameters = endpoint.GetParameters().Length == 5
+        ? [request, fixture.Phonemizer, limits ?? new ApiSettings(), fixture.Chunker, token]
+        : [request, fixture.Phonemizer, limits ?? new ApiSettings(), fixture.Chunker];
+    return (Task<IResult>)endpoint.Invoke(null, parameters)!;
 }
 
 string Convert(string input, UnifiedPhonemizer phonemizer, CancellationToken token)
@@ -352,7 +354,6 @@ async Task HttpChecks(bool detector)
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     builder.Services.AddSingleton(fixture.Phonemizer).AddSingleton(fixture.Chunker).AddSingleton(apiSettings);
     builder.Services.AddSingleton(_ => RequestWorkLimiter.Create(1, 1));
-    builder.Services.AddSingleton(_ => new ComputeExecutors(1, 1));
     await using var app = builder.Build();
     var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -374,7 +375,6 @@ async Task HttpChecks(bool detector)
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Bridge.OnCall = _ =>
         {
-            Require(!Thread.CurrentThread.IsThreadPoolThread, "Native phonemization ran on the shared HTTP pool.");
             entered.TrySetResult();
             Require(release.Wait(TimeSpan.FromSeconds(5)), "The HTTP bridge fixture was not released.");
         };

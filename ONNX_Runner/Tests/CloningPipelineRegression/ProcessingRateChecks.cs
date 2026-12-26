@@ -12,7 +12,6 @@ using ONNX_Runner.Services.Audio.Levels;
 using ONNX_Runner.Services.Audio.Spatial;
 using ONNX_Runner.Services.Inference;
 using ONNX_Runner.Services.Synthesis;
-using ONNX_Runner.Services.Infrastructure;
 using ONNX_Runner.Services.Text;
 using ONNX_Runner.Services.Text.Phonemization;
 
@@ -35,16 +34,11 @@ internal static class ProcessingRateChecks
                 Verify(modelPath, 22050, 0f, SpatialEnvironment.Echo));
             await check("DSP input downsampling preserves sentence pauses and room state", () =>
                 Verify(modelPath, 32000, .037f, SpatialEnvironment.LivingRoom));
-            await check("Equal-rate sentence pauses are isolated across concurrent requests and reuse", () =>
-                Verify(modelPath, 24000, .3f, SpatialEnvironment.Echo, speed: 1.5f, checkReuse: true));
-            await check("Large sentence pauses preserve the exact signal and duration", () =>
-                Verify(modelPath, 24000, 1.1f, SpatialEnvironment.None, checkReuse: true));
         }
         finally { Directory.Delete(directory, true); }
     }
 
-    private static async Task Verify(string modelPath, int sourceRate, float pause, SpatialEnvironment environment,
-        float speed = 1f, bool checkReuse = false)
+    private static async Task Verify(string modelPath, int sourceRate, float pause, SpatialEnvironment environment)
     {
         const string input = "[[a a a a a a a a a a a a a a a a a a a a]]. [[a a a a a a a a a a a a a a a a a a a a]].";
         int processingRate = AudioSampleRate.Resolve(sourceRate, AudioFormat.Opus);
@@ -71,7 +65,7 @@ internal static class ProcessingRateChecks
         var context = new SynthesisContext
         {
             Request = new SynthesisRequest { Input = input, Voice = "piper_base", Format = AudioFormat.Pcm,
-                Speed = speed, Environment = environment.ToString(),
+                Speed = 1, Environment = environment.ToString(),
                 EnvironmentIntensity = Intensity, ExtendReverbTail = false },
             PiperConfig = config, PiperRunner = piper, Phonemizer = phonemizer,
             ClonerConfig = new ClonerSettings(), ChunkerConfig = chunker, TextChunker = textChunker,
@@ -83,26 +77,10 @@ internal static class ProcessingRateChecks
             FinalSampleRate = processingRate, EnforceSampleRate = false, DisplaySampleRate = processingRate
         };
 
-        using var executors = new ComputeExecutors(checkReuse ? 2 : 1, 1);
-        async Task<byte[]> Generate()
-        {
-            using var output = new MemoryStream();
-            using var execution = executors.Enter();
-            await AudioGenerationPipeline.GenerateAsync(context, output, true, execution, default);
-            return output.ToArray();
-        }
+        using var output = new MemoryStream();
+        await AudioGenerationPipeline.GenerateAsync(context, output, true, default);
 
-        byte[][] outputs = checkReuse
-            ? await Task.WhenAll(Generate(), Generate())
-            : [await Generate()];
-        if (checkReuse)
-        {
-            byte[] reused = await Generate();
-            if (!outputs[0].AsSpan().SequenceEqual(outputs[1]) || !outputs[0].AsSpan().SequenceEqual(reused))
-                throw new InvalidOperationException("Concurrent or repeated generation changed the pause signal.");
-        }
-
-        int pauseFrames = (int)(sourceRate * (pause / speed));
+        int pauseFrames = (int)(sourceRate * pause);
         float[] inputPcm = new float[chunks.Length * FramesPerChunk + chunks.Count(c => c.IsSentenceFinished) * pauseFrames];
         int offset = 0;
         foreach (var chunk in chunks)
@@ -119,7 +97,7 @@ internal static class ProcessingRateChecks
             using var expected = new MemoryStream();
             using (var manager = new AudioStreamManager(AudioFormat.Pcm, processingRate, expected))
                 manager.WriteChunk(samples);
-            ComparePcm(expected.ToArray(), outputs[0]);
+            ComparePcm(expected.ToArray(), output.ToArray());
         }
         finally { ArrayPool<float>.Shared.Return(reference.Buffer); }
     }

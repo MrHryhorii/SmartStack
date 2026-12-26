@@ -44,8 +44,7 @@ internal static class SynthesisChecks
             .AddSingleton(effects).AddSingleton(api).AddSingleton(stream).AddSingleton(new TextChunker(chunker))
             .BuildServiceProvider();
         using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
-        using var executors = new ComputeExecutors(1, 1);
-        var synthesis = new SpeechSynthesisService(gate, services, native, executors, NullLogger<SpeechSynthesisService>.Instance);
+        var synthesis = new SpeechSynthesisService(gate, services, native, NullLogger<SpeechSynthesisService>.Instance);
 
         // Runs a synthesis fixture into memory for comparisons of effect and environment behavior.
         async Task<byte[]> ReadAudio(string? effect = null, string? environment = null, float volume = 1)

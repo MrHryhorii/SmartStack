@@ -59,73 +59,32 @@ public partial class UnifiedPhonemizer
             StringSplitOptions.RemoveEmptyEntries);
     }
 
-    // Collect speech tokens in source order while keeping raw IPA out of language detection.
-    // Without raw blocks, reuse the tokenizer's own result rather than copying it into a second list.
-    private List<TextChunk> CollectTokens(string text, ExplicitLanguage? explicitLanguage,
-        MixedLanguagePhonemizer.SentenceAnalysis? sentenceAnalysis, CancellationToken cancellationToken)
+    // Extracts raw IPA blocks to prevent the language detector and eSpeak
+    // from treating hand-written phonemes as ordinary orthographic text.
+    private static List<(string Text, bool IsRawPhonemes)> SplitRawPhonemeBlocks(string text, CancellationToken cancellationToken)
     {
-        ReadOnlySpan<char> source = text.AsSpan();
-        if (!PhonemeBlockRecognizer.TryFindNext(source, 0, source.Length, out var block))
-            return CollectOrdinaryTokens(text, explicitLanguage, sentenceAnalysis, cancellationToken);
+        var segments = new List<(string Text, bool IsRawPhonemes)>(4);
+        int lastEnd = 0;
+        ReadOnlySpan<char> textSpan = text.AsSpan();
 
-        var tokens = new List<TextChunk>(8);
-        int start = 0;
-        do
+        while (PhonemeBlockRecognizer.TryFindNext(textSpan, lastEnd, textSpan.Length, out var block))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (block.Start > start)
-                CollectOrdinaryTokens(text[start..block.Start], explicitLanguage, sentenceAnalysis, cancellationToken, tokens);
-
-            if (sentenceAnalysis != null) sentenceAnalysis.PreviousSpeechContext = null;
-            tokens.Add(new TextChunk
+            if (block.Start > lastEnd)
             {
-                Text = text[block.ContentStart..block.ContentEnd],
-                DetectedLanguage = "raw",
-                IsRawPhonemes = true
-            });
-            start = block.End;
+                segments.Add((textSpan[lastEnd..block.Start].ToString(), false));
+            }
+
+            segments.Add((textSpan[block.ContentStart..block.ContentEnd].ToString(), true));
+            lastEnd = block.End;
         }
-        while (PhonemeBlockRecognizer.TryFindNext(source, start, source.Length, out block));
 
-        if (start < source.Length)
-            CollectOrdinaryTokens(text[start..], explicitLanguage, sentenceAnalysis, cancellationToken, tokens);
-
-        return tokens;
-    }
-
-    // Language segmentation sees original orthography before punctuation normalization.
-    // Whitespace between raw blocks remains a separate punctuation token.
-    private List<TextChunk> CollectOrdinaryTokens(string text, ExplicitLanguage? explicitLanguage,
-        MixedLanguagePhonemizer.SentenceAnalysis? sentenceAnalysis, CancellationToken cancellationToken,
-        List<TextChunk>? tokens = null)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(text))
+        if (lastEnd < text.Length)
         {
-            tokens ??= new List<TextChunk>(8);
-            tokens.Add(new TextChunk
-            {
-                Text = text,
-                DetectedLanguage = _modelEspeakCode,
-                IsPunctuationOrSpace = true
-            });
-            return tokens;
+            segments.Add((text[lastEnd..], false));
         }
 
-        // Explicit language resolution has already finished for this request.
-        if (_mixedPhonemizer != null)
-        {
-            var ordinary = sentenceAnalysis == null && explicitLanguage == null
-                ? _mixedPhonemizer.ProcessTextToLanguageTokens(text)
-                : _mixedPhonemizer.ProcessResolvedTextToLanguageTokens(text, explicitLanguage?.Code, sentenceAnalysis);
-            if (tokens == null) return ordinary;
-            tokens.AddRange(ordinary);
-            return tokens;
-        }
-
-        tokens ??= new List<TextChunk>(8);
-        AddFallbackTokens(text, explicitLanguage?.Code ?? _modelEspeakCode, tokens, cancellationToken);
-        return tokens;
+        return segments;
     }
 
     /// <summary>
@@ -167,7 +126,59 @@ public partial class UnifiedPhonemizer
         var finalPhonemes = new PhonemeOutput(Math.Max(64, text.Length * 2), captureAdaptations);
         try
         {
-            var tokens = CollectTokens(text, explicitLanguage, sentenceAnalysis, cancellationToken);
+            var tokens = new List<TextChunk>(8);
+
+            // Pre-process raw IPA blocks (Green Channel) and apply smart mode selection.
+            foreach (var (segmentText, isRaw) in SplitRawPhonemeBlocks(text, cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (isRaw)
+                {
+                    if (sentenceAnalysis != null) sentenceAnalysis.PreviousSpeechContext = null;
+                    tokens.Add(new TextChunk
+                    {
+                        Text = segmentText,
+                        DetectedLanguage = "raw",
+                        IsRawPhonemes = true
+                    });
+
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(segmentText))
+                {
+                    continue;
+                }
+
+                // Language segmentation must see the original orthography. Normalizing punctuation
+                // first would destroy structural evidence inside URLs, paths, emails, code-like tokens,
+                // and abbreviations before the mixed-language tokenizer can protect them. Raw IPA blocks
+                // were already extracted above and remain completely untouched.
+                if (string.IsNullOrWhiteSpace(segmentText))
+                {
+                    tokens.Add(new TextChunk
+                    {
+                        Text = segmentText,
+                        DetectedLanguage = _modelEspeakCode,
+                        IsPunctuationOrSpace = true
+                    });
+                    continue;
+                }
+
+                // Explicit language resolution has already finished for this request.
+                if (_mixedPhonemizer != null)
+                {
+                    tokens.AddRange(
+                        sentenceAnalysis == null && explicitLanguage == null
+                            ? _mixedPhonemizer.ProcessTextToLanguageTokens(segmentText)
+                            : _mixedPhonemizer.ProcessResolvedTextToLanguageTokens(segmentText, explicitLanguage?.Code, sentenceAnalysis));
+
+                    continue;
+                }
+
+                AddFallbackTokens(segmentText, explicitLanguage?.Code ?? _modelEspeakCode, tokens, cancellationToken);
+            }
+
             AppendTokens(tokens, ref finalPhonemes, explicitLanguage, cancellationToken);
             return finalPhonemes.Build();
         }
@@ -238,8 +249,7 @@ public partial class UnifiedPhonemizer
 
         if (start < end)
         {
-            // Substring reuses the original string when no punctuation needs trimming.
-            string core = normalizedText.Substring(start, end - start);
+            string core = chunkSpan[start..end].ToString();
             string? rawPhonemes = TryGetIpaPhonemesSafely(
                 core,
                 chunk.DetectedLanguage, explicitLanguage, cancellationToken);

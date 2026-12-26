@@ -62,8 +62,7 @@ internal static class CloningChecks
             .AddSingleton(new ApiSettings())
             .AddSingleton(new TextChunker(new ChunkerSettings())).BuildServiceProvider();
         using var gate = new ConcurrencyLimiter(new() { PermitLimit = 1 });
-        using var executors = new ComputeExecutors(1, 1);
-        var synthesis = new SpeechSynthesisService(gate, services, native, executors, NullLogger<SpeechSynthesisService>.Instance);
+        var synthesis = new SpeechSynthesisService(gate, services, native, NullLogger<SpeechSynthesisService>.Instance);
 
         // Runs a configured synthesis request into memory for cloned-audio comparisons.
         async Task<byte[]> ReadAudio(string voice = "piper_base", float? intensity = null, int? sampleRate = null,

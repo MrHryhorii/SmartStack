@@ -68,7 +68,7 @@ async Task Verify()
         .AddSingleton(new EffectsSettings { EnableGlobalEffects = false }).AddSingleton(api)
         .AddSingleton(new ResponseFormatDefaults(api, native))
         .AddSingleton(new StreamSettings { EnableStreaming = true, FlushAfterEachSentence = true, MinChunkSizeKb = 1 })
-        .AddSingleton(native).AddSingleton(gate).AddSingleton(_ => new ComputeExecutors(1, 1)).AddSingleton<SpeechSynthesisService>();
+        .AddSingleton(native).AddSingleton(gate).AddSingleton<SpeechSynthesisService>();
     await using var app = builder.Build();
     Scenario? active = null;
     app.MapPost("/speech", (RequestDelegate)(async context =>
@@ -324,8 +324,6 @@ sealed class ControlledPhonemizer : IPhonemizer
     public Scenario Current = null!;
     public long[] PhonemesToIds(string phonemes, bool isContinuation = false, bool isFinished = true)
     {
-        if (Thread.CurrentThread.IsThreadPoolThread)
-            throw new InvalidOperationException("Piper work ran on the shared HTTP pool.");
         Scenario scenario = Current;
         int call = Interlocked.Increment(ref scenario.Calls);
         if (call == 2 && scenario.Hold)

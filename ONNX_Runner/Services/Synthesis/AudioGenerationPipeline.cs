@@ -5,7 +5,6 @@ using ONNX_Runner.Services.Audio.Encoding;
 using ONNX_Runner.Services.Audio;
 using ONNX_Runner.Services.Audio.Levels;
 using System.Buffers;
-using ONNX_Runner.Services.Infrastructure;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Inference;
 
@@ -31,20 +30,10 @@ internal static class AudioGenerationPipeline
     /// Runs synthesis, cloning, DSP, and encoding through the producer/consumer pipeline.
     /// Returns the exact logical output duration produced by the audio path.
     /// </summary>
-    public static Task<GenerationResult> GenerateAsync(
+    public static async Task<GenerationResult> GenerateAsync(
         SynthesisContext ctx,
         Stream targetStream,
         bool flushAfterEachSentence,
-        ComputeExecutors.RequestScope execution,
-        CancellationToken cancellationToken)
-        => execution.Dsp.StartNew(() => GenerateCoreAsync(ctx, targetStream, flushAfterEachSentence,
-            execution, cancellationToken), cancellationToken).Unwrap();
-
-    private static async Task<GenerationResult> GenerateCoreAsync(
-        SynthesisContext ctx,
-        Stream targetStream,
-        bool flushAfterEachSentence,
-        ComputeExecutors.RequestScope execution,
         CancellationToken cancellationToken)
     {
         var request = ctx.Request;
@@ -130,6 +119,7 @@ internal static class AudioGenerationPipeline
         // =================================================================
         float currentSpeed = (request.Speed > 0.1f) ? request.Speed : 1.0f;
         int silenceSamplesCount = (int)(ctx.OutSampleRate * (ctx.ChunkerConfig.SentencePauseSeconds / currentSpeed));
+        float[] absoluteSilence = new float[silenceSamplesCount];
         // Optional anti-aliasing low-pass filter to clean up cloning artifacts
         NAudio.Dsp.BiQuadFilter? filter = null;
         if (ctx.CanClone && ctx.DspConfig.EnableLowPassFilter)
@@ -185,7 +175,7 @@ internal static class AudioGenerationPipeline
         // the synthetic OperationCanceledException triggered when unsticking the producer.
         Exception? consumerFault = null;
         // PRODUCER: Phonemizes text and generates raw base audio using Piper ONNX
-        var producerTask = execution.Producer.StartNew(async () =>
+        var producerTask = Task.Run(async () =>
         {
             try
             {
@@ -343,22 +333,21 @@ internal static class AudioGenerationPipeline
                 // would throw InvalidOperationException and mask the original failure.
                 channel.Writer.TryComplete();
             }
-        }, cancellationToken).Unwrap();
+        }, cancellationToken);
         IAsyncEnumerable<AudioChunk> audioChunks = channel.Reader.ReadAllAsync(producerToken);
         if (ctx.CanClone && blendedTarget != null && sourceFingerprint != null)
         {
             float tau = request.ToneTemperature ?? ctx.ClonerConfig.ToneTemperature;
-            var cloning = new VoiceCloningPipeline(ctx.OpenVoice!.CloningGate, ctx.AudioProc!, cloneResampler, execution,
+            var cloning = new VoiceCloningPipeline(ctx.OpenVoice!.CloningGate, ctx.AudioProc!, cloneResampler,
                 (spectrum, frames, bins) => ctx.OpenVoice.ApplyToneColor(
                     spectrum, frames, bins, sourceFingerprint, blendedTarget, tau));
             audioChunks = cloning.ProcessAsync(audioChunks, ctx.ClonerConfig.ParallelChunks, producerToken);
         }
         // CONSUMER: Processes cloned/base chunks in order through one request-local DSP state.
-        var consumerTask = execution.Dsp.StartNew(async () =>
+        var consumerTask = Task.Run(async () =>
         {
             int processingBlockLength = Math.Max(1, ctx.ProcessingSampleRate / 100);
             float[]? processingBuffer = null;
-            float[]? silenceBuffer = null;
             try
             {
                 if (processingResampler != null)
@@ -373,14 +362,10 @@ internal static class AudioGenerationPipeline
 
                         // SentencePauseSeconds belongs only to real sentence boundaries.
                         // EarlySplit and emergency chunks already carry their own punctuation/context.
-                        if (chunk.IsSentenceFinished && silenceSamplesCount > 0)
+                        if (chunk.IsSentenceFinished)
                         {
-                            // DSP can modify the pause in place. Clear only the logical span
-                            // before each use and keep the lease local to this consumer.
-                            silenceBuffer ??= ArrayPool<float>.Shared.Rent(silenceSamplesCount);
-                            Span<float> silence = silenceBuffer.AsSpan(0, silenceSamplesCount);
-                            silence.Clear();
-                            ProcessInput(silence);
+                            Array.Clear(absoluteSilence, 0, absoluteSilence.Length);
+                            ProcessInput(absoluteSilence);
                         }
                         // Keep flushing every generated chunk so an EarlySplit chunk reaches the client
                         // immediately. The setting name is retained for configuration compatibility.
@@ -445,7 +430,6 @@ internal static class AudioGenerationPipeline
             }
             finally
             {
-                if (silenceBuffer != null) ArrayPool<float>.Shared.Return(silenceBuffer);
                 if (processingBuffer != null) ArrayPool<float>.Shared.Return(processingBuffer);
             }
 
@@ -475,7 +459,7 @@ internal static class AudioGenerationPipeline
                 equalizer?.Apply(samples);
                 WriteOutput(samples, streamManager, outputResampler, filter, outputVolume);
             }
-        }, cancellationToken).Unwrap();
+        }, cancellationToken);
         try
         {
             await Task.WhenAll(producerTask, consumerTask);

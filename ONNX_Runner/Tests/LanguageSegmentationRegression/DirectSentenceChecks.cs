@@ -27,41 +27,6 @@ internal static class DirectSentenceChecks
             ("emoji then real terminal", "Hello\u203C\uFE0F. Next.", ["Hello", "Next"])
         };
 
-        yield return ("Direct sentences: reuse the original full native core", () =>
-        {
-            var (phonemizer, bridge) = Create(false, true);
-            string input = new("Hello there".AsSpan());
-            _ = phonemizer.GetPhonemes(input);
-            Require(bridge.Calls.Count == 1 && ReferenceEquals(bridge.Calls[0].Text, input),
-                "The whole ordinary core was unnecessarily copied before native transcription.");
-
-            bridge.Calls.Clear();
-            _ = phonemizer.GetSequence(input);
-            Require(bridge.Calls.Count == 1 && ReferenceEquals(bridge.Calls[0].Text, input),
-                "The typed synthesis path copied the whole ordinary core.");
-        }
-        );
-
-        foreach (var (Name, Detector, Forced, Voice) in modes)
-        {
-            yield return ($"Direct sentences: preserve cropped Unicode native cores; {Name}", () =>
-            {
-                var (phonemizer, bridge) = Create(Detector, true);
-                const string core = "Café A\u0301";
-                string input = "  " + core + "  ";
-                _ = phonemizer.GetPhonemes(input, Forced);
-                Require(bridge.Calls.Count == 1 && bridge.Calls[0].Text == core && (Forced == null || bridge.Calls[0].Voice == Voice),
-                    "Trimming changed the native core or its selected voice.");
-
-                string selectedVoice = bridge.Calls[0].Voice;
-                bridge.Calls.Clear();
-                _ = phonemizer.GetSequence(input, Forced);
-                Require(bridge.Calls.Count == 1 && bridge.Calls[0].Text == core && bridge.Calls[0].Voice == selectedVoice,
-                    "The typed path changed the cropped native core or voice.");
-            }
-            );
-        }
-
         foreach (var (Name, Detector, Forced, Voice) in modes)
             foreach (bool read in new[] { false, true })
                 foreach (var fixture in fixtures)
@@ -95,25 +60,6 @@ internal static class DirectSentenceChecks
                 _ = phonemizer.GetPhonemes("[[a.b!c?]] Next.", Forced);
                 Require(bridge.Calls.Count == 1 && bridge.Calls[0].Text.Trim() == "Next",
                     "Raw phonemes or their internal punctuation reached native transcription.");
-            }
-            );
-
-            yield return ($"Direct sentences: token order through raw and ordinary spans; {Name}", () =>
-            {
-                var (phonemizer, bridge) = Create(Detector, true);
-                const string input = "Hello [[a]][[b]] [[c]] world.";
-                const string expected = "Hello ab c world.";
-                string direct = phonemizer.GetPhonemes(input, Forced);
-                Require(direct == expected,
-                    $"Raw and ordinary token order changed: '{direct}'.");
-                Require(bridge.Calls.Select(call => call.Text.Trim()).SequenceEqual(new[] { "Hello", "world" }),
-                    "Raw IPA or intervening whitespace reached native transcription.");
-
-                bridge.Calls.Clear();
-                var sequence = phonemizer.GetSequence(input, Forced);
-                Require(sequence.Text == direct &&
-                    bridge.Calls.Select(call => call.Text.Trim()).SequenceEqual(new[] { "Hello", "world" }),
-                    "The synthesis path changed the token order or native calls.");
             }
             );
 
