@@ -893,14 +893,14 @@ With the server running in the Development environment, open [Swagger UI](http:/
 
 ## Server Configuration (appsettings.json)
 
-Edit `appsettings.json` next to the executable and restart Tsubaki. The index follows config-file order. **Default** shows the shipped value; missing Tsubaki settings use the same built-in defaults.
+Edit `appsettings.json` next to the executable and restart Tsubaki. The index follows config-file order. **Default** shows the shipped value; settings omitted from the server configuration use the same built-in defaults unless noted otherwise.
 
 > [!IMPORTANT]
 > JSON examples are blocks inside the existing file; keep the other settings intact. Use the documented ranges: invalid configured values can prevent startup, and the startup log identifies the invalid setting.
 
 | Configuration block | What it controls |
 | --- | --- |
-| [`Kestrel`](#listening-address) | Network address and port |
+| [`Kestrel`](#listening-address) | Network address, port, and HTTP transport scheduling |
 | [`StartupSettings`](#dashboard-startup) | Whether the dashboard opens automatically |
 | [`ModelSettings`](#adding-a-piper-model) | Piper files, speaker selection, fallback model, and download timeout |
 | [`CorsSettings`](#browser-origins) | Websites allowed to call the server from a browser |
@@ -924,10 +924,12 @@ Edit `appsettings.json` next to the executable and restart Tsubaki. The index fo
 
 #### Listening Address
 
-Use `Kestrel` to choose the listening address and port. The shipped address allows local-network clients to connect; use the loopback alternative below for local-only access.
+Use `Kestrel` to configure the listening address, port, and HTTP transport scheduling. The shipped address allows local-network clients to connect; use the loopback alternative below for local-only access.
 
 ```json
 "Kestrel": {
+  "UnsafePreferInlineScheduling": true,
+  "SocketInlineCompletions": true,
   "Endpoints": {
     "Http": {
       "Url": "http://+:5045"
@@ -938,7 +940,14 @@ Use `Kestrel` to choose the listening address and port. The shipped address allo
 
 | Parameter | Default | Purpose and examples |
 | --- | --- | --- |
+| `UnsafePreferInlineScheduling` | `true` | Allows Kestrel to execute transport and application continuations on I/O threads instead of dispatching them to the thread pool. |
+| `SocketInlineCompletions` | `true` | Allows .NET socket continuations to execute directly on the socket event thread. In .NET 10, this setting applies to Unix socket I/O. |
 | `Endpoints.Http.Url` | `"http://+:5045"` | Sets the listening address and port. `"http://+:5045"` listens on every interface; `"http://127.0.0.1:5045"` restricts access to this machine. A change of port also requires updating client URLs. |
+
+> [!NOTE]
+> **Advanced transport scheduling:** These are server-wide startup options, normally disabled in ASP.NET Core/.NET. Tsubaki enables both to reduce HTTP response delays under concurrent workloads. Microsoft [recommends using them together](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.server.kestrel.transport.sockets.sockettransportoptions.unsafepreferinlinescheduling?view=aspnetcore-10.0). Change them as a pair and test with your actual workload: running application code on I/O threads can also reduce performance. These options do not reserve HTTP threads or replace [slots and queues](#resource-management).
+>
+> To restore standard scheduling, set both to `false` in `appsettings.json` and restart Tsubaki. If neither option is configured, the framework defaults apply. `SocketInlineCompletions` maps to the [runtime environment variable](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/networking#socket-inline-completions) `DOTNET_SYSTEM_NET_SOCKETS_INLINE_COMPLETIONS` (`1` enabled, `0` disabled). An externally supplied value takes precedence, so leave it unset or set it to `0` when disabling both.
 
 #### Dashboard Startup
 
