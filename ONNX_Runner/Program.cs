@@ -36,6 +36,8 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     Args = args,
     ContentRootPath = portableContentRoot
 });
+// Apply transport settings before any model download or HTTP socket is initialized.
+KestrelTransportConfiguration.Apply(builder);
 // Logging must never become backpressure for synthesis. The built-in console provider already
 // formats/enqueues on the caller and drains output on its own worker thread; use a bounded
 // non-blocking queue so a stalled terminal cannot stall TTS requests. Under an extreme log burst,

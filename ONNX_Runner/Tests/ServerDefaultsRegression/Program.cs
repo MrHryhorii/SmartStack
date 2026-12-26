@@ -1,5 +1,8 @@
 using System.Text.Json;
 
+if (args.Length > 0 && args[0] == "--transport-probe")
+    return await TransportChecks.Probe(args[1..]);
+
 var run = new TestRun();
 ConfigurationChecks.Run(run);
 RequestAdapterChecks.Run(run.Check);
@@ -7,6 +10,7 @@ await StreamingJsonChecks.Run(run);
 await ResponseFormatChecks.Run(run);
 await GraphemeRequestChecks.Run(run);
 if (args.Contains("--synthesis")) await SynthesisOverrideChecks.Run(run);
+if (args.Contains("--transport")) await TransportChecks.Run(run);
 int replayIndex = Array.IndexOf(args, "--phoneme-replay");
 if (replayIndex >= 0) await HttpOverrideChecks.RunPhonemeReplay(run, Path.GetFullPath(args[replayIndex + 1]));
 int httpIndex = Array.IndexOf(args, "--http");
