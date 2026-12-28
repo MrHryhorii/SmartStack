@@ -27,6 +27,41 @@ internal static class DirectSentenceChecks
             ("emoji then real terminal", "Hello\u203C\uFE0F. Next.", ["Hello", "Next"])
         };
 
+        yield return ("Direct sentences: reuse the original full native core", () =>
+        {
+            var (phonemizer, bridge) = Create(false, true);
+            string input = new("Hello there".AsSpan());
+            _ = phonemizer.GetPhonemes(input);
+            Require(bridge.Calls.Count == 1 && ReferenceEquals(bridge.Calls[0].Text, input),
+                "The whole ordinary core was unnecessarily copied before native transcription.");
+
+            bridge.Calls.Clear();
+            _ = phonemizer.GetSequence(input);
+            Require(bridge.Calls.Count == 1 && ReferenceEquals(bridge.Calls[0].Text, input),
+                "The typed synthesis path copied the whole ordinary core.");
+        }
+        );
+
+        foreach (var (Name, Detector, Forced, Voice) in modes)
+        {
+            yield return ($"Direct sentences: preserve cropped Unicode native cores; {Name}", () =>
+            {
+                var (phonemizer, bridge) = Create(Detector, true);
+                const string core = "Café A\u0301";
+                string input = "  " + core + "  ";
+                _ = phonemizer.GetPhonemes(input, Forced);
+                Require(bridge.Calls.Count == 1 && bridge.Calls[0].Text == core && (Forced == null || bridge.Calls[0].Voice == Voice),
+                    "Trimming changed the native core or its selected voice.");
+
+                string selectedVoice = bridge.Calls[0].Voice;
+                bridge.Calls.Clear();
+                _ = phonemizer.GetSequence(input, Forced);
+                Require(bridge.Calls.Count == 1 && bridge.Calls[0].Text == core && bridge.Calls[0].Voice == selectedVoice,
+                    "The typed path changed the cropped native core or voice.");
+            }
+            );
+        }
+
         foreach (var (Name, Detector, Forced, Voice) in modes)
             foreach (bool read in new[] { false, true })
                 foreach (var fixture in fixtures)

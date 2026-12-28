@@ -238,7 +238,8 @@ public partial class UnifiedPhonemizer
 
         if (start < end)
         {
-            string core = chunkSpan[start..end].ToString();
+            // Substring reuses the original string when no punctuation needs trimming.
+            string core = normalizedText.Substring(start, end - start);
             string? rawPhonemes = TryGetIpaPhonemesSafely(
                 core,
                 chunk.DetectedLanguage, explicitLanguage, cancellationToken);
