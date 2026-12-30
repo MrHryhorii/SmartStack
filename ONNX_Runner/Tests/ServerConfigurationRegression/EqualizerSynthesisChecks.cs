@@ -234,8 +234,10 @@ internal static class EqualizerSynthesisChecks
                     new AudioEffectsEngine(effects, config.Audio.SampleRate).ApplyEffect(beforeVolume, VoiceEffectType.RingModulator, .5f);
                     new SpatialEffectsEngine(config.Audio.SampleRate).ApplyEnvironment(beforeVolume, SpatialEnvironment.LivingRoom, .25f);
                     AudioEqualizer.Create(["telephony-class-application"], config.Audio.SampleRate)!.Apply(beforeVolume);
+                    // Match the production WDL mode independently of the provider default.
                     var reference = new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(
-                        new FloatSource(beforeVolume, config.Audio.SampleRate), rate);
+                        new FloatSource(beforeVolume, config.Audio.SampleRate), rate,
+                        NAudio.Wave.SampleProviders.WdlResamplerQuality.Linear);
                     float[] expected = new float[actual.Length + 2];
                     int count = reference.Read(expected.AsSpan());
                     Require(Math.Abs(count - actual.Length) <= 1, "Reference output has a different sample count.");
