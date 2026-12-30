@@ -184,17 +184,21 @@ public class SpatialEffectsEngine
         _profileDirectFilter?.Reset();
         _environmentEq?.Reset();
         _environmentEq2?.Reset();
-        foreach (var c in _combs) c.Clear();
-        foreach (var a in _allPasses) a.Clear();
-
-        _innerVoiceMicroDelay?.Clear();
-
-        _innerVoiceLpState = 0f;
+        ClearInnerVoiceHistory();
         if (_current == SpatialEnvironment.InnerVoice && _hasReverbEq)
         {
             _reverbHpFilter = BiQuadFilter.HighPassFilter(_sampleRate, Math.Min(SpatialProfiles.InnerVoice.ReverbLowCutHz, _sampleRate * .45f), SpatialProfiles.InnerVoice.FilterQ);
             _reverbLpFilter = BiQuadFilter.LowPassFilter(_sampleRate, Math.Min(SpatialProfiles.InnerVoice.LowPassHz, _sampleRate * .45f), SpatialProfiles.InnerVoice.FilterQ);
         }
+    }
+
+    // The legacy InnerVoice bank survives profile changes, unlike the newly allocated profile kernels.
+    private void ClearInnerVoiceHistory()
+    {
+        foreach (var c in _combs) c.Clear();
+        foreach (var a in _allPasses) a.Clear();
+        _innerVoiceMicroDelay?.Clear();
+        _innerVoiceLpState = 0f;
     }
 
     /// <summary>
@@ -211,7 +215,9 @@ public class SpatialEffectsEngine
         if (_current != env)
         {
             Setup(env);
-            Reset();
+            // Fresh profile state is already zero-initialized. Clear only the retained bank when leaving InnerVoice.
+            if (_current == SpatialEnvironment.InnerVoice)
+                ClearInnerVoiceHistory();
             _current = env;
         }
 
