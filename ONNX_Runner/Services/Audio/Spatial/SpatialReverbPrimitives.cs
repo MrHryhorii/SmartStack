@@ -217,6 +217,57 @@ internal sealed class SpatialAllPass4
     internal void Reset() => _delay.Reset();
 }
 
+/// <summary>Interleaved feedback history with three mirrored frames for cubic interpolation.</summary>
+internal sealed class SpatialFeedbackDelayLine4
+{
+    private const int GuardFrames = 3;
+    private readonly float[] _samples;
+    private readonly int _capacity;
+    private readonly bool _flushSubnormals;
+    private int _position;
+
+    internal SpatialFeedbackDelayLine4(int requiredFrames, bool flushSubnormals)
+    {
+        _capacity = requiredFrames;
+        _samples = new float[checked((requiredFrames + GuardFrames) * 4)];
+        _flushSubnormals = flushSubnormals;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal SpatialFrame4 ReadHistory(int delay, int channel)
+    {
+        int frame = _position - delay;
+        if (frame < 0) frame += _capacity;
+        int index = ((frame + GuardFrames) << 2) + channel;
+        // The guard prefix mirrors the last three ring frames, including their exact float bits.
+        return new SpatialFrame4(_samples[index], _samples[index - 4],
+            _samples[index - 8], _samples[index - 12]);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void Write(in SpatialFrame4 value)
+    {
+        int position = _position;
+        var samples = Vector128.Create(value.A, value.B, value.C, value.D);
+        if (_flushSubnormals)
+        {
+            var bits = samples.AsInt32();
+            var subnormalOrZero = Vector128.Equals(bits & Vector128.Create(0x7f800000), Vector128<int>.Zero);
+            samples = (bits & ~(subnormalOrZero & Vector128.Create(0x007fffff))).AsSingle();
+        }
+        samples.StoreUnsafe(ref _samples[(position + GuardFrames) << 2]);
+        int mirror = position - (_capacity - GuardFrames);
+        if (mirror >= 0) samples.StoreUnsafe(ref _samples[mirror << 2]);
+        _position = position + 1 == _capacity ? 0 : position + 1;
+    }
+
+    internal void Reset()
+    {
+        _position = 0;
+        Array.Clear(_samples);
+    }
+}
+
 internal static class SpatialCubicDelay
 {
     private static readonly float[] Table = CreateTable();
@@ -233,13 +284,14 @@ internal static class SpatialCubicDelay
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static float Read(SpatialDelayLine4 line, int position, int channel, float modulationSamples)
+    internal static float Read(SpatialFeedbackDelayLine4 line, int delaySamples, int channel, float modulationSamples)
     {
         int fraction = (int)(modulationSamples * 256);
-        int delay = unchecked(position - (fraction >> 8)), offset = fraction & 255;
-        return line.Read(delay, channel) * Table[256 + offset]
-            + line.Read(unchecked(delay - 1), channel) * Table[offset]
-            + line.Read(unchecked(delay - 2), channel) * Table[256 - offset]
-            + line.Read(unchecked(delay - 3), channel) * Table[512 - offset];
+        int delay = delaySamples + (fraction >> 8), offset = fraction & 255;
+        var history = line.ReadHistory(delay, channel);
+        return history.A * Table[256 + offset]
+            + history.B * Table[offset]
+            + history.C * Table[256 - offset]
+            + history.D * Table[512 - offset];
     }
 }

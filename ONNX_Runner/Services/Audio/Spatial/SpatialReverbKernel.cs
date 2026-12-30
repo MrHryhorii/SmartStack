@@ -24,7 +24,8 @@ public sealed class SpatialReverbKernel
     private const uint ModulationCycle = 1u << 24;
     private static readonly float InverseSqrt2 = (float)(1 / Math.Sqrt(2));
     private readonly SpatialMonoDelayLine _earlyInput;
-    private readonly SpatialDelayLine4 _earlySecondary, _lateInput, _lateFeedback;
+    private readonly SpatialDelayLine4 _earlySecondary, _lateInput;
+    private readonly SpatialFeedbackDelayLine4 _lateFeedback;
     private readonly SpatialAllPass4 _earlyAllPass, _lateAllPass;
     private SpatialBiquad _inputHighShelf, _inputLowShelf;
     private readonly SpatialBiquad[] _decayHighShelf = new SpatialBiquad[4], _decayLowShelf = new SpatialBiquad[4];
@@ -92,7 +93,7 @@ public sealed class SpatialReverbKernel
         _earlyInput = new SpatialMonoDelayLine(_earlyTaps.Max() + 1, flushSubnormals);
         _earlySecondary = new SpatialDelayLine4(_earlyDelays.Max() + 1, flushSubnormals);
         _lateInput = new SpatialDelayLine4(_lateTaps.Max() + 1, flushSubnormals);
-        _lateFeedback = new SpatialDelayLine4(_lateDelays.Max() + (int)MathF.Ceiling(2 * _modulationDepth) + 5, flushSubnormals);
+        _lateFeedback = new SpatialFeedbackDelayLine4(_lateDelays.Max() + (int)MathF.Ceiling(2 * _modulationDepth) + 5, flushSubnormals);
         _earlyAllPass = new SpatialAllPass4(earlyApOffsets, allPassGain, flushSubnormals);
         _lateAllPass = new SpatialAllPass4(lateApOffsets, allPassGain);
         _earlyOutputGain = .5f * (parameters.ReflectionsGain * parameters.Gain);
@@ -134,7 +135,7 @@ public sealed class SpatialReverbKernel
         var late = new SpatialFrame4(LateInput(n, 0, modulation), LateInput(n, 1, modulation),
             LateInput(n, 2, modulation), LateInput(n, 3, modulation));
         late = _lateAllPass.Process(late, n, _mixX, _mixY);
-        _lateFeedback.Write(n, SpatialFrame4.Scatter(late.Reversed, _mixX, _mixY));
+        _lateFeedback.Write(SpatialFrame4.Scatter(late.Reversed, _mixX, _mixY));
         _position = unchecked(n + 1);
         float output = 0;
         if (MathF.Abs(_earlyOutputGain) > .00001f)
@@ -153,7 +154,7 @@ public sealed class SpatialReverbKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private float LateInput(int position, int channel, float modulation)
     {
-        float feedback = SpatialCubicDelay.Read(_lateFeedback, unchecked(position - _lateDelays[channel]), channel, modulation);
+        float feedback = SpatialCubicDelay.Read(_lateFeedback, _lateDelays[channel], channel, modulation);
         float input = feedback * _lateMidGains[channel]
             + _lateInput.Read(unchecked(position - _lateTaps[channel]), channel) * (_densityGain * _lateMidGains[channel]);
         return _decayLowShelf[channel].Process(_decayHighShelf[channel].Process(input));
