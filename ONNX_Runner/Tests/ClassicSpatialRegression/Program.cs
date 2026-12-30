@@ -15,6 +15,12 @@ string? output = args.Length > 0 ? args[0] : null;
 var checks = new List<object>();
 var timings = new List<object>();
 int failures = 0;
+SubnormalChecks.Run(Check);
+if (args.Contains("--subnormal-only"))
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks.Count, Failures = failures }));
+    return failures == 0 ? 0 : 1;
+}
 string[] names = Enum.GetNames<SpatialEnvironment>();
 Check("Classic effects follow InnerVoice", names.TakeLast(4).SequenceEqual(new[] { "InnerVoice", "Reverb", "Echo", "DualEcho" }));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();

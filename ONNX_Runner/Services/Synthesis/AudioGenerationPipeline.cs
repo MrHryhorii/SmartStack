@@ -82,7 +82,7 @@ internal static class AudioGenerationPipeline
             ? new AudioEffectsEngine(ctx.EffectsConfig, ctx.ProcessingSampleRate)
             : null;
         SpatialEffectsEngine? spatialEngine = useEnvironment
-            ? new SpatialEffectsEngine(ctx.ProcessingSampleRate)
+            ? new SpatialEffectsEngine(ctx.ProcessingSampleRate, flushSubnormals: true)
             : null;
 
         // Pitch Priority: explicit request value → server default from config → fallback 1.0 (no shift)

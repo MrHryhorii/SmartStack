@@ -12,6 +12,7 @@ namespace ONNX_Runner.Services.Audio.Spatial;
 public class SpatialEffectsEngine
 {
     private readonly int _sampleRate;
+    private readonly bool _flushSubnormals;
     private readonly int _reverbSilenceWindowSamples;
 
     private SpatialReverbKernel? _profileReverb;
@@ -86,9 +87,13 @@ public class SpatialEffectsEngine
     // =========================================================================
 
     /// <summary>Stores the rate and tail metadata; effect-specific delay storage is created on demand.</summary>
-    public SpatialEffectsEngine(int sampleRate)
+    public SpatialEffectsEngine(int sampleRate) : this(sampleRate, false) { }
+
+    /// <summary>Optionally flushes subnormal reverb filter and delay state for realtime audio processing.</summary>
+    public SpatialEffectsEngine(int sampleRate, bool flushSubnormals)
     {
         _sampleRate = sampleRate;
+        _flushSubnormals = flushSubnormals;
         _maximumTailSamples = checked(sampleRate * 4);
         _reverbSilenceWindowSamples = InnerVoiceDelaySamples(1617) + InnerVoiceDelaySamples(225)
             + InnerVoiceDelaySamples(341) + InnerVoiceDelaySamples(441) + InnerVoiceDelaySamples(556);
@@ -451,7 +456,7 @@ public class SpatialEffectsEngine
     /// <summary>Prepares one fixed reverb and a bounded tail budget derived from its slowest decay band.</summary>
     private void PrepareReverb(SpatialReverbParameters parameters, float quietSeconds, float returnGain)
     {
-        _profileReverb = new SpatialReverbKernel(_sampleRate, parameters);
+        _profileReverb = new SpatialReverbKernel(_sampleRate, parameters, _flushSubnormals);
         _profileReturnGain = returnGain;
         _profileQuietWindowSamples = Math.Max(1, (int)MathF.Ceiling(_sampleRate * quietSeconds));
         double slowestDecay = parameters.DecaySeconds * Math.Max(1d, Math.Max(parameters.DecayHFRatio, parameters.DecayLFRatio));

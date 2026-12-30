@@ -6,6 +6,8 @@
 // Modified 2026-10-31: integrated into the Tsubaki spatial service namespace.
 // Modified 2026-10-31: coefficient copying supports filter updates without clearing delay state.
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using ONNX_Runner.Services.Audio;
 
 namespace ONNX_Runner.Services.Audio.Spatial;
 
@@ -13,15 +15,18 @@ namespace ONNX_Runner.Services.Audio.Spatial;
 internal struct SpatialBiquad
 {
     private float _b0, _b1, _b2, _a1, _a2, _z1, _z2;
+    private bool _flushSubnormals;
 
-    internal static SpatialBiquad Shelf(bool high, float normalizedFrequency, float gain)
-        => FromSlope(high ? SpatialFilterType.HighShelf : SpatialFilterType.LowShelf, normalizedFrequency, gain, 1);
+    internal static SpatialBiquad Shelf(bool high, float normalizedFrequency, float gain, bool flushSubnormals = false)
+        => FromSlope(high ? SpatialFilterType.HighShelf : SpatialFilterType.LowShelf, normalizedFrequency, gain, 1, flushSubnormals);
 
-    internal static SpatialBiquad FromSlope(SpatialFilterType type, float normalizedFrequency, float gain, float slope)
+    internal static SpatialBiquad FromSlope(SpatialFilterType type, float normalizedFrequency, float gain, float slope, bool flushSubnormals = false)
     {
         gain = MathF.Max(gain, .001f);
         float inverseQ = MathF.Sqrt((gain + 1 / gain) * (1 / slope - 1) + 2);
-        return Create(type, normalizedFrequency, gain, inverseQ);
+        var filter = Create(type, normalizedFrequency, gain, inverseQ);
+        filter._flushSubnormals = flushSubnormals;
+        return filter;
     }
 
     internal static SpatialBiquad FromBandwidth(SpatialFilterType type, float normalizedFrequency, float gain, float bandwidth)
@@ -87,6 +92,11 @@ internal struct SpatialBiquad
         float output = input * _b0 + _z1;
         _z1 = input * _b1 - output * _a1 + _z2;
         _z2 = input * _b2 - output * _a2;
+        if (_flushSubnormals)
+        {
+            _z1 = Dsp.FlushSubnormal(_z1);
+            _z2 = Dsp.FlushSubnormal(_z2);
+        }
         return output;
     }
     // Copy only coefficients so a cutoff update preserves causal filter history.
@@ -117,13 +127,15 @@ internal sealed class SpatialDelayLine4
 {
     private readonly float[] _samples;
     private readonly int _mask;
+    private readonly bool _flushSubnormals;
     internal int CapacityFrames => _mask + 1;
 
-    internal SpatialDelayLine4(int requiredFrames)
+    internal SpatialDelayLine4(int requiredFrames, bool flushSubnormals = false)
     {
         int count = 1;
         while (count < requiredFrames) count <<= 1;
         _mask = count - 1;
+        _flushSubnormals = flushSubnormals;
         _samples = new float[checked(count * 4)];
     }
 
@@ -134,6 +146,15 @@ internal sealed class SpatialDelayLine4
     internal void Write(int frame, in SpatialFrame4 value)
     {
         int index = (frame & _mask) << 2;
+        if (_flushSubnormals)
+        {
+            // Clear fraction bits only when the exponent is zero; preserve signed zero and every normal value.
+            var bits = Vector128.Create(value.A, value.B, value.C, value.D).AsInt32();
+            var subnormalOrZero = Vector128.Equals(bits & Vector128.Create(0x7f800000), Vector128<int>.Zero);
+            var flushed = bits & ~(subnormalOrZero & Vector128.Create(0x007fffff));
+            flushed.AsSingle().StoreUnsafe(ref _samples[index]);
+            return;
+        }
         _samples[index] = value.A; _samples[index + 1] = value.B;
         _samples[index + 2] = value.C; _samples[index + 3] = value.D;
     }
@@ -147,11 +168,11 @@ internal sealed class SpatialAllPass4
     private readonly int[] _offsets;
     private readonly float _coefficient;
 
-    internal SpatialAllPass4(int[] offsets, float coefficient)
+    internal SpatialAllPass4(int[] offsets, float coefficient, bool flushSubnormals = false)
     {
         if (offsets.Length != 4 || offsets.Any(x => x <= 0)) throw new ArgumentException("Four positive delays are required.", nameof(offsets));
         _offsets = (int[])offsets.Clone();
-        _delay = new SpatialDelayLine4(offsets.Max() + 1);
+        _delay = new SpatialDelayLine4(offsets.Max() + 1, flushSubnormals);
         _coefficient = coefficient;
     }
 

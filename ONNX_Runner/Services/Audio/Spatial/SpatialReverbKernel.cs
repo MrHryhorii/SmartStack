@@ -35,6 +35,10 @@ public sealed class SpatialReverbKernel
     private int _position;
 
     public SpatialReverbKernel(int sampleRate, in SpatialReverbParameters parameters)
+        : this(sampleRate, parameters, false) { }
+
+    /// <summary>Optionally flushes subnormal reverb filter and delay state for realtime audio processing.</summary>
+    public SpatialReverbKernel(int sampleRate, in SpatialReverbParameters parameters, bool flushSubnormals)
     {
         if (sampleRate < 8000 || sampleRate > 192000) throw new ArgumentOutOfRangeException(nameof(sampleRate));
         parameters.Validate();
@@ -54,8 +58,8 @@ public sealed class SpatialReverbKernel
         float hfTime = Math.Clamp(parameters.DecaySeconds * hfRatio, .1f, 20);
         float lf = MathF.Min(parameters.LFReferenceHz / frequency, .49f);
         float hf = MathF.Min(parameters.HFReferenceHz / frequency, .49f);
-        _inputHighShelf = SpatialBiquad.Shelf(true, hf, parameters.GainHF);
-        _inputLowShelf = SpatialBiquad.Shelf(false, lf, parameters.GainLF);
+        _inputHighShelf = SpatialBiquad.Shelf(true, hf, parameters.GainHF, flushSubnormals);
+        _inputLowShelf = SpatialBiquad.Shelf(false, lf, parameters.GainLF, flushSubnormals);
         _modulationStep = Math.Max((uint)MathF.Round(ModulationCycle / (frequency * parameters.ModulationSeconds)), 1u);
         _modulationDepth = .05f / 4 * MathF.Min(parameters.ModulationSeconds, .25f) * parameters.ModulationDepth * frequency;
         int[] earlyApOffsets = new int[4], lateApOffsets = new int[4];
@@ -81,14 +85,14 @@ public sealed class SpatialReverbKernel
             length += (LateAp[j] + (apAverage - LateAp[j]) * diffusion) * density + _modulationDepth / frequency;
             float midGain = Decay(length, parameters.DecaySeconds);
             _lateMidGains[j] = midGain;
-            _decayLowShelf[j] = SpatialBiquad.Shelf(false, lf, Decay(length, lfTime) / midGain);
-            _decayHighShelf[j] = SpatialBiquad.Shelf(true, hf, Decay(length, hfTime) / midGain);
+            _decayLowShelf[j] = SpatialBiquad.Shelf(false, lf, Decay(length, lfTime) / midGain, flushSubnormals);
+            _decayHighShelf[j] = SpatialBiquad.Shelf(true, hf, Decay(length, hfTime) / midGain, flushSubnormals);
         }
-        _earlyInput = new SpatialDelayLine4(_earlyTaps.Max() + 1);
-        _earlySecondary = new SpatialDelayLine4(_earlyDelays.Max() + 1);
-        _lateInput = new SpatialDelayLine4(_lateTaps.Max() + 1);
-        _lateFeedback = new SpatialDelayLine4(_lateDelays.Max() + (int)MathF.Ceiling(2 * _modulationDepth) + 5);
-        _earlyAllPass = new SpatialAllPass4(earlyApOffsets, allPassGain);
+        _earlyInput = new SpatialDelayLine4(_earlyTaps.Max() + 1, flushSubnormals);
+        _earlySecondary = new SpatialDelayLine4(_earlyDelays.Max() + 1, flushSubnormals);
+        _lateInput = new SpatialDelayLine4(_lateTaps.Max() + 1, flushSubnormals);
+        _lateFeedback = new SpatialDelayLine4(_lateDelays.Max() + (int)MathF.Ceiling(2 * _modulationDepth) + 5, flushSubnormals);
+        _earlyAllPass = new SpatialAllPass4(earlyApOffsets, allPassGain, flushSubnormals);
         _lateAllPass = new SpatialAllPass4(lateApOffsets, allPassGain);
         _earlyOutputGain = .5f * (parameters.ReflectionsGain * parameters.Gain);
         _lateOutputGain = .5f * (parameters.LateReverbGain * parameters.Gain);

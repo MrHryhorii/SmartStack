@@ -94,6 +94,14 @@ public static class Dsp
         return MathF.Abs(x) < 1e-15f ? 0f : x;
     }
 
+    /// <summary>Flushes only IEEE 754 single-precision subnormal values, retaining the zero sign.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float FlushSubnormal(float value)
+    {
+        int bits = BitConverter.SingleToInt32Bits(value);
+        return (bits & 0x7f800000) == 0 ? BitConverter.Int32BitsToSingle(bits & int.MinValue) : value;
+    }
+
     // =========================================================================
     // PHASE & OSCILLATORS
     // =========================================================================
