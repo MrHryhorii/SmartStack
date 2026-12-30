@@ -14,7 +14,6 @@ namespace ONNX_Runner.Services.Audio.Spatial;
 public sealed class SpatialTapDelay
 {
     private readonly float[] _samples;
-    private readonly int _mask;
     private int _position;
     public int DelaySamples { get; }
 
@@ -22,10 +21,7 @@ public sealed class SpatialTapDelay
     {
         if (delaySamples < 0 || delaySamples > 192000 * 4) throw new ArgumentOutOfRangeException(nameof(delaySamples));
         DelaySamples = delaySamples;
-        if (delaySamples == 0) { _samples = []; return; }
-        int capacity = 1;
-        while (capacity <= delaySamples) capacity <<= 1;
-        _samples = new float[capacity]; _mask = capacity - 1;
+        _samples = delaySamples == 0 ? [] : new float[delaySamples];
     }
 
     public float Process(float input)
@@ -40,15 +36,15 @@ public sealed class SpatialTapDelay
     public float Read()
     {
         if (DelaySamples == 0) throw new InvalidOperationException("A zero-delay path has no retained return.");
-        return _samples[unchecked(_position - DelaySamples) & _mask];
+        return _samples[_position];
     }
 
     /// <summary>Stores one sample and advances time. Allows the caller to apply causal feedback after Read.</summary>
     public void Write(float input)
     {
         if (DelaySamples == 0) throw new InvalidOperationException("Use Process for zero-delay bypass.");
-        _samples[_position & _mask] = input;
-        _position = unchecked(_position + 1);
+        _samples[_position] = input;
+        if (++_position == DelaySamples) _position = 0;
     }
     public void Process(ReadOnlySpan<float> input, Span<float> delayed)
     {

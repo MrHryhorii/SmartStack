@@ -19,7 +19,7 @@ public readonly record struct SpatialEchoParameters(float DelaySeconds, float Ad
 public sealed class SpatialEchoKernel
 {
     private readonly float[] _samples;
-    private readonly int _mask, _firstTap, _secondTap;
+    private readonly int _firstTap, _secondTap;
     private readonly float _feedback;
     private SpatialBiquad _damping;
     private int _position;
@@ -34,9 +34,7 @@ public sealed class SpatialEchoKernel
         Range(parameters.Feedback, 0, 1, nameof(parameters.Feedback));
         _firstTap = Math.Max((int)(parameters.DelaySeconds * sampleRate + .5f), 1);
         _secondTap = (int)(parameters.AdditionalDelaySeconds * sampleRate + .5f) + _firstTap;
-        int capacity = 1;
-        while (capacity <= _secondTap) capacity <<= 1;
-        _samples = new float[capacity]; _mask = capacity - 1;
+        _samples = new float[_secondTap];
         _feedback = parameters.Feedback;
         // Unlike the original echo, keep its 5 kHz damping reference below Nyquist at low rates.
         _damping = SpatialBiquad.Shelf(true, MathF.Min(5000f / sampleRate, .49f), MathF.Max(1 - parameters.Damping, .0625f));
@@ -47,12 +45,14 @@ public sealed class SpatialEchoKernel
 
     public float Process(float input)
     {
-        int position = _position, write = position & _mask;
-        _samples[write] = input;
-        float first = _samples[unchecked(position - _firstTap) & _mask];
-        float second = _samples[unchecked(position - _secondTap) & _mask];
-        _samples[write] += _damping.Process(second) * _feedback;
-        _position = unchecked(position + 1);
+        int position = _position;
+        int firstIndex = position - _firstTap;
+        if (firstIndex < 0) firstIndex += _secondTap;
+        // The full-delay return occupies the slot about to be overwritten.
+        float first = _samples[firstIndex];
+        float second = _samples[position];
+        _samples[position] = input + _damping.Process(second) * _feedback;
+        _position = position + 1 == _secondTap ? 0 : position + 1;
         return first + second;
     }
 

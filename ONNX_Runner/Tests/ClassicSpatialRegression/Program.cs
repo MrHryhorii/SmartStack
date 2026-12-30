@@ -23,6 +23,7 @@ if (args.Contains("--subnormal-only"))
 }
 EarlyInputChecks.Run(Check);
 EnvironmentSwitchChecks.Run(Check);
+EchoCapacityChecks.Run(Check);
 string[] names = Enum.GetNames<SpatialEnvironment>();
 Check("Classic effects follow InnerVoice", names.TakeLast(4).SequenceEqual(new[] { "InnerVoice", "Reverb", "Echo", "DualEcho" }));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();
