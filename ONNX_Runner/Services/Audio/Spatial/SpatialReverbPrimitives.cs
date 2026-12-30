@@ -122,6 +122,32 @@ internal readonly record struct SpatialFrame4(float A, float B, float C, float D
         x * value.D + y * (-value.A + -value.B + -value.C));
 }
 
+/// <summary>Mono sample history with absolute frame indexing and independent tap offsets.</summary>
+internal sealed class SpatialMonoDelayLine
+{
+    private readonly float[] _samples;
+    private readonly int _mask;
+    private readonly bool _flushSubnormals;
+
+    internal SpatialMonoDelayLine(int requiredFrames, bool flushSubnormals)
+    {
+        int count = 1;
+        while (count < requiredFrames) count <<= 1;
+        _mask = count - 1;
+        _flushSubnormals = flushSubnormals;
+        _samples = new float[count];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal float Read(int frame) => _samples[frame & _mask];
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void Write(int frame, float value)
+        => _samples[frame & _mask] = _flushSubnormals ? Dsp.FlushSubnormal(value) : value;
+
+    internal void Reset() => Array.Clear(_samples);
+}
+
 /// <summary>Four interleaved channels, with absolute frame indexing and independent per-channel taps.</summary>
 internal sealed class SpatialDelayLine4
 {

@@ -21,6 +21,7 @@ if (args.Contains("--subnormal-only"))
     Console.WriteLine(JsonSerializer.Serialize(new { Checks = checks.Count, Failures = failures }));
     return failures == 0 ? 0 : 1;
 }
+EarlyInputChecks.Run(Check);
 string[] names = Enum.GetNames<SpatialEnvironment>();
 Check("Classic effects follow InnerVoice", names.TakeLast(4).SequenceEqual(new[] { "InnerVoice", "Reverb", "Echo", "DualEcho" }));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();

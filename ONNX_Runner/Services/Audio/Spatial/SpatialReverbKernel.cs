@@ -23,7 +23,8 @@ public sealed class SpatialReverbKernel
     private static readonly float[] LateLines = [1.9419362e-3f, 2.4466860e-3f, 3.3791220e-3f, 3.8838720e-3f];
     private const uint ModulationCycle = 1u << 24;
     private static readonly float InverseSqrt2 = (float)(1 / Math.Sqrt(2));
-    private readonly SpatialDelayLine4 _earlyInput, _earlySecondary, _lateInput, _lateFeedback;
+    private readonly SpatialMonoDelayLine _earlyInput;
+    private readonly SpatialDelayLine4 _earlySecondary, _lateInput, _lateFeedback;
     private readonly SpatialAllPass4 _earlyAllPass, _lateAllPass;
     private SpatialBiquad _inputHighShelf, _inputLowShelf;
     private readonly SpatialBiquad[] _decayHighShelf = new SpatialBiquad[4], _decayLowShelf = new SpatialBiquad[4];
@@ -88,7 +89,7 @@ public sealed class SpatialReverbKernel
             _decayLowShelf[j] = SpatialBiquad.Shelf(false, lf, Decay(length, lfTime) / midGain, flushSubnormals);
             _decayHighShelf[j] = SpatialBiquad.Shelf(true, hf, Decay(length, hfTime) / midGain, flushSubnormals);
         }
-        _earlyInput = new SpatialDelayLine4(_earlyTaps.Max() + 1, flushSubnormals);
+        _earlyInput = new SpatialMonoDelayLine(_earlyTaps.Max() + 1, flushSubnormals);
         _earlySecondary = new SpatialDelayLine4(_earlyDelays.Max() + 1, flushSubnormals);
         _lateInput = new SpatialDelayLine4(_lateTaps.Max() + 1, flushSubnormals);
         _lateFeedback = new SpatialDelayLine4(_lateDelays.Max() + (int)MathF.Ceiling(2 * _modulationDepth) + 5, flushSubnormals);
@@ -111,14 +112,14 @@ public sealed class SpatialReverbKernel
     public float Process(float input)
     {
         int n = _position;
-        // Mono W encodes the same value into all four internal channels.
+        // All early taps read the same mono history at independent offsets.
         float filtered = _inputLowShelf.Process(_inputHighShelf.Process(input * .5f));
-        _earlyInput.Write(n, new SpatialFrame4(filtered, filtered, filtered, filtered));
+        _earlyInput.Write(n, filtered);
         var early = new SpatialFrame4(
-            _earlyInput.Read(unchecked(n - _earlyTaps[0]), 0) * _earlyTapGains[0],
-            _earlyInput.Read(unchecked(n - _earlyTaps[1]), 1) * _earlyTapGains[1],
-            _earlyInput.Read(unchecked(n - _earlyTaps[2]), 2) * _earlyTapGains[2],
-            _earlyInput.Read(unchecked(n - _earlyTaps[3]), 3) * _earlyTapGains[3]);
+            _earlyInput.Read(unchecked(n - _earlyTaps[0])) * _earlyTapGains[0],
+            _earlyInput.Read(unchecked(n - _earlyTaps[1])) * _earlyTapGains[1],
+            _earlyInput.Read(unchecked(n - _earlyTaps[2])) * _earlyTapGains[2],
+            _earlyInput.Read(unchecked(n - _earlyTaps[3])) * _earlyTapGains[3]);
         early = _earlyAllPass.Process(early, n, _mixX, _mixY);
         _earlySecondary.Write(n, early.Reversed);
         early = new SpatialFrame4(
