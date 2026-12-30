@@ -1,19 +1,20 @@
 {
   "RetrievedUtc": "2026-10-29",
+  "UpdatedUtc": "2026-12-30",
   "Notices": [
     {
       "File": "THIRD_PARTY_LICENSES/AspNetCore-MIT.txt",
-      "Source": "https://raw.githubusercontent.com/dotnet/dotnet/b16286c2284fecf303dbc12a0bb152476d662e44/src/aspnetcore/LICENSE.txt",
+      "Source": "https://raw.githubusercontent.com/dotnet/dotnet/70751fcf866e05a69b085a8d9e233b5da81aef80/src/aspnetcore/LICENSE.txt",
       "Sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310"
     },
     {
       "File": "THIRD_PARTY_LICENSES/OpenAPI.NET-MIT.txt",
-      "Source": "https://raw.githubusercontent.com/microsoft/OpenAPI.NET/99fc3f830ca7a8e95f9db48babdf06118ecfa50f/LICENSE",
+      "Source": "https://raw.githubusercontent.com/microsoft/OpenAPI.NET/4f8fab22d4e1ede65229dfbfc07754891b2550bb/LICENSE",
       "Sha256": "5d177f23ecfeb0ea8e050b6a5a16355e1ae9a0b286436ca8f83ed08b3795be6b"
     },
     {
       "File": "THIRD_PARTY_LICENSES/Swashbuckle-MIT.txt",
-      "Source": "https://raw.githubusercontent.com/domaindrivendev/Swashbuckle.AspNetCore/71bd58ad6227452a40724bb3fc881acb725b0ac6/LICENSE",
+      "Source": "https://raw.githubusercontent.com/domaindrivendev/Swashbuckle.AspNetCore/7419fb7c21432e163f34faefd3053477bc506e22/LICENSE",
       "Sha256": "c87a9ab2520595bc7c31343b5250e8f3779a65c6051612118b0accd200f24d07"
     },
     {
@@ -23,27 +24,27 @@
     },
     {
       "File": "THIRD_PARTY_LICENSES/SwaggerUI-LICENSE.txt",
-      "Source": "https://raw.githubusercontent.com/swagger-api/swagger-ui/v5.32.1/LICENSE",
+      "Source": "https://raw.githubusercontent.com/swagger-api/swagger-ui/v5.33.3/LICENSE",
       "Sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
     },
     {
       "File": "THIRD_PARTY_LICENSES/SwaggerUI-NOTICE.txt",
-      "Source": "https://raw.githubusercontent.com/swagger-api/swagger-ui/v5.32.1/NOTICE",
+      "Source": "https://raw.githubusercontent.com/swagger-api/swagger-ui/v5.33.3/NOTICE",
       "Sha256": "0d20d1adef18aee3f40dd258172155521ce702ac445cb5f7b7d60ed32dad2fb2"
     },
     {
       "File": "THIRD_PARTY_LICENSES/SwaggerUI/swagger-ui-bundle.js.LICENSE.txt",
-      "Source": "https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.32.1.tgz",
+      "Source": "https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.33.3.tgz",
       "ArchiveEntry": "package/swagger-ui-bundle.js.LICENSE.txt",
-      "ArchiveSha256": "bd1aad94af1bd171b77617e0a4e3fee73023b764a14f0a5baa2d3877d805eadc",
-      "Sha256": "37235329d11920c2169b40a70c3c3416486f82ec901e521c1984280b592eb6df"
+      "ArchiveSha256": "43b39460ac8d3136c88b939ebaf70e253284c2a6b2b535fb3b41d0066c4fce72",
+      "Sha256": "e5a4792feaa5332dfba37f1d7adf84308b93b4f2d8da0569a9f48a3cb61c969b"
     },
     {
       "File": "THIRD_PARTY_LICENSES/SwaggerUI/swagger-ui-standalone-preset.js.LICENSE.txt",
-      "Source": "https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.32.1.tgz",
+      "Source": "https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.33.3.tgz",
       "ArchiveEntry": "package/swagger-ui-standalone-preset.js.LICENSE.txt",
-      "ArchiveSha256": "bd1aad94af1bd171b77617e0a4e3fee73023b764a14f0a5baa2d3877d805eadc",
-      "Sha256": "a45e524865129f32926a0cd15deac63332f4dda3f393dcb80fe14df4f81e69b8"
+      "ArchiveSha256": "43b39460ac8d3136c88b939ebaf70e253284c2a6b2b535fb3b41d0066c4fce72",
+      "Sha256": "000580e4e2255ea6ccde0c47f6d75e2f703a1931298fde58756793b67c0daed9"
     },
     {
       "File": "THIRD_PARTY_LICENSES/LAME-COPYING.txt",
@@ -61,7 +62,7 @@
     },
     {
       "File": "THIRD_PARTY_LICENSES/NAudio-MIT.txt",
-      "Source": "https://raw.githubusercontent.com/naudio/NAudio/4f8889e2bd34c3978a25652c6c172fa1502ccba3/LICENSE",
+      "Source": "https://raw.githubusercontent.com/naudio/NAudio/012a90bab78724d0ba0c02c65f7cec107218fdde/LICENSE",
       "Sha256": "e518e168af44d37da3de236e719c986169e47b46b90e37c1355056175744e037"
     },
     {

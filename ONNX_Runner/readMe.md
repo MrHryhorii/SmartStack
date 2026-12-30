@@ -1059,7 +1059,7 @@ Use base codes such as `"en"`, `"uk"`, and `"fr"` or eSpeak dialects such as `"e
 | `MixedLanguageOverrideThreshold` | `0.85` | Sets the minimum whole-sentence confidence for overriding an ambiguous compatible phrase. A higher threshold such as `0.90` makes overrides stricter; above `1.0` disables them. |
 | `MinSentenceLengthForOverride` | `20` | Sets the minimum whole-sentence letter count before sentence context is evaluated. For example, `30` requires longer context, whereas `15` permits shorter sentences to influence ambiguous fragments. |
 
-Ordinary text around technical spans shares one analysis phrase until punctuation, quotes, or a script change separates it. Technical syntax adds no statistical votes.
+Within the same script, detection works on phrases rather than individual words, using punctuation and quotes as possible boundaries. A change of script can split a phrase even without punctuation. Ordinary text around technical spans shares the same analysis phrase; technical syntax adds no statistical votes.
 
 With Lingua available, a local winner must pass the raw confidence and margin floors, plus short-foreign validation when applicable. Accepted local evidence takes priority. Otherwise, compatible sentence context may resolve a short phrase; remaining ambiguity uses scoring with the model-language bonus.
 

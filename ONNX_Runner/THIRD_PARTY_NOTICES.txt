@@ -19,15 +19,15 @@ texts are included with each binary build.
 Concentus 2.2.2 - BSD-3-Clause - https://github.com/lostromb/concentus
   Full upstream notice: THIRD_PARTY_LICENSES/Concentus-BSD.txt. Its own
   license notes independently compiled Opus C reference libraries.
-Microsoft.AspNetCore.OpenApi 10.0.7 - MIT - https://github.com/dotnet/aspnetcore
+Microsoft.AspNetCore.OpenApi 10.0.16 - MIT - https://github.com/dotnet/aspnetcore
 Microsoft.Extensions.ApiDescription.Server 10.0.0 - MIT (build tools) - https://github.com/dotnet/aspnetcore
   Upstream notice: THIRD_PARTY_LICENSES/AspNetCore-MIT.txt
-Microsoft.OpenApi 2.7.5 - MIT - https://github.com/microsoft/OpenAPI.NET
+Microsoft.OpenApi 2.13.1 - MIT - https://github.com/microsoft/OpenAPI.NET
   Upstream notice: THIRD_PARTY_LICENSES/OpenAPI.NET-MIT.txt
 Microsoft.ML.OnnxRuntime.DirectML 1.24.4 and .Managed 1.24.4 - MIT - https://github.com/microsoft/onnxruntime
   Microsoft ONNX Runtime MIT text: THIRD_PARTY_LICENSES/ONNX-Runtime-MIT.txt
-NAudio 3.3.0, NAudio.Core 3.3.0, NAudio.Midi 3.3.0,
-NAudio.Wasapi 3.3.0, NAudio.WinMM 3.3.0
+NAudio 3.4.0, NAudio.Core 3.4.0, NAudio.Midi 3.4.0,
+NAudio.Wasapi 3.4.0, NAudio.WinMM 3.4.0
   - MIT - https://github.com/naudio/NAudio
   Upstream license: THIRD_PARTY_LICENSES/NAudio-MIT.txt
 System.Numerics.Tensors 9.0.0 - MIT - https://github.com/dotnet/runtime
@@ -40,7 +40,7 @@ NWaves RobotEffect / OverlapAddFilter adaptation - MIT - https://github.com/ar1s
   Original notice: THIRD_PARTY_LICENSES/NWaves-MIT.txt. The release source
   collection retains pinned original sources and hashes under
   PROJECT_SOURCE/ONNX_Runner/tools/Upstream/NWavesRobot/.
-SearchPioneer.Lingua 2.0.0 - Apache-2.0 - https://github.com/searchpioneer/lingua-dotnet
+SearchPioneer.Lingua 2.1.0 - Apache-2.0 - https://github.com/searchpioneer/lingua-dotnet
 SoundTouch.Net 2.3.2 - LGPL-2.1-or-later - https://github.com/owoudenberg/soundtouch.net
   Copyright (c) Olaf Woudenberg 2011-2019; based on SoundTouch by Olli Parviainen.
   The matching source archive includes the pinned 2.3.2 library source.
@@ -55,10 +55,10 @@ SignalsmithStretch-CS 1.1.2 - wrapper source MIT-0; package metadata MIT
   snapshots and includes them in the separate matching source download.
   This dependency was added after the historical restore snapshots described
   above. Each new publish records its current package graph automatically.
-Swashbuckle.AspNetCore 10.1.7, .Swagger 10.1.7, .SwaggerGen 10.1.7,
-.SwaggerUI 10.1.7 - MIT - https://github.com/domaindrivendev/Swashbuckle.AspNetCore
+Swashbuckle.AspNetCore 10.3.1, .Swagger 10.3.1, .SwaggerGen 10.3.1,
+.SwaggerUI 10.3.1 - MIT - https://github.com/domaindrivendev/Swashbuckle.AspNetCore
   Upstream notice: THIRD_PARTY_LICENSES/Swashbuckle-MIT.txt
-  SwaggerUI includes swagger-ui-dist 5.32.1 assets, licensed Apache-2.0:
+  SwaggerUI includes swagger-ui-dist 5.33.3 assets, licensed Apache-2.0:
   https://github.com/swagger-api/swagger-ui
   Original license and notice: THIRD_PARTY_LICENSES/SwaggerUI-LICENSE.txt
   and THIRD_PARTY_LICENSES/SwaggerUI-NOTICE.txt. Embedded JavaScript license
