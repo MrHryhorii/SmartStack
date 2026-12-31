@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using ONNX_Runner.Services.Audio.Levels;
 using Signalsmith;
 
@@ -11,8 +12,8 @@ internal sealed class HarmonizerProcessor : IDisposable
     private readonly Stretch _third, _fifth;
     private readonly HarmonizerLevelMatcher _level;
     private readonly int _inputLatency, _outputLatency;
-    private readonly float[] _thirdOutput, _fifthOutput, _history, _silence, _tail;
-    private int _historyPosition, _priming, _pending, _tailPosition, _tailLength;
+    private readonly float[] _thirdOutput, _fifthOutput, _history, _silence;
+    private int _historyPosition, _priming, _pending, _tailPosition;
     private float _preparedAmount = float.NaN;
     private double _dryWeight = VoiceWeight, _harmonyWeight = VoiceWeight;
     private bool _finishing, _disposed;
@@ -39,7 +40,6 @@ internal sealed class HarmonizerProcessor : IDisposable
             _fifthOutput = new float[capacity];
             _silence = new float[capacity];
             _history = new float[LatencySamples];
-            _tail = new float[LatencySamples];
             _level = new HarmonizerLevelMatcher(sampleRate);
         }
         catch
@@ -84,9 +84,13 @@ internal sealed class HarmonizerProcessor : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (destination.IsEmpty || _pending == 0) return 0;
         if (!_finishing) Finish();
-        int count = Math.Min(destination.Length, _tailLength - _tailPosition);
-        _tail.AsSpan(_tailPosition, count).CopyTo(destination);
+        int count = Math.Min(destination.Length, _pending);
+        int first = Math.Min(count, _history.Length - _tailPosition);
+        _history.AsSpan(_tailPosition, first).CopyTo(destination);
+        if (first < count)
+            _history.AsSpan(0, count - first).CopyTo(destination[first..]);
         _tailPosition += count;
+        if (_tailPosition >= _history.Length) _tailPosition -= _history.Length;
         _pending -= count;
         return count;
     }
@@ -101,32 +105,63 @@ internal sealed class HarmonizerProcessor : IDisposable
             if (++_historyPosition == _history.Length) _historyPosition = 0;
             if (_priming > 0) { _priming--; continue; }
 
-            // Retain profile B's voice accumulation; correct its local power after summing.
-            float wet = (float)(_dryWeight * reference);
-            wet += (float)(_harmonyWeight * _thirdOutput[i]);
-            wet += (float)(_harmonyWeight * _fifthOutput[i]);
-            destination[written++] = _level.Process(reference, wet);
+            destination[written++] = Mix(reference, i);
         }
         return written;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private float Mix(float reference, int index)
+    {
+        // Retain profile B's voice accumulation; correct its local power after summing.
+        float wet = (float)(_dryWeight * reference);
+        wet += (float)(_harmonyWeight * _thirdOutput[index]);
+        wet += (float)(_harmonyWeight * _fifthOutput[index]);
+        return _level.Process(reference, wet);
     }
 
     private void Finish()
     {
         _finishing = true;
+        // Completion consumes exactly one history cycle. Replace consumed references with
+        // ready samples in place; no subsequent render can read those slots as input.
+        _tailPosition = _historyPosition + _priming;
+        if (_tailPosition >= _history.Length) _tailPosition -= _history.Length;
+        int tailLength = 0;
         for (int offset = 0; offset < _inputLatency; offset += ProcessingBlock)
         {
             int count = Math.Min(ProcessingBlock, _inputLatency - offset);
             Span<float> zeros = _silence.AsSpan(0, count);
             _third.Process(zeros, _thirdOutput.AsSpan(0, count));
             _fifth.Process(zeros, _fifthOutput.AsSpan(0, count));
-            _tailLength += Render(zeros, _tail.AsSpan(_tailLength));
+            tailLength += StoreTail(count);
         }
         // Flush resets upstream spectral state. Call it once, then serve any output partitions.
         _third.Flush(_thirdOutput.AsSpan(0, _outputLatency), 1);
         _fifth.Flush(_fifthOutput.AsSpan(0, _outputLatency), 1);
-        _tailLength += Render(_silence.AsSpan(0, _outputLatency), _tail.AsSpan(_tailLength));
-        if (_tailLength != _pending)
+        tailLength += StoreTail(_outputLatency);
+        if (tailLength != _pending)
             throw new InvalidOperationException("Harmony completion changed the retained duration.");
+    }
+
+    private int StoreTail(int count)
+    {
+        int written = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int position = _historyPosition;
+            if (++_historyPosition == _history.Length) _historyPosition = 0;
+            if (_priming > 0)
+            {
+                _priming--;
+                _history[position] = 0;
+                continue;
+            }
+
+            _history[position] = Mix(_history[position], i);
+            written++;
+        }
+        return written;
     }
 
     private static Stretch CreateVoice(int sampleRate, int semitones)

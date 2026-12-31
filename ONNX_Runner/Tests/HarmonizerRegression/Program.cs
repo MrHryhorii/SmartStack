@@ -92,6 +92,38 @@ internal static class HarmonizerRegression
             Require(typeof(AudioEffectsEngine).GetField("_harmonizer", Hidden)!.GetValue(engine) == null, "Changing effects retained native harmony state.");
         });
 
+        foreach (int rate in new[] { 8000, 22050, 48000, 192000 })
+            Check($"Completion reuses the aligned history across wrap and priming: {rate} Hz", () =>
+            {
+                using var probe = new Stretch(42);
+                probe.PresetDefault(1, rate, false);
+                int latency = probe.InputLatency() + probe.OutputLatency();
+                foreach (int length in new[] { 1, latency - 1, latency, latency + 1, 2 * latency + 37 })
+                {
+                    float[] source = Voice(rate, length);
+                    float[] expected = ReferenceB(source, rate, NewLevel(rate).Process);
+                    float[] whole = Render(source, rate, 1, source.Length, latency + 1);
+                    float[] split = Render(source, rate, 1, 1023, 37);
+                    Require(Same(expected, whole) && Same(whole, split), "Completion changed aligned audio across a history boundary.");
+                }
+            });
+
+        Check("Reset discards a partially delivered Harmonizer tail before different audio", () =>
+        {
+            const int rate = 22050;
+            using var engine = new AudioEffectsEngine(new(), rate);
+            float[] first = Voice(rate, rate + 37);
+            engine.ApplyEffect(first, VoiceEffectType.Harmonizer, .5f);
+            var complete = Completer(engine);
+            Require(complete(new float[17]) == 17 && Pending(engine)(), "The first request did not retain a partial tail.");
+            engine.Reset(123456);
+            Require(!Pending(engine)(), "Reset retained the previous tail.");
+            float[] second = Voice(rate, 2048);
+            for (int i = 0; i < second.Length; i++) second[i] *= -.07f;
+            float[] fresh = Render(second, rate, .5f, 257, 17);
+            Require(Same(fresh, RenderWith(engine, second, .5f, 31, 1)), "The previous tail leaked into the next request.");
+        });
+
         Check("Native state is disposed idempotently, including incomplete requests", () =>
         {
             var engine = new AudioEffectsEngine(new(), 22050);
