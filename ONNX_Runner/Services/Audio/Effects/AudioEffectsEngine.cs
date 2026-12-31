@@ -74,8 +74,46 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         public double At(float mix) => Dry * (1 - mix) * (1 - mix)
             + 2 * Cross * mix * (1 - mix) + Wet * mix * mix;
     }
-    private static readonly NoiseEnergy ReferenceHissEnergy = TapeNoiseEnergy(Profiles.Common.ReferenceSampleRate, true);
-    private static readonly NoiseEnergy ReferenceGrainEnergy = TapeNoiseEnergy(Profiles.Common.ReferenceSampleRate, false);
+
+    // Only immutable calibration results are shared; every playback filter remains request-local.
+    private static class TapeCalibration
+    {
+        private sealed record Entry(int SampleRate, NoiseEnergy Hiss, NoiseEnergy Grain);
+        private static readonly Entry?[] Entries = new Entry?[16];
+        private static int _replacementSlot;
+
+        internal static readonly NoiseEnergy ReferenceHiss = TapeNoiseEnergy(Profiles.Common.ReferenceSampleRate, true);
+        internal static readonly NoiseEnergy ReferenceGrain = TapeNoiseEnergy(Profiles.Common.ReferenceSampleRate, false);
+
+        internal static (NoiseEnergy Hiss, NoiseEnergy Grain) Get(int sampleRate)
+        {
+            Entry? cached = Find(sampleRate);
+            if (cached != null) return (cached.Hiss, cached.Grain);
+
+            // Calculate outside the publication lock so independent rates can prepare concurrently.
+            var entry = new Entry(sampleRate, TapeNoiseEnergy(sampleRate, true, true),
+                sampleRate == Profiles.Common.ReferenceSampleRate ? ReferenceGrain : TapeNoiseEnergy(sampleRate, false));
+            lock (Entries)
+            {
+                cached = Find(sampleRate);
+                if (cached != null) return (cached.Hiss, cached.Grain);
+                // Keep the cache bounded even for models with arbitrary sample rates.
+                Volatile.Write(ref Entries[_replacementSlot], entry);
+                _replacementSlot = (_replacementSlot + 1) % Entries.Length;
+            }
+            return (entry.Hiss, entry.Grain);
+        }
+
+        private static Entry? Find(int sampleRate)
+        {
+            for (int i = 0; i < Entries.Length; i++)
+            {
+                Entry? entry = Volatile.Read(ref Entries[i]);
+                if (entry?.SampleRate == sampleRate) return entry;
+            }
+            return null;
+        }
+    }
 
     // =========================================================================
     // EFFECT STATE STRUCTURES (Zero-Allocation)
@@ -650,8 +688,7 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
                 float referenceFlutterCoeff = 1f - MathF.Exp(-2f * MathF.PI * Profiles.Tape.FlutterNoiseHz / Profiles.Common.ReferenceSampleRate);
                 _tape.FlutterNoiseGain = OnePoleNoiseGain(referenceFlutterCoeff, _tape.FlutterNoiseCoeff);
                 _tape.HissColor = CreateTapeHissColor(_sampleRate);
-                _tape.HissEnergy = TapeNoiseEnergy(_sampleRate, true, true);
-                _tape.GrainEnergy = TapeNoiseEnergy(_sampleRate, false);
+                (_tape.HissEnergy, _tape.GrainEnergy) = TapeCalibration.Get(_sampleRate);
 
                 _tape.PreState = _tape.DeState = 0f;
                 _tape.HissLowState = _tape.HissState = 0f;
@@ -785,9 +822,9 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         _tape.DelayMs = Profiles.Tape.CharacterDelayMs * _tape.CharacterAmount + Profiles.Tape.WearDelayMs * amount;
         _tape.HfCutScale = Profiles.Tape.HighFrequencyCut * character;
         _tape.AzimuthMix = amountSq * Profiles.Tape.AzimuthMix;
-        _tape.HissGain = (float)Math.Sqrt(ReferenceHissEnergy.At(amountSq) / _tape.HissEnergy.At(amountSq));
+        _tape.HissGain = (float)Math.Sqrt(TapeCalibration.ReferenceHiss.At(amountSq) / _tape.HissEnergy.At(amountSq));
         float grainGain = _sampleRate == Profiles.Common.ReferenceSampleRate ? 1f
-            : (float)Math.Sqrt(ReferenceGrainEnergy.At(amountSq) / _tape.GrainEnergy.At(amountSq));
+            : (float)Math.Sqrt(TapeCalibration.ReferenceGrain.At(amountSq) / _tape.GrainEnergy.At(amountSq));
         _tape.BiasGrainScale = Profiles.Tape.GrainScale * amount * grainGain;
         // Factor the final amount out of the noise filter so its warm history also fades to zero.
         _tape.HissAmount = (Profiles.Tape.BaseHiss + Profiles.Tape.WearHiss * amount) * Profiles.Tape.HissLevel * _tape.HissGain;
