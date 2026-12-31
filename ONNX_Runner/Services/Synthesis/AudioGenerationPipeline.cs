@@ -238,12 +238,12 @@ internal static class AudioGenerationPipeline
                         bool handedOff = false;
                         try
                         {
-                            pitchShifter!.ProcessChunk(rawResult.Buffer, rawResult.Length);
-                            DrainPitch(pitchShifter, ref accumulatedBuffer, ref accumulatedLength);
+                            ProcessPitch(pitchShifter!, rawResult.Buffer.AsSpan(0, rawResult.Length),
+                                ref accumulatedBuffer, ref accumulatedLength, producerToken);
 
                             if (flushPitch)
                             {
-                                pitchShifter.Flush();
+                                pitchShifter!.Flush();
                                 DrainPitch(pitchShifter, ref accumulatedBuffer, ref accumulatedLength);
                                 pitchShifter.Reset();
                             }
@@ -593,32 +593,46 @@ internal static class AudioGenerationPipeline
     }
 
     /// <summary>
-/// Drains ready SoundTouch samples into the rented destination, growing it when required.
-/// The caller retains ownership of the updated pooled buffer.
-/// </summary>
-    private static void DrainPitch(
-        PitchShifter pitchShifter,
-        ref float[] buffer,
-        ref int length)
+    /// Feeds bounded PCM slices and drains ready output, retaining the original inference chunk boundary.
+    /// The caller owns the rented destination and any replacement.
+    /// </summary>
+    internal static void ProcessPitch(PitchShifter pitchShifter, ReadOnlySpan<float> input,
+        ref float[] buffer, ref int length, CancellationToken cancellationToken)
     {
-        while (true)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (input.IsEmpty)
         {
-            if (length == buffer.Length)
-            {
-                float[] expanded = ArrayPool<float>.Shared.Rent(buffer.Length * 2);
-                buffer.AsSpan(0, length).CopyTo(expanded);
-                ArrayPool<float>.Shared.Return(buffer);
-                buffer = expanded;
-            }
-
-            int received = pitchShifter.Drain(buffer.AsSpan(length));
-            if (received <= 0)
-            {
-                return;
-            }
-
-            length += received;
+            DrainPitch(pitchShifter, ref buffer, ref length);
+            return;
         }
+
+        int blockSize = pitchShifter.InputBlockSize;
+        while (!input.IsEmpty)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int count = Math.Min(blockSize, input.Length);
+            pitchShifter.ProcessChunk(input[..count]);
+            DrainPitch(pitchShifter, ref buffer, ref length);
+            input = input[count..];
+        }
+    }
+
+    /// <summary>Drains ready SoundTouch samples, growing the caller's rented destination only when needed.</summary>
+    internal static void DrainPitch(PitchShifter pitchShifter, ref float[] buffer, ref int length)
+    {
+        int ready = pitchShifter.AvailableSamples;
+        if (ready == 0) return;
+
+        int required = checked(length + ready);
+        if (required > buffer.Length)
+        {
+            float[] expanded = ArrayPool<float>.Shared.Rent(required);
+            buffer.AsSpan(0, length).CopyTo(expanded);
+            ArrayPool<float>.Shared.Return(buffer);
+            buffer = expanded;
+        }
+
+        length += pitchShifter.Drain(buffer.AsSpan(length, ready));
     }
 
     /// <summary>Blends equal-length speaker fingerprints with SLERP, using linear interpolation for nearly collinear vectors or extrapolation.</summary>

@@ -11,6 +11,10 @@ public sealed class PitchShifter : IDisposable
     private readonly SoundTouchProcessor _soundTouch;
     private bool _disposed;
 
+    // Limit each feed to 100 ms of mono input so the FIFO buffers can be reused.
+    internal int InputBlockSize { get; }
+    internal int AvailableSamples => _soundTouch.AvailableSamples;
+
     /// <summary>Creates a mono SoundTouch pitch processor for a positive sample rate with unchanged tempo.</summary>
     public PitchShifter(int sampleRate)
     {
@@ -19,6 +23,7 @@ public sealed class PitchShifter : IDisposable
             throw new ArgumentOutOfRangeException(nameof(sampleRate));
         }
 
+        InputBlockSize = Math.Max(1, sampleRate / 10);
         _soundTouch = new SoundTouchProcessor
         {
             SampleRate = sampleRate,
@@ -64,7 +69,15 @@ public sealed class PitchShifter : IDisposable
             return;
         }
 
-        _soundTouch.PutSamples(inputSamples.AsSpan(0, length), length);
+        ProcessChunk(inputSamples.AsSpan(0, length));
+    }
+
+    /// <summary>Feeds a slice of PCM without copying the input array.</summary>
+    internal void ProcessChunk(ReadOnlySpan<float> inputSamples)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (inputSamples.IsEmpty) return;
+        _soundTouch.PutSamples(inputSamples, inputSamples.Length);
     }
 
     /// <summary>

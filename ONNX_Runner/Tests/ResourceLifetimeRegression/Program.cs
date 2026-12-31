@@ -18,6 +18,7 @@ using ONNX_Runner.Services.Infrastructure;
 
 int checks = 0, failures = 0;
 var signatures = new List<object>();
+PitchBufferChecks.Run(Check);
 foreach (AudioFormat format in new[] { AudioFormat.Pcm, AudioFormat.Wav, AudioFormat.Flac, AudioFormat.Opus, AudioFormat.Aac, AudioFormat.Mp3 })
 {
     Check($"{format} successful encoding remains deterministic", () =>
