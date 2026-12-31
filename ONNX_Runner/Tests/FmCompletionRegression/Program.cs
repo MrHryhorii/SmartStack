@@ -44,6 +44,7 @@ internal static class FmCompletionRegressionProgram
             return 0;
         }
         bool characterOnly = args.Contains("--character-only");
+        FmFirChecks.Run(Check);
         FmMixingChecks.Run(Check);
         FmVoicePathChecks.Run(Check);
         PeakLimiterChecks.Run(Check);

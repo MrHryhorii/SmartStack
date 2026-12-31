@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace ONNX_Runner.Services.Audio.Effects;
 
@@ -134,12 +135,15 @@ internal static class FmFir
                 scalar += kernel[tap] * (history[start + tap] + history[start + kernel.Length - 1 - tap]);
             return scalar;
         }
-        int i = 0;
+        // Validate the contiguous window once and retain the original SIMD accumulation order.
+        ReadOnlySpan<Vector<float>> taps = MemoryMarshal.Cast<float, Vector<float>>(kernel.AsSpan());
+        ReadOnlySpan<Vector<float>> samples = MemoryMarshal.Cast<float, Vector<float>>(history.AsSpan(start, kernel.Length));
         Vector<float> sum = Vector<float>.Zero;
-        for (; i <= kernel.Length - Vector<float>.Count; i += Vector<float>.Count)
-            sum += new Vector<float>(kernel, i) * new Vector<float>(history, start + i);
+        for (int v = 0; v < taps.Length; v++)
+            sum += taps[v] * samples[v];
         float output = Vector.Sum(sum);
-        for (; i < kernel.Length; i++) output += kernel[i] * history[start + i];
+        for (int i = taps.Length * Vector<float>.Count; i < kernel.Length; i++)
+            output += kernel[i] * history[start + i];
         return output;
     }
 }
