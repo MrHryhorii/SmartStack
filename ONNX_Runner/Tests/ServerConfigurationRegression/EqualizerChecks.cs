@@ -33,6 +33,7 @@ internal static class EqualizerChecks
         });
 
         CheckProfileLimit(check);
+        EqualizerBlockChecks.Run(check);
 
         foreach (string json in new[]
         {

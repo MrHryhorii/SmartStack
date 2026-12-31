@@ -64,10 +64,17 @@ public sealed class AudioEqualizer
     /// <summary>Filters the valid PCM span without allocating, changing its length, or resetting state.</summary>
     public void Apply(Span<float> samples)
     {
-        foreach (var filter in _filters)
+        if (samples.IsEmpty) return;
+        if (samples.Length == 1)
         {
-            for (int i = 0; i < samples.Length; i++)
-                samples[i] = filter.Transform(samples[i]);
+            float sample = samples[0];
+            foreach (var filter in _filters)
+                sample = filter.Transform(sample);
+            samples[0] = sample;
+            return;
         }
+
+        foreach (var filter in _filters)
+            filter.Transform(samples, samples);
     }
 }
