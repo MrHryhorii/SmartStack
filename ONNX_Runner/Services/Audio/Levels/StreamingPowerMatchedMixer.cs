@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace ONNX_Runner.Services.Audio.Levels;
 
 /// <summary>
@@ -44,11 +46,18 @@ public sealed class StreamingPowerMatchedMixer(int sampleRate)
         if (position == 1) return;
         double a = _dryWeight, b = _wetWeight;
         for (int i = 0; i < wet.Length; i++)
-        {
-            float x = dry[i], y = wet[i];
-            float mixed = (float)(a * x + b * y);
-            double targetPower = a * (x * (double)x) + b * (y * (double)y);
-            wet[i] = _level.ProcessPower(targetPower, x, mixed);
-        }
+            wet[i] = MixSample(dry[i], wet[i], a, b);
+    }
+
+    /// <summary>Mixes an aligned pair after preparing an intermediate position.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal float MixPreparedSample(float dry, float wet) => MixSample(dry, wet, _dryWeight, _wetWeight);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private float MixSample(float x, float y, double a, double b)
+    {
+        float mixed = (float)(a * x + b * y);
+        double targetPower = a * (x * (double)x) + b * (y * (double)y);
+        return _level.ProcessPower(targetPower, x, mixed);
     }
 }

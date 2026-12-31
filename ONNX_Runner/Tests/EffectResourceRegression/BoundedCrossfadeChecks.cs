@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Services.Audio.Effects;
@@ -7,7 +8,7 @@ internal static class BoundedCrossfadeChecks
     private static readonly VoiceEffectType[] Effects =
     [
         VoiceEffectType.Telephone, VoiceEffectType.Overdrive, VoiceEffectType.G711MuLaw,
-        VoiceEffectType.G711ALaw, VoiceEffectType.TacticalRadio
+        VoiceEffectType.G711ALaw, VoiceEffectType.TacticalRadio, VoiceEffectType.FmRadio
     ];
 
     internal static void Run(Action<string, Action> check)
@@ -49,7 +50,7 @@ internal static class BoundedCrossfadeChecks
                     }
                 }
             });
-            check($"Bounded crossfade uses stack scratch for short blocks and a capped lease for long ones: {effect}", () =>
+            check($"Crossfade avoids or caps dry scratch for short and long blocks: {effect}", () =>
             {
                 using var engine = new AudioEffectsEngine(new(), 48000);
                 engine.Reset(71239);
@@ -68,11 +69,56 @@ internal static class BoundedCrossfadeChecks
                     Require(engine.ApplyEffect(samples, effect, 1f) == samples.Length, "Full wet lost PCM.");
                 }
                 finally { events.End(); }
-                Require(events.RentCount == 1 && events.MaximumRentedLength <= 16384 && events.Outstanding == 0,
-                    $"Expected one capped, returned lease; got {events.RentCount} / {events.MaximumRentedLength} / {events.Outstanding}.");
+                int expectedRents = effect == VoiceEffectType.FmRadio ? 0 : 1;
+                Require(events.RentCount == expectedRents && events.MaximumRentedLength <= 16384 && events.Outstanding == 0,
+                    $"Expected {expectedRents} capped, returned leases; got {events.RentCount} / {events.MaximumRentedLength} / {events.Outstanding}.");
             });
         }
+        foreach (int rate in new[] { 8000, 11025, 16000, 22050, 24000, 44100, 48000, 96000, 192000 })
+        foreach (float amount in new[] { .01f, .5f, .9f })
+            check($"FM completion does not rent scratch and retains its complete tail: {rate}/{amount}", () =>
+            {
+                using var whole = new AudioEffectsEngine(new(), rate);
+                using var split = new AudioEffectsEngine(new(), rate);
+                whole.Reset(71239);
+                split.Reset(71239);
+                float[] a = Signal(rate, rate / 5 + 4099), b = (float[])a.Clone();
+                a[^1] = b[^1] = .4f;
+                Require(whole.ApplyEffect(a, VoiceEffectType.FmRadio, amount) == a.Length, "Whole FM processing lost PCM.");
+                ProcessSplit(split, b, VoiceEffectType.FmRadio, amount);
+                Require(Same(a, b), "FM body partition changed PCM.");
+                var completeWhole = Completer(whole);
+                var completeSplit = Completer(split);
+                float[] tail = new float[rate + 32769], partitioned = new float[tail.Length];
+                Array.Fill(tail, 2f);
+                int written, total = 0;
+                using var events = new PoolEvents();
+                events.Begin();
+                try
+                {
+                    Require(completeWhole(Span<float>.Empty) == 0, "Empty completion consumed output.");
+                    written = completeWhole(tail);
+                    Require(written > 0 && written < tail.Length, "Unexpected FM tail length.");
+                    Require(completeWhole(tail.AsSpan(written)) == 0, "Completion retained another tail.");
+                    while (total < partitioned.Length)
+                    {
+                        int ready = completeSplit(partitioned.AsSpan(total, Math.Min(137, partitioned.Length - total)));
+                        if (ready == 0) break;
+                        total += ready;
+                    }
+                }
+                finally { events.End(); }
+                Require(written == total && Same(tail.AsSpan(0, written), partitioned.AsSpan(0, total)),
+                    "Completion partition changed tail samples or duration.");
+                Require(tail.AsSpan(written).IndexOfAnyExcept(2f) < 0, "Completion overwrote the unproduced suffix.");
+                Require(events.RentCount == 0 && events.Outstanding == 0, "FM completion rented dry scratch.");
+            });
     }
+
+    private delegate int Completion(Span<float> samples);
+    private static Completion Completer(AudioEffectsEngine engine) =>
+        typeof(AudioEffectsEngine).GetMethod("Complete", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<Completion>(engine);
 
     private static void ProcessSplit(AudioEffectsEngine engine, Span<float> signal, VoiceEffectType effect, float amount)
     {

@@ -367,39 +367,30 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         if (_current == VoiceEffectType.Harmonizer) return _harmonizer?.Complete(destination) ?? 0;
         if (_current == VoiceEffectType.Robot) return _robot?.Complete(destination) ?? 0;
         if (destination.IsEmpty || !HasPendingOutput) return 0;
-        if (_fmAmount >= 1f) return CompleteFmWet(destination, Span<float>.Empty);
+        if (_fmAmount >= 1f) return CompleteFmWet(destination);
         _powerMixer ??= new StreamingPowerMatchedMixer(_sampleRate);
+        return CompleteFmPartial(destination, _powerMixer);
+    }
 
-        float[] rented = ArrayPool<float>.Shared.Rent(destination.Length);
-        try
+    /// <summary>Mixes only completed, time-aligned samples without retaining a dry buffer.</summary>
+    private int CompleteFmPartial(Span<float> destination, StreamingPowerMatchedMixer mixer)
+    {
+        mixer.Prepare(_fmAmount);
+        int written = 0;
+        while (written < destination.Length && HasPendingOutput)
         {
-            Span<float> dry = rented.AsSpan(0, destination.Length);
-            int written = CompleteFmWet(destination, dry);
-            _powerMixer!.Mix(dry[..written], destination[..written], _fmAmount);
-            return written;
+            float wet = ProcessFmWet(0f, out float delayed);
+            destination[written++] = mixer.MixPreparedSample(delayed, wet);
         }
-        finally
-        {
-            ArrayPool<float>.Shared.Return(rented);
-        }
+        return written;
     }
 
     /// <summary>Drains the fixed wet state conservatively; the late wet-only mix cannot exceed this level.</summary>
-    private int CompleteFmWet(Span<float> destination, Span<float> dry)
+    private int CompleteFmWet(Span<float> destination)
     {
         int written = 0;
-        if (dry.IsEmpty)
-        {
-            while (written < destination.Length && HasPendingOutput)
-                destination[written++] = ProcessFmWet(0f, out _);
-            return written;
-        }
         while (written < destination.Length && HasPendingOutput)
-        {
-            destination[written] = ProcessFmWet(0f, out float delayed);
-            dry[written] = delayed;
-            written++;
-        }
+            destination[written++] = ProcessFmWet(0f, out _);
         return written;
     }
 
@@ -921,24 +912,18 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
             return;
         }
 
-        _powerMixer ??= new StreamingPowerMatchedMixer(_sampleRate);
-        if (type != VoiceEffectType.FmRadio)
+        StreamingPowerMatchedMixer mixer = _powerMixer ??= new StreamingPowerMatchedMixer(_sampleRate);
+        if (type == VoiceEffectType.FmRadio)
         {
-            ApplyImmediatePowerMatched(buffer, type, amount, _powerMixer);
+            mixer.Prepare(amount);
+            for (int i = 0; i < buffer.Length; i++)
+            {
+                float wet = ProcessFmWet(buffer[i], out float delayed);
+                buffer[i] = mixer.MixPreparedSample(delayed, wet);
+            }
             return;
         }
-
-        float[] rented = ArrayPool<float>.Shared.Rent(buffer.Length);
-        try
-        {
-            Span<float> dry = rented.AsSpan(0, buffer.Length);
-            ProcessPowerMatchedWet(buffer, type, dry);
-            _powerMixer.Mix(dry, buffer, amount);
-        }
-        finally
-        {
-            ArrayPool<float>.Shared.Return(rented);
-        }
+        ApplyImmediatePowerMatched(buffer, type, amount, mixer);
     }
 
     /// <summary>Uses bounded scratch for effects without a delayed dry reference.</summary>
@@ -980,7 +965,7 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
     {
         if (type == VoiceEffectType.FmRadio)
         {
-            ProcessFmWet(buffer, dry);
+            ProcessFmWet(buffer);
             return;
         }
         if (!dry.IsEmpty) buffer.CopyTo(dry);
@@ -1002,20 +987,11 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         ProcessG711Wet(buffer);
     }
 
-    /// <summary>Generates the fixed radio endpoint and its equally delayed clean reference.</summary>
-    private void ProcessFmWet(Span<float> buffer, Span<float> dry)
+    /// <summary>Generates the fixed full-strength radio endpoint.</summary>
+    private void ProcessFmWet(Span<float> buffer)
     {
-        if (dry.IsEmpty)
-        {
-            for (int i = 0; i < buffer.Length; i++)
-                buffer[i] = ProcessFmWet(buffer[i], out _);
-            return;
-        }
         for (int i = 0; i < buffer.Length; i++)
-        {
-            buffer[i] = ProcessFmWet(buffer[i], out float delayed);
-            dry[i] = delayed;
-        }
+            buffer[i] = ProcessFmWet(buffer[i], out _);
     }
 
     /// <summary>Retains the accepted full-strength filters, noise, saturation and DC-removal state.</summary>
