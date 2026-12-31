@@ -16,6 +16,7 @@ public sealed class LookaheadPeakLimiter
     private int _audioPosition, _envelopePosition, _priming, _pending;
     private long _index;
     private bool _flushing;
+    private float _quietLimit = -1;
 
     public int LatencySamples { get; }
     public double MinimumGain { get; private set; } = 1;
@@ -51,14 +52,36 @@ public sealed class LookaheadPeakLimiter
         _sum = smoothingLength * _ceiling;
         _maximum = new SlidingMaximum(LatencySamples);
         _priming = LatencySamples;
+        // Below this bound the initial detector state stays at the ceiling and gain stays exactly one.
+        float quietLimit = MathF.BitDecrement(ceiling);
+        if (_inverseOneMinusBeta > 0 && double.IsFinite(_inverseOneMinusBeta) &&
+            (quietLimit - _beta * _ceiling) * _inverseOneMinusBeta <= _ceiling &&
+            Math.Min(1, _ceiling / (_sum / smoothingLength)) == 1)
+            _quietLimit = quietLimit;
     }
 
     /// <summary>Compacts ready samples in place; retains lookahead across calls.</summary>
     public int Process(Span<float> samples)
     {
         if (_flushing) throw new InvalidOperationException("The limiter is already being flushed.");
+        if (samples.IsEmpty) return 0;
+
         int written = 0;
-        foreach (float sample in samples)
+        Span<float> remaining = samples;
+        if (_quietLimit >= 0)
+        {
+            int quietSamples = samples.Length >= 16 ? QuietPrefix(samples) : 0;
+            if (quietSamples >= 16)
+            {
+                written = DelayQuiet(samples[..quietSamples]);
+                if (quietSamples == samples.Length) return written;
+                remaining = samples[quietSamples..];
+            }
+            // Never re-enter the shortcut after handing any input to the full detector.
+            _quietLimit = -1;
+        }
+
+        foreach (float sample in remaining)
         {
             _pending++;
             if (!Advance(sample, out float output)) continue;
@@ -79,6 +102,42 @@ public sealed class LookaheadPeakLimiter
             destination[written++] = output;
             _pending--;
         }
+        return written;
+    }
+
+    private int QuietPrefix(ReadOnlySpan<float> samples)
+    {
+        int count = 0;
+        while (count < samples.Length && MathF.Abs(samples[count]) <= _quietLimit)
+            count++;
+        return count;
+    }
+
+    private int DelayQuiet(Span<float> samples)
+    {
+        int primed = Math.Min(_priming, samples.Length);
+        int position = _audioPosition;
+        for (int i = 0; i < primed; i++)
+        {
+            _audio[position] = samples[i];
+            if (++position == _audio.Length) position = 0;
+        }
+        int written = 0;
+        for (int i = primed; i < samples.Length; i++)
+        {
+            _audio[position] = samples[i];
+            if (++position == _audio.Length) position = 0;
+            samples[written++] = _audio[position];
+        }
+
+        _audioPosition = position;
+        _priming -= primed;
+        _pending += primed;
+        // Every control was the ceiling; only the latest equal maximum survives.
+        _maximum.Push(_ceiling, _index + samples.Length - 1);
+        _index += samples.Length;
+        _envelopePosition = (int)(((long)_envelopePosition + samples.Length) % _envelopes.Length);
+        _average = _sum / _envelopes.Length;
         return written;
     }
 
