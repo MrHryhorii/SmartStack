@@ -9,7 +9,7 @@ internal sealed class RobotProcessor : IDisposable
     private readonly int _sampleRate;
     private readonly RobotSpectralCore _core;
     private readonly WindowedPowerMatcher _level;
-    private readonly float[] _history, _dry = new float[ProcessingBlock], _silence = new float[ProcessingBlock];
+    private readonly float[] _history, _silence = new float[ProcessingBlock];
     private RobotBlendLevelMatcher? _mixer;
     private int _historyPosition, _priming, _pending;
     private float _amount = 1;
@@ -72,6 +72,7 @@ internal sealed class RobotProcessor : IDisposable
 
     private int Render(ReadOnlySpan<float> input, Span<float> destination)
     {
+        RobotBlendLevelMatcher? mixer = _amount < 1 ? _mixer : null;
         int written = 0;
         for (int i = 0; i < input.Length; i++)
         {
@@ -81,11 +82,9 @@ internal sealed class RobotProcessor : IDisposable
             if (++_historyPosition == _history.Length) _historyPosition = 0;
             float wet = _core.Process(sample);
             if (_priming > 0) { _priming--; continue; }
-            _dry[written] = reference;
-            destination[written++] = _level.Process(reference, wet);
+            float matched = _level.Process(reference, wet);
+            destination[written++] = mixer is null ? matched : mixer.MixPreparedSample(reference, matched);
         }
-        if (_amount < 1 && written > 0)
-            _mixer!.Mix(_dry.AsSpan(0, written), destination[..written]);
         return written;
     }
 

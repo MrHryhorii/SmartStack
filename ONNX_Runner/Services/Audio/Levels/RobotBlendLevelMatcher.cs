@@ -43,18 +43,11 @@ internal sealed class RobotBlendLevelMatcher
         _gain = _targetGain = 1;
     }
 
-    internal void Mix(ReadOnlySpan<float> dry, Span<float> wet)
-    {
-        if (dry.Length != wet.Length) throw new ArgumentException("Signal lengths differ.");
-        if (_amount == 0) { dry.CopyTo(wet); return; }
-        if (_amount == 1) return;
-        for (int i = 0; i < wet.Length; i++)
-            wet[i] = MixSample(dry[i], wet[i]);
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private float MixSample(float dry, float wet)
+    internal float MixPreparedSample(float dry, float wet)
     {
+        if (_amount == 0) return dry;
+        if (_amount == 1) return wet;
         float mixed = (float)(_dryWeight * dry + _wetWeight * wet);
         double dryPower = dry * (double)dry;
         _dryEnergy += dryPower;

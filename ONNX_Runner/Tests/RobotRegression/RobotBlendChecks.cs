@@ -161,8 +161,15 @@ internal static class RobotBlendChecks
     {
         Type type = typeof(AudioEffectsEngine).Assembly.GetType("ONNX_Runner.Services.Audio.Levels.RobotBlendLevelMatcher")!;
         object mixer = Activator.CreateInstance(type, Hidden, null, [rate], null)!;
-        return (type.GetMethod("Prepare", Hidden)!.CreateDelegate<Action<float>>(mixer),
-            type.GetMethod("Mix", Hidden)!.CreateDelegate<MixBlock>(mixer));
+        var mixSample = type.GetMethod("MixPreparedSample", Hidden)!.CreateDelegate<Func<float, float, float>>(mixer);
+        return (type.GetMethod("Prepare", Hidden)!.CreateDelegate<Action<float>>(mixer), Mix);
+
+        void Mix(ReadOnlySpan<float> dry, Span<float> wet)
+        {
+            if (dry.Length != wet.Length) throw new ArgumentException("Signal lengths differ.");
+            for (int i = 0; i < wet.Length; i++)
+                wet[i] = mixSample(dry[i], wet[i]);
+        }
     }
 
     private static (float[] Samples, int Lead, int Length, int Stride) Syllables(int rate, float amplitude, double gapSeconds)
