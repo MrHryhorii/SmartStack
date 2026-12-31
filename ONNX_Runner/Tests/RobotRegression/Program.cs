@@ -46,6 +46,8 @@ internal static class RobotRegression
             return 0;
         }
 
+        RobotWindowChecks.Run(Check);
+
         foreach (int rate in new[] { 8000, 16000, 22050, 24000, 44100, 48000, 96000, 192000 })
         foreach (int length in new[] { 1, 17, rate / 5 })
         foreach (float amount in new[] { .25f, 1f })
