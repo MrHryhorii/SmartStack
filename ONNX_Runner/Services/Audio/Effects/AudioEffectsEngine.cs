@@ -350,6 +350,7 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         _fmAmount = 0f;
         _powerMixer?.Reset();
         _bc.Level?.Reset();
+        _ring.Level?.Reset();
 
         Array.Clear(_filters, 0, _filters.Length);
         _filterCount = 0;
@@ -368,16 +369,10 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         _bc.Hold = 0f;
         _bc.PreparedAmount = float.NaN;
 
-        _tape.DropOut.Reset();
-        _tape.Compressor.Reset();
-        _tape.LofiPhase = 0f;
-        _tape.LofiPhase2 = 0f;
-        _tape.FlutterPhase = 0f;
-        _tape.PreState = 0f;
-        _tape.DeState = 0f;
-        _tape.HissLowState = 0f;
-        _tape.HissState = 0f;
-        _tape.FlutterNoiseState = 0f;
+        // Tape setup recreates its private filters and reference delay.
+        // Clear retained audio before releasing the old state.
+        _tape.ReferenceDelay?.Clear();
+        _tape = default;
 
         _azimuth = default;
 
