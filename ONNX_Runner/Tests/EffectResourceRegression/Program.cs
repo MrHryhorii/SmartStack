@@ -135,6 +135,7 @@ foreach (int rate in new[] { 8000, 22050, 48000 })
 }
 
 BoundedCrossfadeChecks.Run(Check);
+CompactModulationDelayChecks.Run(Check);
 
 foreach (string outcome in new[] { "dispose", "reset", "switch", "invalid-intensity" })
     Check($"Incomplete native harmony ownership: {outcome}", () =>

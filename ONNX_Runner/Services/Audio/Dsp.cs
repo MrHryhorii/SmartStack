@@ -382,16 +382,27 @@ public class DelayBuffer
 {
     private readonly float[] _buf;
     private readonly int _mask;
+    private readonly int _clockCapacity;
+    private readonly int _clockMask;
     private int _writePos;
 
     /// <summary>Allocates a circular delay buffer with a power-of-two capacity for masked indexing.</summary>
-    public DelayBuffer(int capacity = 4096)
+    public DelayBuffer(int capacity = 4096) : this(capacity, capacity) { }
+
+    /// <summary>Retains the original interpolation clock with a shorter physical history.</summary>
+    internal DelayBuffer(int capacity, int clockCapacity)
     {
-        if ((capacity & (capacity - 1)) != 0)
+        if (capacity <= 0 || (capacity & (capacity - 1)) != 0)
             throw new ArgumentException("Capacity must be a power of 2.", nameof(capacity));
+        if (clockCapacity < capacity || (clockCapacity & (clockCapacity - 1)) != 0)
+            throw new ArgumentException("Clock capacity must be a power of 2 at least as large as capacity.", nameof(clockCapacity));
         _buf = new float[capacity];
         _mask = capacity - 1;
+        _clockCapacity = clockCapacity;
+        _clockMask = clockCapacity - 1;
     }
+
+    internal int Capacity => _buf.Length;
 
     /// <summary>Zeros all samples and resets the write pointer.</summary>
     public void Clear()
@@ -408,8 +419,8 @@ public class DelayBuffer
     {
         // No Clamp! Buffer should be linear and transparent.
         // Overload protection should be at the mixing stage, not in memory.
-        _buf[_writePos] = sample;
-        _writePos = (_writePos + 1) & _mask;
+        _buf[_writePos & _mask] = sample;
+        _writePos = (_writePos + 1) & _clockMask;
     }
 
     /// <summary>
@@ -422,7 +433,7 @@ public class DelayBuffer
     public float Read(float delaySamples)
     {
         float pos = _writePos - delaySamples - 1f;
-        if (pos < 0f) pos += _buf.Length;
+        if (pos < 0f) pos += _clockCapacity;
         int p0 = (int)pos & _mask;
         int p1 = (p0 + 1) & _mask;
         float frac = pos - MathF.Floor(pos);

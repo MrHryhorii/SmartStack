@@ -612,7 +612,7 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
                 break;
 
             case VoiceEffectType.Flanger:
-                _delay ??= new DelayBuffer(DelayCapacity(_sampleRate));
+                EnsureDelay(type);
                 _mod.PreparedAmount = float.NaN;
                 // Average one LFO cycle without tracking its intended level movement.
                 _mod.Level = new WindowedPowerMatcher(_sampleRate, windowMs: 1000f / Profiles.Flanger.LfoHz);
@@ -620,7 +620,7 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
                 break;
 
             case VoiceEffectType.Chorus:
-                _delay ??= new DelayBuffer(DelayCapacity(_sampleRate));
+                EnsureDelay(type);
                 _mod.PreparedAmount = float.NaN;
                 // Two slow-voice cycles also span approximately three faster-voice cycles.
                 _mod.Level = new WindowedPowerMatcher(_sampleRate, windowMs: 2000f / Profiles.Chorus.LfoHz);
@@ -629,7 +629,7 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
                 break;
 
             case VoiceEffectType.LoFiTape:
-                _delay ??= new DelayBuffer(DelayCapacity(_sampleRate));
+                EnsureDelay(type);
                 _tape.PreHp = BiQuadFilter.HighPassFilter(_sampleRate, Safe(Profiles.Tape.HighPassHz), Profiles.Tape.HighPassQ);
 
                 // Approximate Type-I cassette HF EQ corner derived from the 120 us time constant
@@ -834,6 +834,24 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
     {
         uint required = (uint)Math.Ceiling(32.0 * sampleRate / 1000) + 2;
         return (int)BitOperations.RoundUpToPowerOf2(Math.Max(4096u, required));
+    }
+
+    /// <summary>Sizes only the readable history; the interpolation clock keeps its original rounding.</summary>
+    private void EnsureDelay(VoiceEffectType type)
+    {
+        int clockCapacity = DelayCapacity(_sampleRate);
+        int capacity = clockCapacity;
+        if (type is VoiceEffectType.Flanger or VoiceEffectType.Chorus)
+        {
+            // Include the causal read offset and an interpolation margin.
+            float maximumDelayMs = type == VoiceEffectType.Flanger
+                ? Profiles.Modulation.DelayOffsetMs + Profiles.Flanger.BaseDelayMs + Profiles.Flanger.DepthMs + 1f
+                : 32f;
+            uint required = (uint)Math.Ceiling(maximumDelayMs * (double)_sampleRate / 1000) + 2;
+            capacity = Math.Min(clockCapacity, (int)BitOperations.RoundUpToPowerOf2(Math.Max(16u, required)));
+        }
+        if (_delay != null && _delay.Capacity >= capacity) return;
+        _delay = new DelayBuffer(capacity, clockCapacity);
     }
 
     /// <summary>Runs the authored pink-noise filter at the reference clock, interpolating between ticks.</summary>
