@@ -65,9 +65,6 @@ internal static class RobotRegression
                 float[] full = ReferenceOriginal(source, rate);
                 float[] actual = Render(source, rate, 1, 257, 17);
                 Near(full, actual);
-                float[] half = (float[])full.Clone();
-                new StreamingPowerMatchedMixer(rate).Mix(source, half, .5f);
-                Near(half, Render(source, rate, .5f, 113, 7));
             });
 
         Check("All bypasses preserve PCM and avoid processing state", () =>
@@ -107,6 +104,20 @@ internal static class RobotRegression
             engine.ApplyEffect(new[] { .2f }, VoiceEffectType.Robot, 1);
             engine.ApplyEffect(new[] { .1f }, VoiceEffectType.Telephone, 1);
             Require(typeof(AudioEffectsEngine).GetField("_robot", Hidden)!.GetValue(engine) == null, "Changing effects retained processing robot audio state.");
+        });
+
+        Check("Reset discards active partial Robot blend before a different request", () =>
+        {
+            using var engine = new AudioEffectsEngine(new(), 22050);
+            float[] dirty = Voice(22050, 4096);
+            engine.ApplyEffect(dirty, VoiceEffectType.Robot, .5f);
+            Require(Pending(engine)(), "The first request did not retain spectral audio.");
+            engine.Reset(123456);
+            Require(!Pending(engine)(), "Reset retained pending audio.");
+            float[] second = Voice(22050, 2048);
+            for (int i = 0; i < second.Length; i++) second[i] *= -.07f;
+            float[] fresh = Render(second, 22050, .5f, 257, 17);
+            Require(Same(fresh, RenderWith(engine, second, .5f, 31, 1)), "Partial Robot state leaked into the next request.");
         });
 
         Check("Processing state is disposed idempotently, including incomplete requests", () =>
@@ -169,6 +180,8 @@ internal static class RobotRegression
         {
             if (name.StartsWith("Robot ", StringComparison.Ordinal)) Check(name, action);
         });
+
+        RobotBlendChecks.Run(Check, Render);
 
         Check("Robot is discoverable immediately after Harmonizer", () =>
         {

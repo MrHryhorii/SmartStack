@@ -2,7 +2,7 @@ using ONNX_Runner.Services.Audio.Levels;
 
 namespace ONNX_Runner.Services.Audio.Effects;
 
-/// <summary>Request-local robotization with aligned dry PCM, shared level matching and exact completion.</summary>
+/// <summary>Request-local robotization with aligned dry PCM, level matching and exact completion.</summary>
 internal sealed class RobotProcessor : IDisposable
 {
     private const int ProcessingBlock = 1024;
@@ -10,7 +10,7 @@ internal sealed class RobotProcessor : IDisposable
     private readonly RobotSpectralCore _core;
     private readonly WindowedPowerMatcher _level;
     private readonly float[] _history, _dry = new float[ProcessingBlock], _silence = new float[ProcessingBlock];
-    private StreamingPowerMatchedMixer? _mixer;
+    private RobotBlendLevelMatcher? _mixer;
     private int _historyPosition, _priming, _pending;
     private float _amount = 1;
     private bool _finishing, _disposed;
@@ -41,7 +41,7 @@ internal sealed class RobotProcessor : IDisposable
         if (!float.IsFinite(amount) || amount < 0 || amount > 1)
             throw new ArgumentOutOfRangeException(nameof(amount));
         _amount = amount;
-        if (amount < 1) _mixer ??= new StreamingPowerMatchedMixer(_sampleRate);
+        if (amount < 1) _mixer ??= new RobotBlendLevelMatcher(_sampleRate);
         _mixer?.Prepare(amount);
         int written = 0;
         for (int offset = 0; offset < samples.Length; offset += ProcessingBlock)
@@ -85,7 +85,7 @@ internal sealed class RobotProcessor : IDisposable
             destination[written++] = _level.Process(reference, wet);
         }
         if (_amount < 1 && written > 0)
-            _mixer!.Mix(_dry.AsSpan(0, written), destination[..written], _amount);
+            _mixer!.Mix(_dry.AsSpan(0, written), destination[..written]);
         return written;
     }
 
