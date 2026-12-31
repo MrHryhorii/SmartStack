@@ -12,7 +12,7 @@ internal sealed class HarmonizerProcessor : IDisposable
     private readonly Stretch _third, _fifth;
     private readonly HarmonizerLevelMatcher _level;
     private readonly int _inputLatency, _outputLatency;
-    private readonly float[] _thirdOutput, _fifthOutput, _history, _silence;
+    private readonly float[] _thirdOutput, _fifthOutput, _history;
     private int _historyPosition, _priming, _pending, _tailPosition;
     private float _preparedAmount = float.NaN;
     private double _dryWeight = VoiceWeight, _harmonyWeight = VoiceWeight;
@@ -38,7 +38,6 @@ internal sealed class HarmonizerProcessor : IDisposable
             int capacity = Math.Max(ProcessingBlock, _outputLatency);
             _thirdOutput = new float[capacity];
             _fifthOutput = new float[capacity];
-            _silence = new float[capacity];
             _history = new float[LatencySamples];
             _level = new HarmonizerLevelMatcher(sampleRate);
         }
@@ -128,10 +127,13 @@ internal sealed class HarmonizerProcessor : IDisposable
         _tailPosition = _historyPosition + _priming;
         if (_tailPosition >= _history.Length) _tailPosition -= _history.Length;
         int tailLength = 0;
+        // Padding is used only during synchronous completion and never exceeds one block.
+        Span<float> silence = stackalloc float[ProcessingBlock];
+        silence.Clear();
         for (int offset = 0; offset < _inputLatency; offset += ProcessingBlock)
         {
             int count = Math.Min(ProcessingBlock, _inputLatency - offset);
-            Span<float> zeros = _silence.AsSpan(0, count);
+            Span<float> zeros = silence[..count];
             _third.Process(zeros, _thirdOutput.AsSpan(0, count));
             _fifth.Process(zeros, _fifthOutput.AsSpan(0, count));
             tailLength += StoreTail(count);

@@ -108,6 +108,23 @@ internal static class HarmonizerRegression
                 }
             });
 
+        foreach (int rate in new[] { 8000, 22050, 48000, 192000 })
+            Check($"Short Harmonizer completion retains exact PCM without managed allocations: {rate} Hz", () =>
+            {
+                float[] source = Voice(rate, 17);
+                float[] expected = Render(source, rate, .5f, 17, 17);
+                using var engine = new AudioEffectsEngine(new(), rate);
+                float[] input = (float[])source.Clone();
+                float[] output = new float[source.Length];
+                Require(engine.ApplyEffect(input, VoiceEffectType.Harmonizer, .5f) == 0, "Short request emitted unprimed audio.");
+                var complete = Completer(engine);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                int count = complete(output);
+                long after = GC.GetAllocatedBytesForCurrentThread();
+                Require(before == after, "Completion allocated managed padding.");
+                Require(count == source.Length && Same(expected, output) && !Pending(engine)(), "Completion changed short-request audio.");
+            });
+
         Check("Reset discards a partially delivered Harmonizer tail before different audio", () =>
         {
             const int rate = 22050;
