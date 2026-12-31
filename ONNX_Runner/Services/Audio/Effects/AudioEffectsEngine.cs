@@ -922,12 +922,52 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         }
 
         _powerMixer ??= new StreamingPowerMatchedMixer(_sampleRate);
+        if (type != VoiceEffectType.FmRadio)
+        {
+            ApplyImmediatePowerMatched(buffer, type, amount, _powerMixer);
+            return;
+        }
+
         float[] rented = ArrayPool<float>.Shared.Rent(buffer.Length);
         try
         {
             Span<float> dry = rented.AsSpan(0, buffer.Length);
             ProcessPowerMatchedWet(buffer, type, dry);
             _powerMixer.Mix(dry, buffer, amount);
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(rented);
+        }
+    }
+
+    /// <summary>Uses bounded scratch for effects without a delayed dry reference.</summary>
+    private void ApplyImmediatePowerMatched(Span<float> buffer, VoiceEffectType type, float amount,
+        StreamingPowerMatchedMixer mixer)
+    {
+        const int stackSamples = 1024;
+        const int maximumScratchSamples = 16384;
+        if (buffer.Length <= stackSamples)
+        {
+            Span<float> dry = stackalloc float[buffer.Length];
+            ProcessPowerMatchedWet(buffer, type, dry);
+            mixer.Mix(dry, buffer, amount);
+            return;
+        }
+
+        int capacity = Math.Min(buffer.Length, maximumScratchSamples);
+        float[] rented = ArrayPool<float>.Shared.Rent(capacity);
+        try
+        {
+            Span<float> scratch = rented.AsSpan(0, capacity);
+            while (!buffer.IsEmpty)
+            {
+                int count = Math.Min(buffer.Length, scratch.Length);
+                Span<float> wet = buffer[..count], dry = scratch[..count];
+                ProcessPowerMatchedWet(wet, type, dry);
+                mixer.Mix(dry, wet, amount);
+                buffer = buffer[count..];
+            }
         }
         finally
         {
