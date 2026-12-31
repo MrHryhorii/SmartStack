@@ -246,6 +246,8 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         public int Remain;
         public int Cooldown;
         public int TriggerWindowTimer;
+        public int FadeLen;
+        public int ReleaseSamples;
 
         // ZCR detector
         public float Energy;
@@ -257,6 +259,7 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         public float TriggerAccumulator;
         // Hoisted from per-trigger sqrt(amount)
         public float SqrtAmount;
+        public float PlaybackDrive;
     }
 
     private struct RadioState
@@ -538,22 +541,17 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
             return buffer.Length;
         }
 
+        if (type == VoiceEffectType.DecoderGlitch)
+        {
+            ApplyDecoderGlitch(buffer, amount);
+            return buffer.Length;
+        }
+
         // Strengthen the wet algorithm before its contribution is reduced by the outer blend.
-        // Tape and rolling glitches retain their own authored intensity laws.
         float effectAmount = mode is RoutingMode.StrictInsert
             ? amount : amount * (2f - amount);
         int filterCount = _filterCount;
         BiQuadFilter[] filters = _filters;
-
-        // Per-buffer constants used by effect hot paths.
-        switch (type)
-        {
-            case VoiceEffectType.DecoderGlitch:
-                // Hoist sqrt(amount) above the sample loop for Glitch duration.
-                _glitch.SqrtAmount = MathF.Sqrt(amount);
-                break;
-
-        }
 
         for (int i = 0; i < buffer.Length; i++)
         {
@@ -569,8 +567,8 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
                     filtered = filters[f].Transform(filtered);
 
             float wet = Process(type, filtered, effectAmount);
-            // Tape blends DC removal internally; rolling glitches preserve their captured samples.
-            wet = type is not (VoiceEffectType.DecoderGlitch or VoiceEffectType.LoFiTape)
+            // Tape blends DC removal internally.
+            wet = type != VoiceEffectType.LoFiTape
                 ? _dcBlocker.Process(wet) : wet;
 
             // The early amount guard handles bypass; active routing follows the effect's signal structure.
@@ -848,7 +846,6 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         {
             VoiceEffectType.Bitcrusher => Bitcrusher(x, amount),
             VoiceEffectType.LoFiTape => LoFiTape(x, amount),
-            VoiceEffectType.DecoderGlitch => DecoderGlitch(x, amount),
             _ => x
         };
     }
@@ -1364,6 +1361,21 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         return output * _tape.OutputGain;
     }
 
+    /// <summary>Runs the rolling glitch insert without per-sample routing or filter dispatch.</summary>
+    private void ApplyDecoderGlitch(Span<float> buffer, float amount)
+    {
+        _glitch.SqrtAmount = MathF.Sqrt(amount);
+        _glitch.PlaybackDrive = Dsp.Lerp(1f, Profiles.DecoderGlitch.PlaybackDrive, amount);
+        for (int i = 0; i < buffer.Length; i++)
+        {
+            float input = Dsp.KillDenormal(buffer[i]);
+            // Keep the original random sequence and thermal state, including across effect changes.
+            _thermal.Update(ref _noise, _thermalDriftCoeff);
+            _thermalValue = _thermal.State * _thermalNoiseGain;
+            buffer[i] = DecoderGlitch(input, amount);
+        }
+    }
+
     /// <summary>
     /// Simulates a VoIP packet loss or AI decoder failure.
     /// Prefers sustained, low-ZCR sounds using a simple energy detector.
@@ -1437,6 +1449,8 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
                     _glitch.LoopStart = _glitch.WritePos - _glitch.LoopLen;
                     if (_glitch.LoopStart < 0) _glitch.LoopStart += _glitchCapture.Length;
                     _glitch.PlayPos = 0;
+                    _glitch.FadeLen = Math.Min(_sampleRate * Profiles.DecoderGlitch.LoopFadeMs / 1000, _glitch.LoopLen / 2);
+                    _glitch.ReleaseSamples = Math.Min(_sampleRate * Profiles.DecoderGlitch.ReleaseFadeMs / 1000, _glitch.LoopLen);
 
                     // Cooldown: Prevent new glitches for a short time.
                     float amountSq = amount * amount;
@@ -1470,11 +1484,10 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
         float frozen = _glitchCapture[captureIndex];
 
         // Increase saturation based on amount to simulate a broken decoder
-        frozen = Dsp.SoftClip(frozen * Dsp.Lerp(1.0f, Profiles.DecoderGlitch.PlaybackDrive, amount));
+        frozen = Dsp.SoftClip(frozen * _glitch.PlaybackDrive);
 
         // Apply a 2ms Hann window fade at the edges of the loop to prevent audio clicks
-        int targetFade = _sampleRate * Profiles.DecoderGlitch.LoopFadeMs / 1000;
-        int fadeLen = Math.Min(targetFade, _glitch.LoopLen / 2);
+        int fadeLen = _glitch.FadeLen;
 
         if (fadeLen > 0)
         {
@@ -1485,10 +1498,10 @@ public class AudioEffectsEngine(EffectsSettings config, int sampleRate) : IDispo
                 frozen *= Dsp.HannWindow(_glitch.PlayPos, fadeLen * 2);
         }
 
-        _glitch.PlayPos = (_glitch.PlayPos + 1) % _glitch.LoopLen;
+        if (++_glitch.PlayPos >= _glitch.LoopLen) _glitch.PlayPos = 0;
 
         // Final release fade (25ms): Smoothly crossfade back to live audio at the end of the glitch
-        int releaseSamples = Math.Min(_sampleRate * Profiles.DecoderGlitch.ReleaseFadeMs / 1000, _glitch.LoopLen);
+        int releaseSamples = _glitch.ReleaseSamples;
         if (_glitch.Remain < releaseSamples && releaseSamples > 0)
         {
             float tFade = (float)_glitch.Remain / releaseSamples;

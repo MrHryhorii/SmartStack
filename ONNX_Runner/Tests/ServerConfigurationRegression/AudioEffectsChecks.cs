@@ -31,10 +31,10 @@ internal static class AudioEffectsChecks
                     $"Negative decision boundary differs at {value}.");
         });
 
-        check("Effect histories are allocated on first use and retained across resets", () =>
+        check("Effect histories are allocated on first use, cleared on reset and grown only as needed", () =>
         {
             var delayField = typeof(AudioEffectsEngine).GetField("_delay", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var engine = NewEngine(22050);
+            using var engine = NewEngine(22050);
             Require(delayField.GetValue(engine) is null && ((float[])CaptureField.GetValue(engine)!).Length == 0,
                 "An inactive engine allocated algorithm histories.");
             engine.ApplyEffect(Span<float>.Empty, VoiceEffectType.Chorus, 0);
@@ -48,11 +48,20 @@ internal static class AudioEffectsChecks
             engine.ApplyEffect(Span<float>.Empty, VoiceEffectType.DecoderGlitch, 1);
             float[] capture = (float[])CaptureField.GetValue(engine)!;
             Require(capture.Length == 4096, "Glitch capture was not prepared.");
+            engine.ApplyEffect(Tone(22050, 200, .25f, capture.Length + 17), VoiceEffectType.DecoderGlitch, 1);
+            Require(capture.Any(sample => sample != 0f), "The capture fixture did not contain audio.");
             engine.Reset(123456);
-            engine.ApplyEffect(Span<float>.Empty, VoiceEffectType.LoFiTape, 1);
-            engine.ApplyEffect(Span<float>.Empty, VoiceEffectType.DecoderGlitch, 1);
             Require(ReferenceEquals(delayField.GetValue(engine), delay) && ReferenceEquals(CaptureField.GetValue(engine), capture),
-                "Reset or effect switching replaced reusable histories.");
+                "Reset replaced reusable histories.");
+            Require(capture.All(sample => sample == 0f), "Reset left audio in the capture history.");
+            engine.ApplyEffect(Span<float>.Empty, VoiceEffectType.LoFiTape, 1);
+            object tapeDelay = delayField.GetValue(engine)!;
+            Require(!ReferenceEquals(tapeDelay, delay), "Tape did not grow the shorter chorus history.");
+            Require(((float[])tapeDelay.GetType().GetField("_buf", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(tapeDelay)!).Length == 4096, "Tape did not retain its authored history capacity.");
+            engine.ApplyEffect(Span<float>.Empty, VoiceEffectType.DecoderGlitch, 1);
+            Require(ReferenceEquals(delayField.GetValue(engine), tapeDelay) && ReferenceEquals(CaptureField.GetValue(engine), capture),
+                "Effect switching replaced already sufficient histories.");
         });
 
         foreach (int rate in Rates)
@@ -119,6 +128,29 @@ internal static class AudioEffectsChecks
                 engine.Reset(123456);
                 engine.ApplyEffect(replay, VoiceEffectType.DecoderGlitch, 1);
                 Require(first.AsSpan().SequenceEqual(replay), "Reset changed PCM for the same input and seed.");
+            });
+            check($"Glitch reset clears an active capture before a different request at {rate} Hz", () =>
+            {
+                using var reused = NewEngine(rate);
+                PrepareTrigger(reused, 1f);
+                reused.ApplyEffect([.25f], VoiceEffectType.DecoderGlitch, 1f);
+                Require(State<bool>(GlitchField.GetValue(reused)!, "Frozen"), "The reset fixture did not start playback.");
+                float[] capture = (float[])CaptureField.GetValue(reused)!;
+                Require(capture.Any(sample => sample != 0f), "The active capture did not contain audio.");
+
+                reused.Reset(9157);
+                Require(ReferenceEquals(CaptureField.GetValue(reused), capture) && capture.All(sample => sample == 0f),
+                    "Reset replaced the capture or retained audio.");
+                Require(!State<bool>(GlitchField.GetValue(reused)!, "Frozen"), "Reset retained active playback.");
+
+                using var fresh = NewEngine(rate);
+                fresh.Reset(9157);
+                float[] a = Tone(rate, 237, .24f, rate + 17);
+                Array.Clear(a, 0, rate / 10);
+                float[] b = (float[])a.Clone();
+                reused.ApplyEffect(a, VoiceEffectType.DecoderGlitch, .5f);
+                fresh.ApplyEffect(b, VoiceEffectType.DecoderGlitch, .5f);
+                Require(a.AsSpan().SequenceEqual(b), "A reused engine differs from a fresh request.");
             });
         }
     }
