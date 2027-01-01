@@ -27,13 +27,12 @@ internal sealed class AudioOutputResampler : IDisposable
         VolumeShifter? volume = null)
     {
         ObjectDisposedException.ThrowIf(_output == null, this);
+        if (samples.IsEmpty) return;
         // Cloning cleanup is defined at the DSP rate, before the output rate changes.
         if (filter != null)
         {
-            for (int i = 0; i < samples.Length; i++)
-            {
-                samples[i] = filter.Transform(samples[i]);
-            }
+            if (samples.Length == 1) samples[0] = filter.Transform(samples[0]);
+            else filter.Transform(samples, samples);
         }
         Span<float> output = _output.AsSpan(0, _blockLength);
         while (!samples.IsEmpty)

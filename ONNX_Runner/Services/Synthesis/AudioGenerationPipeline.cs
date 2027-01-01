@@ -586,7 +586,8 @@ internal static class AudioGenerationPipeline
         }
         if (filter != null)
         {
-            for (int i = 0; i < samples.Length; i++) samples[i] = filter.Transform(samples[i]);
+            if (samples.Length == 1) samples[0] = filter.Transform(samples[0]);
+            else filter.Transform(samples, samples);
         }
         int written = volume.Process(samples);
         manager.WriteChunk(samples[..written]);
