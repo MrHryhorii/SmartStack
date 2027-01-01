@@ -22,7 +22,10 @@ internal sealed class FlacStreamEncoder : IDisposable
     private const int Channels = 1;
     private const int BlockSize = 576;
     private const int MaxRiceParameter = 14;
-    private const int FrameOutputBufferSize = 16 * 1024;
+    // Sync/codes, frame number, optional block size/rate, and header CRC.
+    private const int MaxFrameHeaderBytes = 4 + 6 + 2 + 2 + 1;
+    // Constant and fixed-predictor subframes never exceed verbatim size, including byte padding.
+    private const int FrameOutputBufferSize = MaxFrameHeaderBytes + 1 + BlockSize * sizeof(short) + sizeof(ushort);
     private const ulong MaxTotalSamples = 0xFFFFFFFFFUL; // 36 bits
 
     private static readonly byte[] Crc8Table = BuildCrc8Table();
