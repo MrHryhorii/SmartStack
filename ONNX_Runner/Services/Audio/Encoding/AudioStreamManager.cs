@@ -650,7 +650,10 @@ public class AudioStreamManager : IDisposable
 
             _pageHeader = new byte[OggHeaderSize];
             _segmentTable = ArrayPool<byte>.Shared.Rent(MaxLacingSegments);
-            _pagePayload = ArrayPool<byte>.Shared.Rent(MaxOggPagePayload);
+            // Only pending audio packets use this buffer. Standalone headers use their own spans.
+            // A page can hold at most MaxPacketsPerPage packets, even at the maximum packet size.
+            _pagePayload = ArrayPool<byte>.Shared.Rent(
+                Math.Min(MaxOggPagePayload, MaxPacketsPerPage * OpusPacketMaxBytes));
 
             try
             {
