@@ -3,6 +3,7 @@ using NAudio.Wave;
 using ONNX_Runner.Models.Audio;
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Numerics;
 using Concentus;
 using Concentus.Enums;
 
@@ -215,20 +216,37 @@ public class AudioStreamManager : IDisposable
         ReadOnlySpan<float> samples,
         Span<short> destination)
     {
-        int vectorSize = System.Numerics.Vector<float>.Count;
+        int vectorSize = Vector<float>.Count;
         int i = 0;
 
-        var minVec = new System.Numerics.Vector<float>(-1f);
-        var maxVec = new System.Numerics.Vector<float>(1f);
-        var multVec = new System.Numerics.Vector<float>(32767f);
+        var minVec = new Vector<float>(-1f);
+        var maxVec = new Vector<float>(1f);
+        var multVec = new Vector<float>(32767f);
+
+        if (Vector.IsHardwareAccelerated)
+        {
+            int pairSize = vectorSize * 2;
+            for (; i <= samples.Length - pairSize; i += pairSize)
+            {
+                var lower = new Vector<float>(samples[i..]);
+                var upper = new Vector<float>(samples[(i + vectorSize)..]);
+                lower = Vector.Max(minVec, Vector.Min(maxVec, lower)) * multVec;
+                upper = Vector.Max(minVec, Vector.Min(maxVec, upper)) * multVec;
+
+                // Preserve the existing scalar conversion for exceptional values.
+                if (!Vector.EqualsAll(lower, lower) || !Vector.EqualsAll(upper, upper)) break;
+
+                // Every finite lane is now within the signed PCM16 range.
+                // Truncate to int and narrow both vectors without scalar lane extraction.
+                Vector.Narrow(Vector.ConvertToInt32Native(lower), Vector.ConvertToInt32Native(upper))
+                    .CopyTo(destination[i..]);
+            }
+        }
 
         for (; i <= samples.Length - vectorSize; i += vectorSize)
         {
-            var source = new System.Numerics.Vector<float>(samples.Slice(i));
-            var clamped = System.Numerics.Vector.Max(
-                minVec,
-                System.Numerics.Vector.Min(maxVec, source));
-
+            var source = new Vector<float>(samples.Slice(i));
+            var clamped = Vector.Max(minVec, Vector.Min(maxVec, source));
             var scaled = clamped * multVec;
 
             for (int k = 0; k < vectorSize; k++)
