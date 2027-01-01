@@ -15,10 +15,12 @@ using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Services;
 using ONNX_Runner.Services.Audio.Encoding;
 using ONNX_Runner.Services.Infrastructure;
+using ONNX_Runner.Services.Inference;
 
 int checks = 0, failures = 0;
 var signatures = new List<object>();
 PitchBufferChecks.Run(Check);
+OnnxOutputChecks.Run(Check, PiperRunner.CopyOutputAudio);
 foreach (AudioFormat format in new[] { AudioFormat.Pcm, AudioFormat.Wav, AudioFormat.Flac, AudioFormat.Opus, AudioFormat.Aac, AudioFormat.Mp3 })
 {
     Check($"{format} successful encoding remains deterministic", () =>

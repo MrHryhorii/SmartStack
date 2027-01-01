@@ -322,11 +322,27 @@ public partial class PiperRunner : IDisposable
             var outputNode = results.First(r => r.Name == "output");
             var outputTensor = outputNode.AsTensor<float>();
 
-            int length = (int)outputTensor.Length;
+            return CopyOutputAudio(outputTensor);
+        }
+        finally
+        {
+            // Ensure the locked session is returned to the queue even if inference fails
+            if (returnToPool)
+            {
+                _isolatedSessionPool!.Enqueue(activeSession);
+                _sessionGate!.Release();
+            }
+        }
+    }
 
-            // Reuse a pooled output array; the caller returns it after consuming valid samples.
-            float[] buffer = ArrayPool<float>.Shared.Rent(length);
+    /// <summary>Copies model PCM into a caller-owned pooled buffer, returning it if copying fails.</summary>
+    internal static (float[] Buffer, int Length) CopyOutputAudio(Tensor<float> outputTensor)
+    {
+        int length = (int)outputTensor.Length;
+        float[] buffer = ArrayPool<float>.Shared.Rent(length);
 
+        try
+        {
             if (outputTensor is DenseTensor<float> denseTensor)
             {
                 denseTensor.Buffer.Span.CopyTo(buffer);
@@ -340,14 +356,10 @@ public partial class PiperRunner : IDisposable
 
             return (buffer, length);
         }
-        finally
+        catch
         {
-            // Ensure the locked session is returned to the queue even if inference fails
-            if (returnToPool)
-            {
-                _isolatedSessionPool!.Enqueue(activeSession);
-                _sessionGate!.Release();
-            }
+            ArrayPool<float>.Shared.Return(buffer);
+            throw;
         }
     }
 
