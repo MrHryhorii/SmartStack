@@ -498,7 +498,7 @@ public partial class OpenVoiceRunner : IDisposable
             var lengthTensor = new DenseTensor<long>(new[] { (long)frames }, [1]);
             var tauTensor = new DenseTensor<float>(new[] { tau }, [1]);
 
-            var inputs = new List<NamedOnnxValue>
+            var inputs = new List<NamedOnnxValue>(5)
             {
                 NamedOnnxValue.CreateFromTensor("audio", audioTensor),
                 NamedOnnxValue.CreateFromTensor("audio_length", lengthTensor),
