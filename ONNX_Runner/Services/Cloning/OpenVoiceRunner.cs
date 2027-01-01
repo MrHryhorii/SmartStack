@@ -251,7 +251,7 @@ public partial class OpenVoiceRunner : IDisposable
     {
         ArgumentNullException.ThrowIfNull(spectrogram);
 
-        if (_extractSession == null)
+        var session = _extractSession ??
             throw new InvalidOperationException("Tone Extractor has been unloaded from memory.");
 
         int frames = spectrogram.GetLength(0);
@@ -273,28 +273,50 @@ public partial class OpenVoiceRunner : IDisposable
             ReadOnlySpan<float> flatSpectrogram = MemoryMarshal.CreateSpan(ref spectrogram[0, 0], tensorSize);
             flatSpectrogram.CopyTo(rentedInput.AsSpan(0, tensorSize));
 
-            // Map the rented array to a Tensor without copying data.
-            var memory = new Memory<float>(rentedInput, 0, tensorSize);
-            var inputTensor = new DenseTensor<float>(memory, [1, frames, bins]);
-
-            var inputs = new List<NamedOnnxValue>
-            {
-                NamedOnnxValue.CreateFromTensor("input", inputTensor)
-            };
-
-            using var results = _extractSession.Run(inputs);
-            float[] embedding = [.. results.First(r => r.Name == "tone_embedding").AsEnumerable<float>()];
-
-            if (embedding.Length != _config.Model.GinChannels)
-                throw new InvalidDataException(
-                    $"Tone Extractor returned {embedding.Length} channels, expected {_config.Model.GinChannels}.");
-
-            return embedding;
+            return ExtractToneColorCore(session, rentedInput, frames, bins);
         }
         finally
         {
             ArrayPool<float>.Shared.Return(rentedInput);
         }
+    }
+
+    /// <summary>Runs the extractor over caller-owned contiguous [frames, bins] data.</summary>
+    internal float[] ExtractToneColor(float[]? spectrogram, int frames, int bins)
+    {
+        var session = _extractSession ??
+            throw new InvalidOperationException("Tone Extractor has been unloaded from memory.");
+
+        return ExtractToneColorCore(session, spectrogram, frames, bins);
+    }
+
+    /// <summary>Wraps only the valid spectrum prefix; no data or ownership is transferred.</summary>
+    internal static DenseTensor<float> CreateExtractorInputTensor(float[]? spectrogram, int frames, int bins)
+    {
+        if (frames <= 0 || bins <= 0)
+            throw new ArgumentException("Tone Extractor spectrogram must contain at least one frame and one bin.", nameof(spectrogram));
+
+        ArgumentNullException.ThrowIfNull(spectrogram);
+        int tensorSize = checked(frames * bins);
+        return new DenseTensor<float>(spectrogram.AsMemory(0, tensorSize), [1, frames, bins]);
+    }
+
+    private float[] ExtractToneColorCore(InferenceSession session, float[]? spectrogram, int frames, int bins)
+    {
+        var inputTensor = CreateExtractorInputTensor(spectrogram, frames, bins);
+        var inputs = new List<NamedOnnxValue>
+        {
+            NamedOnnxValue.CreateFromTensor("input", inputTensor)
+        };
+
+        using var results = session.Run(inputs);
+        float[] embedding = [.. results.First(r => r.Name == "tone_embedding").AsEnumerable<float>()];
+
+        if (embedding.Length != _config.Model.GinChannels)
+            throw new InvalidDataException(
+                $"Tone Extractor returned {embedding.Length} channels, expected {_config.Model.GinChannels}.");
+
+        return embedding;
     }
 
     private const int FingerprintHeaderLength = 16;

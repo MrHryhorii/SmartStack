@@ -95,9 +95,16 @@ public class BaseVoiceGenerator(
             Span<float> samples = reference.Buffer.AsSpan(0, reference.Length);
             _audioProcessor.NormalizeLufs(samples, openVoiceRate, _clonerConfig.ReferenceAudioTargetLufs);
 
-            var spec = _audioProcessor.GetMagnitudeSpectrogram(samples);
-            var baseFingerprint = _openVoice.ExtractToneColor(spec);
-            _openVoice.VoiceLibrary["piper_base"] = baseFingerprint;
+            var spec = _audioProcessor.GetExtractorSpectrogram(samples);
+            try
+            {
+                var baseFingerprint = _openVoice.ExtractToneColor(spec.Buffer, spec.Frames, spec.Bins);
+                _openVoice.VoiceLibrary["piper_base"] = baseFingerprint;
+            }
+            finally
+            {
+                if (spec.Buffer != null) ArrayPool<float>.Shared.Return(spec.Buffer);
+            }
         }
         finally
         {

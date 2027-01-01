@@ -170,28 +170,67 @@ public class AudioProcessor
                 "Spectrogram element count must match frames * bins.");
 
             Span<float> destination = MemoryMarshal.CreateSpan(ref spectrogram[0, 0], tensorSize);
-            var complex = new NAudio.Dsp.Complex[_fftSize];
-            int fftPower = (int)Math.Log2(_fftSize);
-            int vectorSize = Vector<float>.Count;
-
-            for (int frameIndex = 0; frameIndex < numFrames; frameIndex++)
-            {
-                ReadOnlySpan<float> frame = padded.AsSpan(frameIndex * _hopSize, _fftSize);
-                FillWindowedFrame(frame, complex, vectorSize);
-                FastFourierTransform.FFT(true, fftPower, complex);
-
-                int rowOffset = frameIndex * bins;
-                for (int bin = 0; bin < bins; bin++)
-                {
-                    destination[rowOffset + bin] = GetOpenVoiceMagnitude(complex[bin]);
-                }
-            }
+            FillExtractorSpectrogram(padded, destination, numFrames, bins);
 
             return spectrogram;
         }
         finally
         {
             ArrayPool<float>.Shared.Return(padded);
+        }
+    }
+
+    /// <summary>
+    /// Produces the extractor's contiguous [frames, bins] data without allocating a rectangular array.
+    /// The caller returns Buffer to the shared pool; an empty spectrum has no buffer.
+    /// </summary>
+    internal (float[]? Buffer, int Frames, int Bins) GetExtractorSpectrogram(ReadOnlySpan<float> samples)
+    {
+        float[]? padded = RentReflectPadded(samples, out int paddedLength);
+        if (padded == null) return (null, 0, 0);
+
+        try
+        {
+            int numFrames = GetFrameCount(paddedLength);
+            if (numFrames <= 0) return (null, 0, 0);
+
+            int bins = (_fftSize / 2) + 1;
+            int tensorSize = checked(numFrames * bins);
+            float[] spectrogram = ArrayPool<float>.Shared.Rent(tensorSize);
+            try
+            {
+                FillExtractorSpectrogram(padded, spectrogram.AsSpan(0, tensorSize), numFrames, bins);
+                return (spectrogram, numFrames, bins);
+            }
+            catch
+            {
+                ArrayPool<float>.Shared.Return(spectrogram);
+                throw;
+            }
+        }
+        finally
+        {
+            ArrayPool<float>.Shared.Return(padded);
+        }
+    }
+
+    private void FillExtractorSpectrogram(float[] padded, Span<float> destination, int numFrames, int bins)
+    {
+        var complex = new NAudio.Dsp.Complex[_fftSize];
+        int fftPower = (int)Math.Log2(_fftSize);
+        int vectorSize = Vector<float>.Count;
+
+        for (int frameIndex = 0; frameIndex < numFrames; frameIndex++)
+        {
+            ReadOnlySpan<float> frame = padded.AsSpan(frameIndex * _hopSize, _fftSize);
+            FillWindowedFrame(frame, complex, vectorSize);
+            FastFourierTransform.FFT(true, fftPower, complex);
+
+            int rowOffset = frameIndex * bins;
+            for (int bin = 0; bin < bins; bin++)
+            {
+                destination[rowOffset + bin] = GetOpenVoiceMagnitude(complex[bin]);
+            }
         }
     }
 

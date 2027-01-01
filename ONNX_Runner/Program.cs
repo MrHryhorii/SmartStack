@@ -377,22 +377,30 @@ if (piperConfig != null && piperModelPath != null && readyPiper != null && ready
                         Console.ResetColor();
                         int targetRate = toneConfig.Data.SamplingRate;
                         var normalizedAudio = audioProc.LoadAndNormalizeWav(wavPath, targetRate);
-                        float[,] spec;
+                        (float[]? Buffer, int Frames, int Bins) spec;
                         try
                         {
                             if (normalizedAudio.Length == 0) continue;
                             audioProc.NormalizeLufs(normalizedAudio.Buffer.AsSpan(0, normalizedAudio.Length), targetRate, clonerConfig.ReferenceAudioTargetLufs);
-                            spec = audioProc.GetMagnitudeSpectrogram(normalizedAudio.Buffer.AsSpan(0, normalizedAudio.Length));
+                            spec = audioProc.GetExtractorSpectrogram(normalizedAudio.Buffer.AsSpan(0, normalizedAudio.Length));
                         }
                         finally
                         {
                             // Return the reference buffer on success, empty input, or preparation failure.
                             System.Buffers.ArrayPool<float>.Shared.Return(normalizedAudio.Buffer);
                         }
-                        int frames = spec.GetLength(0);
-                        if (frames == 0) continue;
+                        if (spec.Buffer == null) continue;
 
-                        var fingerprint = openVoice.ExtractToneColor(spec);
+                        float[] fingerprint;
+                        try
+                        {
+                            fingerprint = openVoice.ExtractToneColor(spec.Buffer, spec.Frames, spec.Bins);
+                        }
+                        finally
+                        {
+                            System.Buffers.ArrayPool<float>.Shared.Return(spec.Buffer);
+                        }
+
                         openVoice.SaveVoiceFingerprint(fingerprintPath, fingerprint, clonerConfig.ReferenceAudioTargetLufs);
 
                         Console.ForegroundColor = ConsoleColor.Green;
