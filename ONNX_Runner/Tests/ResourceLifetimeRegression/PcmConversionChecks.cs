@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using NAudio.Wave;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Services.Audio.Encoding;
 
@@ -16,15 +18,80 @@ internal static class PcmConversionChecks
             check($"PCM16 conversion remains exact at length {length}, signal {kind}", () =>
             {
                 float[] input = CreateSignal(length, kind);
-                Verify(input, length + 1);
-                Verify(input, 2 * width + 1);
+                foreach (AudioFormat format in new[] { AudioFormat.Pcm, AudioFormat.Wav })
+                {
+                    Verify(input, length + 1, format);
+                    Verify(input, 2 * width + 1, format);
+                }
             });
         }
 
         check("Concurrent PCM16 conversion preserves independent output", () =>
         {
-            Parallel.For(0, 8, i => Verify(CreateSignal(22051 + i, i % 4), 480 + i));
+            Parallel.For(0, 8, i =>
+                Verify(CreateSignal(22051 + i, i % 4), 480 + i, i % 2 == 0 ? AudioFormat.Pcm : AudioFormat.Wav));
         });
+    }
+
+    internal static void RunWriterOwnership(Action<string, Action> check)
+    {
+        foreach (AudioFormat format in new[] { AudioFormat.Pcm, AudioFormat.Wav })
+        foreach (int length in new[] { 1, 17, 220, 4097, 65537 })
+        {
+            check($"{format} uses one temporary writer rental for {length} samples", () =>
+                VerifyWriterOwnership(format, length, fail: false));
+            check($"{format} returns its single writer rental on failure for {length} samples", () =>
+                VerifyWriterOwnership(format, length, fail: true));
+        }
+    }
+
+    private static void VerifyWriterOwnership(AudioFormat format, int length, bool fail)
+    {
+        using var target = new FailingSink(checked(length * 4 + 1024));
+        using var encoder = new AudioStreamManager(format, 22050, target);
+        float[] input = CreateSignal(length, 1);
+        encoder.WriteChunk(input);
+        long before = encoder.SamplesWritten;
+        target.Fail = fail;
+        using var events = new PoolEvents();
+        bool failed = false;
+        events.Begin();
+        try
+        {
+            encoder.WriteChunk(Span<float>.Empty);
+            encoder.WriteChunk(input);
+        }
+        catch (IOException) when (fail)
+        {
+            failed = true;
+        }
+        finally
+        {
+            events.End();
+            if (fail) encoder.Abort();
+        }
+
+        if (failed != fail || events.RentCount != 1 || events.Outstanding != 0)
+            throw new InvalidOperationException($"Unexpected writer leases: {events.RentCount} rents, {events.Outstanding} outstanding.");
+        if (encoder.SamplesWritten != before + (fail ? 0 : length))
+            throw new InvalidOperationException("A failed write changed the accepted sample count.");
+    }
+
+    private sealed class FailingSink(int capacity) : MemoryStream(capacity)
+    {
+        internal bool Fail { get; set; }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (Fail) throw new IOException("Injected PCM writer fault.");
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (Fail) throw new IOException("Injected PCM writer fault.");
+            base.Write(buffer);
+        }
     }
 
     private static float[] CreateSignal(int length, int kind)
@@ -46,10 +113,11 @@ internal static class PcmConversionChecks
         return values;
     }
 
-    private static void Verify(float[] input, int blockLength)
+    private static void Verify(float[] input, int blockLength, AudioFormat format)
     {
         using var target = new MemoryStream();
-        using var encoder = new AudioStreamManager(AudioFormat.Pcm, 22050, target);
+        using var encoder = new AudioStreamManager(format, 22050, target);
+        byte[] original = MemoryMarshal.AsBytes(input.AsSpan()).ToArray();
         byte[] expected = new byte[input.Length * sizeof(short)];
         for (int offset = 0; offset < input.Length; offset += blockLength)
         {
@@ -58,8 +126,17 @@ internal static class PcmConversionChecks
             ConvertReference(samples, expected.AsSpan(offset * sizeof(short), count * sizeof(short)));
             encoder.WriteChunk(samples);
         }
-        if (encoder.SamplesWritten != input.Length || !target.ToArray().AsSpan().SequenceEqual(expected))
-            throw new InvalidOperationException("PCM16 bytes or sample count changed.");
+        encoder.Dispose();
+        if (format == AudioFormat.Wav)
+        {
+            using var reference = new MemoryStream();
+            using (var writer = new WaveFileWriter(reference, new WaveFormat(22050, 16, 1)))
+                writer.Write(expected, 0, expected.Length);
+            expected = reference.ToArray();
+        }
+        if (encoder.SamplesWritten != input.Length || !target.ToArray().AsSpan().SequenceEqual(expected) ||
+            !MemoryMarshal.AsBytes(input.AsSpan()).SequenceEqual(original))
+            throw new InvalidOperationException("PCM16 bytes, source samples or sample count changed.");
     }
 
     // The historical SIMD clamp followed by scalar truncation is the compatibility oracle.

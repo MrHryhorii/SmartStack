@@ -24,6 +24,7 @@ OnnxOutputChecks.Run(Check, PiperRunner.CopyOutputAudio);
 BaseReferenceChecks.Run(Check);
 ExtractorSpectrumChecks.Run(Check);
 PcmConversionChecks.Run(Check);
+PcmConversionChecks.RunWriterOwnership(Check);
 OutputFilterChecks.Run(Check);
 foreach (AudioFormat format in new[] { AudioFormat.Pcm, AudioFormat.Wav, AudioFormat.Flac, AudioFormat.Opus, AudioFormat.Aac, AudioFormat.Mp3 })
 {

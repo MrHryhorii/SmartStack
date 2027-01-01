@@ -4,6 +4,7 @@ using ONNX_Runner.Models.Audio;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Concentus;
 using Concentus.Enums;
 
@@ -173,6 +174,25 @@ public class AudioStreamManager : IDisposable
             return;
         }
 
+        if (_audioWriter != null)
+        {
+            // Convert into the same pooled bytes that the synchronous PCM/WAV writer consumes.
+            // The span exposes only the logical samples, never the unused rental capacity.
+            int requiredBytes = checked(samples.Length * sizeof(short));
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(requiredBytes);
+            try
+            {
+                ConvertFloatToPcm16(samples, MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, requiredBytes)));
+                _audioWriter.Write(buffer, 0, requiredBytes);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+            _samplesWritten += samples.Length;
+            return;
+        }
+
         short[] shortSamples = ArrayPool<short>.Shared.Rent(samples.Length);
 
         try
@@ -192,10 +212,6 @@ public class AudioStreamManager : IDisposable
             else if (_format == AudioFormat.Flac)
             {
                 _flacEncoder!.WriteSamples(shortSamples.AsSpan(0, samples.Length));
-            }
-            else if (_audioWriter != null)
-            {
-                WritePcm16Bytes(shortSamples, samples.Length);
             }
         }
         finally
@@ -257,32 +273,6 @@ public class AudioStreamManager : IDisposable
         {
             float sample = Math.Clamp(samples[i], -1f, 1f) * 32767f;
             destination[i] = (short)sample;
-        }
-    }
-
-    /// <summary>
-    /// Writes 16-bit PCM samples to the configured output writer through
-    /// a pooled byte buffer.
-    /// </summary>
-    private void WritePcm16Bytes(short[] shortSamples, int sampleCount)
-    {
-        int requiredBytes = checked(sampleCount * sizeof(short));
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(requiredBytes);
-
-        try
-        {
-            Buffer.BlockCopy(
-                shortSamples,
-                0,
-                buffer,
-                0,
-                requiredBytes);
-
-            _audioWriter!.Write(buffer, 0, requiredBytes);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
