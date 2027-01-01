@@ -36,6 +36,7 @@ public partial class PiperRunner : IDisposable
     private readonly long? _speakerId;
 
     public bool IsUsingGPU { get; private set; }
+    internal int SampleRate => _config.Audio.SampleRate;
 
     // Represents the engine's technical concurrency limit (pool size for DirectML/WebGPU, int.MaxValue for CUDA/CPU)
     public int ConcurrencyCapacity { get; private set; }
@@ -387,7 +388,7 @@ public partial class PiperRunner : IDisposable
     public byte[] ConvertToWav(ReadOnlySpan<float> audioSamples)
     {
         using var memoryStream = new MemoryStream();
-        var waveFormat = new WaveFormat(_config.Audio.SampleRate, 16, 1);
+        var waveFormat = new WaveFormat(SampleRate, 16, 1);
 
         using (var writer = new WaveFileWriter(memoryStream, waveFormat))
         {
@@ -402,17 +403,12 @@ public partial class PiperRunner : IDisposable
                 int vectorSize = Vector<float>.Count;
                 int i = 0;
 
-                var minVec = new Vector<float>(-1f);
-                var maxVec = new Vector<float>(1f);
-                var multVec = new Vector<float>(32767f); // Multiplier for 16-bit range
-
                 for (; i <= audioSamples.Length - vectorSize; i += vectorSize)
                 {
                     var vSamples = new Vector<float>(audioSamples[i..]);
 
                     // Clamp values to [-1, 1] to prevent "clipping" artifacts (loud popping sounds)
-                    var vClamped = Vector.Max(minVec, Vector.Min(maxVec, vSamples));
-                    var vScaled = vClamped * multVec;
+                    var vScaled = ScalePcm16(vSamples);
 
                     for (int k = 0; k < vectorSize; k++)
                     {
@@ -427,8 +423,7 @@ public partial class PiperRunner : IDisposable
                 // Process the remaining samples (the "tail") that didn't fit into a SIMD vector.
                 for (; i < audioSamples.Length; i++)
                 {
-                    float sample = Math.Clamp(audioSamples[i], -1f, 1f) * 32767f;
-                    short shortSample = (short)sample;
+                    short shortSample = QuantizePcm16(audioSamples[i]);
                     buffer[i * 2] = (byte)(shortSample & 0xFF);
                     buffer[i * 2 + 1] = (byte)((shortSample >> 8) & 0xFF);
                 }
@@ -443,6 +438,40 @@ public partial class PiperRunner : IDisposable
 
         return memoryStream.ToArray();
     }
+
+    /// <summary>Applies the former PCM16 WAV roundtrip directly to valid reference samples.</summary>
+    internal static void QuantizeReferencePcm(Span<float> samples)
+    {
+        int vectorSize = Vector<float>.Count;
+        var decodeScale = new Vector<float>(1f / 32768f);
+        int i = 0;
+
+        for (; i <= samples.Length - vectorSize; i += vectorSize)
+        {
+            var scaled = ScalePcm16(new Vector<float>(samples[i..]));
+
+            // Clamped finite values fit exactly in Int16. Preserve the WAV writer's scalar
+            // conversion for any NaN lanes rather than depending on SIMD NaN conversion.
+            if (Vector.EqualsAll(scaled, scaled))
+            {
+                var quantized = Vector.ConvertToInt32(scaled);
+                (Vector.ConvertToSingle(quantized) * decodeScale).CopyTo(samples[i..]);
+                continue;
+            }
+
+            for (int lane = 0; lane < vectorSize; lane++)
+                samples[i + lane] = (short)scaled[lane] / 32768f;
+        }
+
+        for (; i < samples.Length; i++)
+            samples[i] = QuantizePcm16(samples[i]) / 32768f;
+    }
+
+    private static Vector<float> ScalePcm16(Vector<float> samples) =>
+        Vector.Max(new Vector<float>(-1f), Vector.Min(new Vector<float>(1f), samples)) * new Vector<float>(32767f);
+
+    private static short QuantizePcm16(float sample) =>
+        (short)(Math.Clamp(sample, -1f, 1f) * 32767f);
 
     /// <summary>Disposes the shared or pooled inference sessions and their concurrency gate.</summary>
     public void Dispose()

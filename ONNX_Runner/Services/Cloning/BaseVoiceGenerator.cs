@@ -1,7 +1,7 @@
 using ONNX_Runner.Services.Inference;
 using ONNX_Runner.Services.Text.Phonemization;
 using ONNX_Runner.Services.Audio;
-using NAudio.Wave;
+using System.Buffers;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
 
@@ -68,82 +68,76 @@ public class BaseVoiceGenerator(
             Console.ForegroundColor = ConsoleColor.Cyan;
         }
 
-        // 1. Phonemize the reference text and synthesize the raw audio using the loaded base Piper model.
-        string phonemes = _phonemizer.GetPhonemes(textToSpeak);
-        byte[] baseAudioBytes = _piperRunner.SynthesizeAudio(phonemes, false, true, 1.0f);
-
-        // 2. Read the generated Piper WAV into memory.
-        using var ms = new MemoryStream(baseAudioBytes);
-        using var reader = new WaveFileReader(ms);
-
-        if (reader.WaveFormat.Encoding != WaveFormatEncoding.Pcm ||
-            reader.WaveFormat.BitsPerSample != 16 ||
-            reader.WaveFormat.Channels != 1)
-        {
-            throw new InvalidDataException(
-                $"Piper base reference must be mono 16-bit PCM, got {reader.WaveFormat}.");
-        }
-
-        double referenceSeconds = reader.TotalTime.TotalSeconds;
-        Console.WriteLine($"[AUTO-BASE] Reference audio duration: {referenceSeconds:F2} s.");
-
-        if (referenceSeconds < RecommendedMinimumReferenceSeconds)
-        {
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine(
-                $"[AUTO-BASE] Reference is shorter than Tsubaki's " +
-                $"{RecommendedMinimumReferenceSeconds:F0} s quality target. " +
-                "Tone embedding may be less representative.");
-            Console.ForegroundColor = ConsoleColor.Cyan;
-        }
-
-        // 3. Convert the complete mono PCM stream to float samples.
-        var provider = reader.ToSampleProvider();
-        int sampleCapacity = checked((int)(reader.Length / sizeof(short)));
-        var samples = new float[sampleCapacity];
-        int samplesRead = 0;
-
-        while (samplesRead < samples.Length)
-        {
-            int read = provider.Read(samples.AsSpan(samplesRead));
-            if (read <= 0) break;
-
-            samplesRead += read;
-        }
-
-        if (samplesRead <= 0)
-            throw new InvalidDataException("Piper base reference contains no PCM samples.");
-
-        // 4. Resample from the actual WAV rate to the OpenVoice extractor rate.
-        // AudioResampler is the single PCM resampling implementation used by Tsubaki.
+        // Synthesize and retain the valid PCM directly instead of writing and reopening an in-memory WAV.
+        int sourceRate = _piperRunner.SampleRate;
         int openVoiceRate = _openVoice.GetTargetSamplingRate();
-        var resampler = new AudioResampler(reader.WaveFormat.SampleRate, openVoiceRate);
-        var resampled = resampler.Resample(samples, samplesRead);
+        string phonemes = _phonemizer.GetPhonemes(textToSpeak);
+        var raw = _piperRunner.SynthesizeAudioRaw(phonemes, false, true, 1.0f);
+        var reference = PrepareReferenceAudio(raw, sourceRate, openVoiceRate);
 
         try
         {
+            double referenceSeconds = (double)raw.Length / sourceRate;
+            Console.WriteLine($"[AUTO-BASE] Reference audio duration: {referenceSeconds:F2} s.");
+
+            if (referenceSeconds < RecommendedMinimumReferenceSeconds)
+            {
+                Console.ForegroundColor = ConsoleColor.Yellow;
+                Console.WriteLine(
+                    $"[AUTO-BASE] Reference is shorter than Tsubaki's " +
+                    $"{RecommendedMinimumReferenceSeconds:F0} s quality target. " +
+                    "Tone embedding may be less representative.");
+                Console.ForegroundColor = ConsoleColor.Cyan;
+            }
+
             // Match reference WAV normalization so base and target embeddings are extracted
             // under equivalent loudness conditions.
-            _audioProcessor.NormalizeLufs(
-                resampled.Buffer.AsSpan(0, resampled.Length),
-                openVoiceRate,
-                _clonerConfig.ReferenceAudioTargetLufs);
+            Span<float> samples = reference.Buffer.AsSpan(0, reference.Length);
+            _audioProcessor.NormalizeLufs(samples, openVoiceRate, _clonerConfig.ReferenceAudioTargetLufs);
 
-            // 5. Generate the magnitude spectrogram.
-            var spec = _audioProcessor.GetMagnitudeSpectrogram(
-                resampled.Buffer.AsSpan(0, resampled.Length));
-
-            // 6. Extract and cache the base Piper tone-color embedding.
+            var spec = _audioProcessor.GetMagnitudeSpectrogram(samples);
             var baseFingerprint = _openVoice.ExtractToneColor(spec);
             _openVoice.VoiceLibrary["piper_base"] = baseFingerprint;
         }
         finally
         {
-            System.Buffers.ArrayPool<float>.Shared.Return(resampled.Buffer);
+            ArrayPool<float>.Shared.Return(reference.Buffer);
         }
 
         Console.WriteLine("[AUTO-BASE] Dynamic base footprint successfully calculated and stored in memory.");
         Console.ResetColor();
+    }
+
+    /// <summary>
+    /// Consumes the rented Piper PCM, preserving the former WAV roundtrip quantization.
+    /// Returns one owned buffer at the extractor rate; the caller must return it to the shared pool.
+    /// </summary>
+    internal static (float[] Buffer, int Length) PrepareReferenceAudio(
+        (float[] Buffer, int Length) raw, int sourceRate, int targetRate)
+    {
+        bool transferred = false;
+        try
+        {
+            if (raw.Length <= 0)
+                throw new InvalidDataException("Piper base reference contains no PCM samples.");
+
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceRate);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetRate);
+            Span<float> samples = raw.Buffer.AsSpan(0, raw.Length);
+            PiperRunner.QuantizeReferencePcm(samples);
+
+            if (sourceRate == targetRate)
+            {
+                transferred = true;
+                return raw;
+            }
+
+            return new AudioResampler(sourceRate, targetRate).Resample(samples);
+        }
+        finally
+        {
+            if (!transferred) ArrayPool<float>.Shared.Return(raw.Buffer);
+        }
     }
 
     /// <summary>Chooses a reference passage by exact voice code, progressively shorter parent codes, then the fallback.</summary>
