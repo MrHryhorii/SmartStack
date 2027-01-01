@@ -25,6 +25,9 @@ internal sealed class FlacStreamEncoder : IDisposable
     private const int FrameOutputBufferSize = 16 * 1024;
     private const ulong MaxTotalSamples = 0xFFFFFFFFFUL; // 36 bits
 
+    private static readonly byte[] Crc8Table = BuildCrc8Table();
+    private static readonly ushort[] Crc16Table = BuildCrc16Table();
+
     private readonly Stream _stream;
     private readonly int _sampleRate;
     private readonly short[] _frameBuffer;
@@ -632,19 +635,10 @@ internal sealed class FlacStreamEncoder : IDisposable
     private static byte ComputeCrc8(ReadOnlySpan<byte> data)
     {
         byte crc = 0;
-
         foreach (byte value in data)
         {
-            crc ^= value;
-
-            for (int bit = 0; bit < 8; bit++)
-            {
-                crc = (byte)((crc & 0x80) != 0
-                    ? (crc << 1) ^ 0x07
-                    : crc << 1);
-            }
+            crc = Crc8Table[crc ^ value];
         }
-
         return crc;
     }
 
@@ -652,20 +646,43 @@ internal sealed class FlacStreamEncoder : IDisposable
     private static ushort ComputeCrc16(ReadOnlySpan<byte> data)
     {
         ushort crc = 0;
-
         foreach (byte value in data)
         {
-            crc ^= (ushort)(value << 8);
+            crc = (ushort)((crc << 8) ^ Crc16Table[(crc >> 8) ^ value]);
+        }
+        return crc;
+    }
 
+    /// <summary>Precomputes the eight MSB-first steps of the FLAC CRC-8 polynomial.</summary>
+    private static byte[] BuildCrc8Table()
+    {
+        var table = new byte[256];
+        for (int i = 0; i < table.Length; i++)
+        {
+            byte crc = (byte)i;
             for (int bit = 0; bit < 8; bit++)
             {
-                crc = (ushort)((crc & 0x8000) != 0
-                    ? (crc << 1) ^ 0x8005
-                    : crc << 1);
+                crc = (byte)((crc & 0x80) != 0 ? (crc << 1) ^ 0x07 : crc << 1);
             }
+            table[i] = crc;
         }
+        return table;
+    }
 
-        return crc;
+    /// <summary>Precomputes the eight MSB-first steps of the FLAC CRC-16 polynomial.</summary>
+    private static ushort[] BuildCrc16Table()
+    {
+        var table = new ushort[256];
+        for (int i = 0; i < table.Length; i++)
+        {
+            ushort crc = (ushort)(i << 8);
+            for (int bit = 0; bit < 8; bit++)
+            {
+                crc = (ushort)((crc & 0x8000) != 0 ? (crc << 1) ^ 0x8005 : crc << 1);
+            }
+            table[i] = crc;
+        }
+        return table;
     }
 
     /// <summary>Patches total samples in seekable STREAMINFO metadata while restoring the stream position.</summary>
