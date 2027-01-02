@@ -11,7 +11,6 @@ using ONNX_Runner.Services;
 using ONNX_Runner.Endpoints;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Logging.Console;
-using Microsoft.OpenApi;
 
 // Set console output encoding to UTF-8 to properly display international characters and phonemes in logs and diagnostics.
 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -69,14 +68,7 @@ using var bootstrapLoggerFactory = LoggerFactory.Create(lb =>
 var startupLog = new StartupConsoleLog(bootstrapLoggerFactory);
 
 // Add Swagger support for API documentation and easy testing
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddOpenApi(options => options.AddSchemaTransformer((schema, context, _) =>
-{
-    // The tolerant JSON converter accepts unusable values, but the preferred language type is a nullable string.
-    if (context.JsonPropertyInfo?.CustomConverter is OptionalLanguageJsonConverter)
-        schema.Type = JsonSchemaType.String | JsonSchemaType.Null;
-    return Task.CompletedTask;
-}));
+OpenApiConfiguration.AddServices(builder.Services);
 
 // Read the model directory configuration BEFORE attempting to load the model.
 // This prevents CrashLoopBackOff in Docker if the folder doesn't exist yet.
@@ -605,14 +597,7 @@ app.UseRateLimiter();
 // API ENDPOINTS
 // =================================================================
 
-app.MapPost("/v1/audio/speech", SpeechEndpoint.HandleOpenAiHttpRequest)
-   .Accepts<ONNX_Runner.Models.Requests.OpenAiSpeechRequest>("application/json")
-   .WithName("GetSpeech")
-   .RequireRateLimiting("ip_limit");
-app.MapPost("/tsbk/audio/speech", SpeechEndpoint.HandleTsubakiHttpRequest)
-   .Accepts<ONNX_Runner.Models.Requests.TsubakiSpeechRequest>("application/json")
-   .WithName("GetSpeechExtended")
-   .RequireRateLimiting("ip_limit");
+SpeechEndpoint.MapRoutes(app);
 
 var phonemizeLimiter = app.Services.GetRequiredKeyedService<ConcurrencyLimiter>(phonemizeLimiterKey);
 app.MapPost("/tsbk/audio/phonemize", PhonemizeEndpoint.HandlePhonemizeRequest)

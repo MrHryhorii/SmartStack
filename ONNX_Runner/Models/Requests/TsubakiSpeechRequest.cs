@@ -27,8 +27,9 @@ public class TsubakiSpeechRequest
     public required string Input { get; set; }
 
     /// <summary>
-    /// The voice to use. For OpenVoice cloning, this should match a saved voice fingerprint name.
-    /// If empty or "piper_base", it defaults to the base Piper voice.
+    /// Voice selector. Accepts a string ID or an object containing a string id.
+    /// A saved voice fingerprint name selects OpenVoice cloning; an omitted, empty,
+    /// or unavailable voice selection falls back to the base Piper voice.
     /// </summary>
     [JsonPropertyName("voice")]
     public string Voice { get; set; } = "piper_base";

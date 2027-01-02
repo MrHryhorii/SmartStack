@@ -14,6 +14,19 @@ namespace ONNX_Runner.Endpoints;
 /// </summary>
 public static class SpeechEndpoint
 {
+    /// <summary>Registers both speech API routes and their request contracts.</summary>
+    public static void MapRoutes(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapPost("/v1/audio/speech", HandleOpenAiHttpRequest)
+            .Accepts<OpenAiSpeechRequest>("application/json")
+            .WithName("GetSpeech")
+            .RequireRateLimiting("ip_limit");
+        endpoints.MapPost("/tsbk/audio/speech", HandleTsubakiHttpRequest)
+            .Accepts<TsubakiSpeechRequest>("application/json")
+            .WithName("GetSpeechExtended")
+            .RequireRateLimiting("ip_limit");
+    }
+
     /// <summary>Reads optional OpenAI controls tolerantly while requiring a usable input body.</summary>
     public static async Task<IResult> HandleOpenAiHttpRequest(HttpContext context,
         SpeechSynthesisService synthesisService, ResponseFormatDefaults responseFormats,

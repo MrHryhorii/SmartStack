@@ -7,6 +7,7 @@ var run = new TestRun();
 ConfigurationChecks.Run(run);
 RequestAdapterChecks.Run(run.Check);
 await DiscoveryRouteChecks.Run(run);
+await OpenApiSchemaChecks.Run(run);
 await StreamingJsonChecks.Run(run);
 await ResponseFormatChecks.Run(run);
 await GraphemeRequestChecks.Run(run);
