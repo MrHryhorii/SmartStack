@@ -647,15 +647,7 @@ app.MapGet("/tsbk/server/status", InfoEndpoints.GetServerStatus)
    .WithName("GetServerStatus")
    .RequireRateLimiting("ip_limit");
 //.AddEndpointFilter<LocalHostOnlyFilter>();
-// Endpoints to imitate OpenAI's model listing for better compatibility with existing tools and dashboards that expect this format.
-app.MapGet("/v1/models", InfoEndpoints.GetModels)
-   .WithName("GetModels")
-   .RequireRateLimiting("ip_limit");
-app.MapGet("/v1/models/{id}", InfoEndpoints.GetModelById)
-   .WithName("GetModelById")
-   .RequireRateLimiting("ip_limit");
-app.MapGet("/v1/health", InfoEndpoints.GetHealth)
-   .WithName("GetV1Health");
+InfoEndpoints.MapCompatibilityRoutes(app);
 // =================================================================
 // PIPELINE WARM-UP & AUTO-OPEN BROWSER
 // =================================================================

@@ -1,0 +1,155 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using ONNX_Runner.Endpoints;
+using ONNX_Runner.Services.Infrastructure;
+using static TestRun;
+
+internal static class DiscoveryRouteChecks
+{
+    internal static async Task Run(TestRun run)
+    {
+        const int permitLimit = 4;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton(NativeAudioDependencies.Detect());
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("ip_limit", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = TimeSpan.FromMinutes(10),
+                    QueueLimit = 0
+                }));
+        });
+        await using var app = builder.Build();
+
+        // Dispatch through routing and rate limiting in memory without opening a socket
+        // or initializing inference models.
+        var pipeline = new ApplicationBuilder(app.Services);
+        pipeline.UseRouting();
+        pipeline.UseRateLimiter();
+        IEndpointRouteBuilder? routeBuilder = null;
+        pipeline.UseEndpoints(routes =>
+        {
+            InfoEndpoints.MapCompatibilityRoutes(routes);
+            routeBuilder = routes;
+        });
+        RequestDelegate dispatch = pipeline.Build();
+        RouteEndpoint[] endpoints = routeBuilder!.DataSources.SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>().ToArray();
+
+        var expectedRoutes = new (string Path, string Name, string? Policy)[]
+        {
+            ("/v1/models", "GetModels", "ip_limit"),
+            ("/v1/models/{id}", "GetModelById", "ip_limit"),
+            ("/v1/health", "GetV1Health", null),
+            ("/tsbk/models", "GetTsubakiModels", "ip_limit"),
+            ("/tsbk/models/{id}", "GetTsubakiModelById", "ip_limit"),
+            ("/tsbk/health", "GetTsubakiHealth", null)
+        };
+        run.Check("Discovery routes are registered exactly once", () =>
+            Require(endpoints.Length == expectedRoutes.Length, "Unexpected or duplicate compatibility routes."));
+        foreach (var (path, name, policy) in expectedRoutes)
+        {
+            run.Check("Discovery route metadata: " + path, () =>
+            {
+                RouteEndpoint endpoint = endpoints.Single(route => route.RoutePattern.RawText == path);
+                Require(endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name,
+                    "Endpoint name changed or is not unique.");
+                Require(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.SequenceEqual(["GET"]) == true,
+                    "Discovery route must support GET.");
+                Require(endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == policy,
+                    "Unexpected rate limit policy.");
+            });
+        }
+
+        async Task<(int Status, string? ContentType, string Body)> Get(string path, int client)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            await using var body = new MemoryStream();
+            var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            context.Connection.RemoteIpAddress = IPAddress.Parse($"192.0.2.{client}");
+            context.Request.Method = HttpMethods.Get;
+            context.Request.Path = path;
+            context.Response.Body = body;
+            await dispatch(context);
+            return (context.Response.StatusCode, context.Response.ContentType, Encoding.UTF8.GetString(body.ToArray()));
+        }
+
+        await run.CheckAsync("Model listing is identical under both API base URLs", async () =>
+        {
+            var standard = await Get("/v1/models", 1);
+            var extended = await Get("/tsbk/models", 1);
+            Require(standard == extended && standard.Status == 200 &&
+                standard.ContentType?.StartsWith("application/json", StringComparison.Ordinal) == true,
+                "Model listing differs between API prefixes.");
+            using var json = JsonDocument.Parse(standard.Body);
+            JsonElement root = json.RootElement;
+            Require(root.GetProperty("object").GetString() == "list", "Wrong model list object.");
+            JsonElement models = root.GetProperty("data");
+            Require(models.GetArrayLength() == 1 &&
+                models[0].GetProperty("id").GetString() == "tts-1" &&
+                models[0].GetProperty("object").GetString() == "model",
+                "The advertised model changed.");
+        });
+        await run.CheckAsync("Known model details are identical under both API base URLs", async () =>
+        {
+            var standard = await Get("/v1/models/tts-1", 2);
+            var extended = await Get("/tsbk/models/tts-1", 2);
+            Require(standard == extended && standard.Status == 200, "Model details differ between API prefixes.");
+            using var details = JsonDocument.Parse(standard.Body);
+            var listing = await Get("/tsbk/models", 2);
+            using var models = JsonDocument.Parse(listing.Body);
+            Require(JsonElement.DeepEquals(details.RootElement, models.RootElement.GetProperty("data")[0]),
+                "Model details differ from the listing.");
+        });
+        foreach (string id in new[] { "unknown", "TTS-1", "tts-2" })
+        {
+            await run.CheckAsync("Unknown model is rejected under both API prefixes: " + id, async () =>
+            {
+                var standard = await Get("/v1/models/" + id, 3);
+                var extended = await Get("/tsbk/models/" + id, 4);
+                Require(standard == extended && standard.Status == 404, "Unknown model handling changed.");
+            });
+        }
+        await run.CheckAsync("Both health routes retain liveness and readiness semantics without a model", async () =>
+        {
+            var standard = await Get("/v1/health", 5);
+            var extended = await Get("/tsbk/health", 5);
+            Require(standard.Status == 200 && extended.Status == 200 &&
+                standard.ContentType == extended.ContentType, "Health response status or content type differs.");
+            using var standardJson = JsonDocument.Parse(standard.Body);
+            using var extendedJson = JsonDocument.Parse(extended.Body);
+            foreach (var json in new[] { standardJson.RootElement, extendedJson.RootElement })
+            {
+                Require(json.GetProperty("status").GetString() == "ok" &&
+                    !json.GetProperty("synthesisReady").GetBoolean(), "Liveness was confused with synthesis readiness.");
+                Require(json.GetProperty("timestamp").TryGetDateTimeOffset(out _), "Missing health timestamp.");
+            }
+            foreach (string property in new[] { "status", "service", "version", "synthesisReady" })
+                Require(JsonElement.DeepEquals(standardJson.RootElement.GetProperty(property),
+                    extendedJson.RootElement.GetProperty(property)), "Health property differs: " + property);
+        });
+        await run.CheckAsync("Discovery routes share the same per-IP rate limit across prefixes and model IDs", async () =>
+        {
+            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1" })
+                Require((await Get(path, 6)).Status == 200, "Discovery request was rejected before the shared limit.");
+            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1" })
+                Require((await Get(path, 6)).Status == 429, "A route bypassed the shared limit.");
+            foreach (string path in new[] { "/v1/health", "/tsbk/health" })
+                Require((await Get(path, 6)).Status == 200, "A saturated discovery quota blocked health probes.");
+            Require((await Get("/tsbk/models", 7)).Status == 200, "Another client inherited the saturated IP quota.");
+        });
+    }
+}

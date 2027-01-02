@@ -34,6 +34,27 @@ public class LocalHostOnlyFilter : IEndpointFilter
 public static class InfoEndpoints
 {
     private static readonly string[] SupportedStreamFormats = ["audio", "sse"];
+
+    /// <summary>
+    /// Exposes the same model discovery and health contracts under both speech API prefixes.
+    /// </summary>
+    public static void MapCompatibilityRoutes(IEndpointRouteBuilder endpoints)
+    {
+        MapModelDiscovery(endpoints.MapGroup("/v1"), "GetModels", "GetModelById");
+        MapModelDiscovery(endpoints.MapGroup("/tsbk"), "GetTsubakiModels", "GetTsubakiModelById");
+
+        // Health probes remain exempt from rate limiting.
+        endpoints.MapGet("/v1/health", GetHealth).WithName("GetV1Health");
+        endpoints.MapGet("/tsbk/health", GetHealth).WithName("GetTsubakiHealth");
+    }
+
+    private static void MapModelDiscovery(RouteGroupBuilder group, string listName, string detailName)
+    {
+        group.RequireRateLimiting("ip_limit");
+        group.MapGet("/models", GetModels).WithName(listName);
+        group.MapGet("/models/{id}", GetModelById).WithName(detailName);
+    }
+
     /// <summary>
     /// Returns voices usable by the initialized synthesis pipeline.
     /// Voice fingerprints are loaded at startup; adding one requires a restart.
