@@ -25,7 +25,8 @@ internal sealed class AacStreamEncoder : IDisposable
     private const int AdtsHeaderBytes = 7;
     private const int MaxQuantizedMagnitude = 8191;
     private const int MaxRawDataBits = 6144;
-    private const int OutputBufferBytes = 16 * 1024;
+    // ADTS stores the complete frame length, including its header, in 13 bits.
+    private const int MaxAdtsFrameBytes = 0x1FFF;
     private const double QuantizerOffset = 0.4054;
     private const double PcmScale = 32768.0;
 
@@ -105,7 +106,7 @@ internal sealed class AacStreamEncoder : IDisposable
         _pow34 = ArrayPool<double>.Shared.Rent(FrameSamples);
         _quantized = ArrayPool<short>.Shared.Rent(FrameSamples);
         _bandCodebooks = ArrayPool<byte>.Shared.Rent(_scalefactorBands.Length - 1);
-        _outputBuffer = ArrayPool<byte>.Shared.Rent(OutputBufferBytes);
+        _outputBuffer = ArrayPool<byte>.Shared.Rent(MaxAdtsFrameBytes);
 
         _previousSamples.AsSpan(0, FrameSamples).Clear();
         _currentSamples.AsSpan(0, FrameSamples).Clear();
@@ -186,7 +187,7 @@ internal sealed class AacStreamEncoder : IDisposable
 
         int frameLength = writer.AlignToByte();
 
-        if (frameLength > 0x1FFF)
+        if (frameLength > MaxAdtsFrameBytes)
         {
             throw new InvalidOperationException(
                 $"AAC ADTS frame exceeded the 13-bit frame length limit: {frameLength} bytes.");
