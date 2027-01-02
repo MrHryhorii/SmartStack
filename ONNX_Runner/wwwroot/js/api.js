@@ -1,15 +1,20 @@
 // Uses same-origin Tsubaki routes so the dashboard follows the server host and port.
 const BASE_URL = '/tsbk/audio';
 
-// Fetches available voice IDs, falling back to the base Piper voice on failure.
+// Fetches available voice descriptors, falling back to the base Piper voice on failure.
 export async function getVoices() {
     try {
         const res = await fetch(`${BASE_URL}/voices`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.json();
+        const data = await res.json();
+        if (!Array.isArray(data?.voices) || !data.voices.every(voice =>
+            typeof voice?.id === 'string' && typeof voice?.name === 'string')) {
+            throw new Error('Invalid voice catalog');
+        }
+        return data;
     } catch (e) {
         console.error('API Error (Voices):', e);
-        return { voices: ["piper_base"] };
+        return { voices: [{ id: "piper_base", name: "piper_base" }] };
     }
 }
 

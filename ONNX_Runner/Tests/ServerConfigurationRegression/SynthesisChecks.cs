@@ -77,7 +77,8 @@ internal static class SynthesisChecks
                 status.GetProperty("status").GetString() == "ready" &&
                 !status.GetProperty("voiceCloning").GetProperty("available").GetBoolean() &&
                 status.GetProperty("language").GetProperty("detectionMode").GetString() == "disabled" &&
-                voices.GetProperty("voices").EnumerateArray().Select(item => item.GetString()).SequenceEqual(["piper_base"]),
+                voices.GetProperty("voices").EnumerateArray().Select(item => item.GetProperty("id").GetString()).SequenceEqual(["piper_base"]) &&
+                voices.GetProperty("voices")[0].GetProperty("name").GetString() == "piper_base",
                 "Initialized pipeline capabilities were misreported.");
             return Task.CompletedTask;
         });

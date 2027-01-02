@@ -22,7 +22,8 @@ $failures = 0
 
 try {
     # Test the requested voice, or Piper and the first available clone in separate batches.
-    $available = ($client.GetStringAsync("$base/tsbk/audio/voices").GetAwaiter().GetResult() | ConvertFrom-Json).voices
+    $catalog = $client.GetStringAsync("$base/tsbk/audio/voices").GetAwaiter().GetResult() | ConvertFrom-Json
+    $available = @($catalog.voices | ForEach-Object { $_.id })
     if ($Voice -and $available -notcontains $Voice) { throw "Voice is not available: $Voice" }
     $voices = @('piper_base')
     if ($Voice) { $voices = @($Voice) }

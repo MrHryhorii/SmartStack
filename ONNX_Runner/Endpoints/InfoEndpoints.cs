@@ -6,6 +6,8 @@ using System.Net;
 using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Models.Inference;
+using ONNX_Runner.Models.Responses;
+using Microsoft.AspNetCore.Http.HttpResults;
 using ONNX_Runner.Services;
 
 namespace ONNX_Runner.Endpoints;
@@ -36,30 +38,31 @@ public static class InfoEndpoints
     private static readonly string[] SupportedStreamFormats = ["audio", "sse"];
 
     /// <summary>
-    /// Exposes the same model discovery and health contracts under both speech API prefixes.
+    /// Exposes the same discovery and health contracts under both speech API prefixes.
     /// </summary>
     public static void MapCompatibilityRoutes(IEndpointRouteBuilder endpoints)
     {
-        MapModelDiscovery(endpoints.MapGroup("/v1"), "GetModels", "GetModelById");
-        MapModelDiscovery(endpoints.MapGroup("/tsbk"), "GetTsubakiModels", "GetTsubakiModelById");
+        MapDiscovery(endpoints.MapGroup("/v1"), "GetModels", "GetModelById", "GetV1Voices");
+        MapDiscovery(endpoints.MapGroup("/tsbk"), "GetTsubakiModels", "GetTsubakiModelById", "GetVoices");
 
         // Health probes remain exempt from rate limiting.
         endpoints.MapGet("/v1/health", GetHealth).WithName("GetV1Health");
         endpoints.MapGet("/tsbk/health", GetHealth).WithName("GetTsubakiHealth");
     }
 
-    private static void MapModelDiscovery(RouteGroupBuilder group, string listName, string detailName)
+    private static void MapDiscovery(RouteGroupBuilder group, string listName, string detailName, string voicesName)
     {
         group.RequireRateLimiting("ip_limit");
         group.MapGet("/models", GetModels).WithName(listName);
         group.MapGet("/models/{id}", GetModelById).WithName(detailName);
+        group.MapGet("/audio/voices", GetVoices).WithName(voicesName);
     }
 
     /// <summary>
     /// Returns voices usable by the initialized synthesis pipeline.
     /// Voice fingerprints are loaded at startup; adding one requires a restart.
     /// </summary>
-    public static IResult GetVoices(
+    public static Ok<VoiceCatalogResponse> GetVoices(
         ClonerSettings cloner,
         NativeAudioDependencies nativeAudioDependencies,
         IServiceProvider services)
@@ -67,19 +70,26 @@ public static class InfoEndpoints
         bool synthesisReady = IsSynthesisReady(services, nativeAudioDependencies);
         var openVoice = services.GetService<OpenVoiceRunner>();
         bool cloningAvailable = IsCloningAvailable(services, cloner, openVoice, synthesisReady);
-        return Results.Ok(new { voices = GetAvailableVoiceNames(synthesisReady, cloningAvailable, openVoice) });
+        return TypedResults.Ok(CreateVoiceCatalog(synthesisReady, cloningAvailable, openVoice?.VoiceLibrary.Keys));
     }
+    private static VoiceCatalogResponse CreateVoiceCatalog(
+        bool synthesisReady, bool cloningAvailable, IEnumerable<string>? loadedVoiceNames)
+    {
+        return new VoiceCatalogResponse(GetAvailableVoiceNames(synthesisReady, cloningAvailable, loadedVoiceNames)
+            .Select(id => new ResourceDescriptor(id, id)).ToArray());
+    }
+
     /// <summary>
     /// Shared by voice discovery and server status; unreadable or disabled fingerprints
     /// must not be advertised as usable voices.
     /// </summary>
     private static IReadOnlyList<string> GetAvailableVoiceNames(
-        bool synthesisReady, bool cloningAvailable, OpenVoiceRunner? openVoice)
+        bool synthesisReady, bool cloningAvailable, IEnumerable<string>? loadedVoiceNames)
     {
         if (!synthesisReady) return Array.Empty<string>();
-        if (!cloningAvailable || openVoice == null) return ["piper_base"];
+        if (!cloningAvailable || loadedVoiceNames == null) return ["piper_base"];
 
-        return openVoice.VoiceLibrary.Keys.Append("piper_base")
+        return loadedVoiceNames.Append("piper_base")
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name).ToArray();
     }
 
@@ -294,7 +304,7 @@ public static class InfoEndpoints
                     queueLimit = rateLimit.QueueLimit
                 }
             },
-            availableVoices = GetAvailableVoiceNames(synthesisReady, cloningAvailable, openVoice)
+            availableVoices = GetAvailableVoiceNames(synthesisReady, cloningAvailable, openVoice?.VoiceLibrary.Keys)
         });
     }
     /// <summary>

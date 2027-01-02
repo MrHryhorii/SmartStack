@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ONNX_Runner.Endpoints;
+using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Services;
 using ONNX_Runner.Services.Infrastructure;
 using static TestRun;
@@ -21,6 +22,9 @@ internal static class OpenApiSchemaChecks
             throw new InvalidOperationException("Schema generation must not initialize synthesis."));
         builder.Services.AddSingleton<ResponseFormatDefaults>(_ =>
             throw new InvalidOperationException("Schema generation must not initialize audio defaults."));
+        builder.Services.AddSingleton(new ClonerSettings());
+        builder.Services.AddSingleton<NativeAudioDependencies>(_ =>
+            throw new InvalidOperationException("Schema generation must not initialize native audio."));
         await using var app = builder.Build();
 
         // Generate the real OpenAPI document without opening sockets or loading models.
@@ -30,6 +34,7 @@ internal static class OpenApiSchemaChecks
         pipeline.UseEndpoints(routes =>
         {
             SpeechEndpoint.MapRoutes(routes);
+            InfoEndpoints.MapCompatibilityRoutes(routes);
             routes.MapOpenApi();
             routeBuilder = routes;
         });
@@ -121,6 +126,34 @@ internal static class OpenApiSchemaChecks
             JsonElement extended = RequestSchema(routes[1].Path).GetProperty("properties").GetProperty("voice");
             Require(JsonElement.DeepEquals(standard, extended), "Voice schemas differ between the speech endpoints.");
             run.Evidence.Add(new { OpenApiVoiceSchema = standard.Clone() });
+        });
+        run.Check("Both OpenAPI voice discovery routes advertise object descriptors", () =>
+        {
+            JsonElement Resolve(JsonElement schema)
+            {
+                if (!schema.TryGetProperty("$ref", out JsonElement reference)) return schema;
+
+                const string prefix = "#/components/schemas/";
+                string? name = reference.GetString();
+                Require(name?.StartsWith(prefix, StringComparison.Ordinal) == true, "Unexpected response schema reference.");
+                return root.GetProperty("components").GetProperty("schemas").GetProperty(name![prefix.Length..]);
+            }
+
+            JsonElement Catalog(string path) => Resolve(root.GetProperty("paths").GetProperty(path).GetProperty("get")
+                .GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema"));
+
+            JsonElement standard = Catalog("/v1/audio/voices");
+            JsonElement extended = Catalog("/tsbk/audio/voices");
+            Require(JsonElement.DeepEquals(standard, extended), "Voice catalogs advertise different schemas.");
+            JsonElement voices = standard.GetProperty("properties").GetProperty("voices");
+            Require(voices.GetProperty("type").GetString() == "array", "Voice catalog is not an array.");
+            JsonElement descriptor = Resolve(voices.GetProperty("items"));
+            JsonElement properties = descriptor.GetProperty("properties");
+            Require(properties.EnumerateObject().Select(property => property.Name).Order().SequenceEqual(["id", "name"]) &&
+                properties.GetProperty("id").GetProperty("type").GetString() == "string" &&
+                properties.GetProperty("name").GetProperty("type").GetString() == "string",
+                "The advertised voice ID and name are not strings.");
+            run.Evidence.Add(new { OpenApiVoiceCatalogSchema = standard.Clone(), DescriptorSchema = descriptor.Clone() });
         });
         run.Check("OpenAPI preserves the optional language schema", () =>
         {

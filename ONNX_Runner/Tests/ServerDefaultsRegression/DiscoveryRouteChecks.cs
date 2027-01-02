@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ONNX_Runner.Endpoints;
+using ONNX_Runner.Models.Configuration;
+using ONNX_Runner.Models.Responses;
+using System.Reflection;
 using ONNX_Runner.Services.Infrastructure;
 using static TestRun;
 
@@ -20,6 +23,7 @@ internal static class DiscoveryRouteChecks
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(NativeAudioDependencies.Detect());
+        builder.Services.AddSingleton(new ClonerSettings());
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -54,9 +58,11 @@ internal static class DiscoveryRouteChecks
             ("/v1/models", "GetModels", "ip_limit"),
             ("/v1/models/{id}", "GetModelById", "ip_limit"),
             ("/v1/health", "GetV1Health", null),
+            ("/v1/audio/voices", "GetV1Voices", "ip_limit"),
             ("/tsbk/models", "GetTsubakiModels", "ip_limit"),
             ("/tsbk/models/{id}", "GetTsubakiModelById", "ip_limit"),
-            ("/tsbk/health", "GetTsubakiHealth", null)
+            ("/tsbk/health", "GetTsubakiHealth", null),
+            ("/tsbk/audio/voices", "GetVoices", "ip_limit")
         };
         run.Check("Discovery routes are registered exactly once", () =>
             Require(endpoints.Length == expectedRoutes.Length, "Unexpected or duplicate compatibility routes."));
@@ -141,11 +147,48 @@ internal static class DiscoveryRouteChecks
                 Require(JsonElement.DeepEquals(standardJson.RootElement.GetProperty(property),
                     extendedJson.RootElement.GetProperty(property)), "Health property differs: " + property);
         });
-        await run.CheckAsync("Discovery routes share the same per-IP rate limit across prefixes and model IDs", async () =>
+        await run.CheckAsync("Both voice routes return the same empty catalog when synthesis is unavailable", async () =>
         {
-            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1" })
+            var standard = await Get("/v1/audio/voices", 8);
+            var extended = await Get("/tsbk/audio/voices", 8);
+            Require(standard == extended && standard.Status == 200 &&
+                standard.ContentType?.StartsWith("application/json", StringComparison.Ordinal) == true,
+                "The two voice discovery routes differ.");
+            using var json = JsonDocument.Parse(standard.Body);
+            Require(json.RootElement.GetProperty("voices").GetArrayLength() == 0, "A degraded server advertised phantom voices.");
+        });
+
+        // Exercise the production catalog builder without loading native inference sessions.
+        var createCatalog = typeof(InfoEndpoints).GetMethod("CreateVoiceCatalog", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<bool, bool, IEnumerable<string>?, VoiceCatalogResponse>>();
+        var catalogCases = new (string Name, bool Ready, bool Cloning, string[]? Loaded, string[] Expected)[]
+        {
+            ("degraded", false, false, ["healthy"], []),
+            ("base only", true, false, ["healthy", "piper_base"], ["piper_base"]),
+            ("cloning unavailable", true, true, null, ["piper_base"]),
+            ("cloning available", true, true, ["piper_base", "healthy", "alloy"], ["alloy", "healthy", "piper_base"]),
+            ("duplicate IDs", true, true, ["piper_base", "alloy", "ALLOY", "healthy"], ["alloy", "healthy", "piper_base"])
+        };
+        foreach (var item in catalogCases)
+        {
+            run.Check("Voice catalog preserves availability and stable IDs: " + item.Name, () =>
+            {
+                VoiceCatalogResponse catalog = createCatalog(item.Ready, item.Cloning, item.Loaded);
+                Require(catalog.Voices.Select(voice => voice.Id).SequenceEqual(item.Expected),
+                    "Available voice IDs or ordering changed.");
+                JsonElement payload = JsonSerializer.SerializeToElement(catalog);
+                foreach (JsonElement voice in payload.GetProperty("voices").EnumerateArray())
+                    Require(voice.GetProperty("id").GetString() == voice.GetProperty("name").GetString() &&
+                        voice.EnumerateObject().Count() == 2, "Voice descriptors must expose only ID and display name.");
+                run.Evidence.Add(new { VoiceCatalogCase = item.Name, Payload = payload });
+            });
+        }
+
+        await run.CheckAsync("Discovery routes share the same per-IP rate limit across prefixes and resources", async () =>
+        {
+            foreach (string path in new[] { "/v1/models", "/tsbk/audio/voices", "/v1/audio/voices", "/tsbk/models/tts-1" })
                 Require((await Get(path, 6)).Status == 200, "Discovery request was rejected before the shared limit.");
-            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1" })
+            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1", "/v1/audio/voices", "/tsbk/audio/voices" })
                 Require((await Get(path, 6)).Status == 429, "A route bypassed the shared limit.");
             foreach (string path in new[] { "/v1/health", "/tsbk/health" })
                 Require((await Get(path, 6)).Status == 200, "A saturated discovery quota blocked health probes.");

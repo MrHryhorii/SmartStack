@@ -182,7 +182,8 @@
             </div>
             <div class="form-group" style="flex: 1;">
                 <label for="voice">Voice:</label>
-                <input type="text" id="voice" value="piper_base">
+                <input type="text" id="voice" value="piper_base" list="voiceOptions">
+                <datalist id="voiceOptions"></datalist>
             </div>
         </div>
 
@@ -248,6 +249,38 @@
         const logBox = document.getElementById('logs');
         const player = document.getElementById('player');
         const btn = document.getElementById('generateBtn');
+
+        let voiceCatalogRequest = 0;
+
+        // Suggest voices from the selected API prefix without restricting manual input.
+        async function loadVoiceCatalog() {
+            const request = ++voiceCatalogRequest;
+            const options = document.getElementById('voiceOptions');
+            options.replaceChildren();
+            try {
+                const url = new URL(document.getElementById('endpoint').value.trim());
+                if (!/\/audio\/speech\/?$/.test(url.pathname)) return;
+                url.pathname = url.pathname.replace(/\/speech\/?$/, '/voices');
+                url.search = '';
+                url.hash = '';
+                const response = await fetch(url);
+                if (!response.ok) return;
+                const { voices } = await response.json();
+                if (request !== voiceCatalogRequest || !Array.isArray(voices)) return;
+                options.replaceChildren(...voices.filter(voice =>
+                    typeof voice?.id === 'string' && typeof voice?.name === 'string').map(voice => {
+                    const option = document.createElement('option');
+                    option.value = voice.id;
+                    option.label = voice.name;
+                    return option;
+                }));
+            } catch {
+                // The manual voice field remains usable if discovery is unavailable.
+            }
+        }
+
+        document.getElementById('endpoint').addEventListener('change', loadVoiceCatalog);
+        loadVoiceCatalog();
 
         // Appends a timestamped message to the demo log and keeps the latest entry visible.
         function log(message) {

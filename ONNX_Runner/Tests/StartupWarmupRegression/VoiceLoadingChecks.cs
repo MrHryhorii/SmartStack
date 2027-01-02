@@ -266,7 +266,13 @@ internal static class VoiceLoadingChecks
                 bool cloningAvailable = status.GetProperty("voiceCloning").GetProperty("available").GetBoolean();
                 string[] voices = status.GetProperty("availableVoices").Deserialize<string[]>()!;
                 JsonElement discovery = await host.Client.GetFromJsonAsync<JsonElement>("/tsbk/audio/voices");
-                string[] discoveredVoices = discovery.GetProperty("voices").Deserialize<string[]>()!;
+                JsonElement standardDiscovery = await host.Client.GetFromJsonAsync<JsonElement>("/v1/audio/voices");
+                Checks.Require(JsonElement.DeepEquals(discovery, standardDiscovery), "Voice discovery differs between API prefixes.");
+                string[] discoveredVoices = discovery.GetProperty("voices").EnumerateArray()
+                    .Select(voice => voice.GetProperty("id").GetString()!).ToArray();
+                Checks.Require(discovery.GetProperty("voices").EnumerateArray().All(voice =>
+                    voice.GetProperty("name").GetString() == voice.GetProperty("id").GetString()),
+                    "The voice catalog lost the actual voice display name.");
                 using var baseSpeech = await Speak("piper_base");
                 using var namedSpeech = await Speak("healthy");
                 byte[] baseWav = await baseSpeech.Content.ReadAsByteArrayAsync();

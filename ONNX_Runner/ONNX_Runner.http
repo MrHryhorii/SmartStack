@@ -15,6 +15,11 @@ Accept: application/json
 
 ###
 
+GET {{ONNX_Runner_HostAddress}}/v1/audio/voices
+Accept: application/json
+
+###
+
 POST {{ONNX_Runner_HostAddress}}/tsbk/audio/speech
 Content-Type: application/json
 

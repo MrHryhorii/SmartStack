@@ -610,11 +610,6 @@ app.MapGet("/health", InfoEndpoints.GetHealth)
 // frequent access; a 429 on a health check could wrongly mark a healthy instance as down.
 // With limited access for security,
 // these endpoints are designed for local dashboard integration and should not be exposed publicly.
-app.MapGet("/tsbk/audio/voices", InfoEndpoints.GetVoices)
-   .WithName("GetVoices")
-   .RequireRateLimiting("ip_limit");
-//.AddEndpointFilter<LocalHostOnlyFilter>();
-
 app.MapGet("/tsbk/audio/effects", InfoEndpoints.GetEffects)
    .WithName("GetEffects")
    .RequireRateLimiting("ip_limit");
