@@ -167,6 +167,14 @@ internal static class OpenApiSchemaChecks
             JsonElement descriptor = CheckDescriptorSchema(standard, "voices");
             run.Evidence.Add(new { OpenApiVoiceCatalogSchema = standard.Clone(), DescriptorSchema = descriptor.Clone() });
         });
+        run.Check("Both OpenAPI audio model discovery routes advertise object descriptors", () =>
+        {
+            JsonElement standard = Catalog("/v1/audio/models");
+            JsonElement extended = Catalog("/tsbk/audio/models");
+            Require(JsonElement.DeepEquals(standard, extended), "Audio model catalogs advertise different schemas.");
+            JsonElement descriptor = CheckDescriptorSchema(standard, "models");
+            run.Evidence.Add(new { OpenApiAudioModelCatalogSchema = standard.Clone(), DescriptorSchema = descriptor.Clone() });
+        });
         foreach (string key in new[] { "effects", "equalizers", "environments" })
         {
             run.Check("OpenAPI advertises descriptor objects for Tsubaki catalog: " + key, () =>

@@ -35,6 +35,7 @@ public class LocalHostOnlyFilter : IEndpointFilter
 /// </summary>
 public static class InfoEndpoints
 {
+    private const string TtsModelId = "tts-1";
     private static readonly string[] SupportedStreamFormats = ["audio", "sse"];
 
     // Static catalogs are immutable and can be reused by concurrent requests.
@@ -44,26 +45,29 @@ public static class InfoEndpoints
         Array.AsReadOnly(AudioEqualizerProfiles.Ids.Select(id => new ResourceDescriptor(id, GetEqualizerDisplayName(id))).ToArray()));
     private static readonly EnvironmentCatalogResponse Environments = new(
         Array.AsReadOnly(Enum.GetNames<SpatialEnvironment>().Select(id => new ResourceDescriptor(id, id)).ToArray()));
+    private static readonly AudioModelCatalogResponse AudioModels = new(
+        Array.AsReadOnly<ResourceDescriptor>([new(TtsModelId, TtsModelId)]));
 
     /// <summary>
     /// Exposes the same discovery and health contracts under both speech API prefixes.
     /// </summary>
     public static void MapCompatibilityRoutes(IEndpointRouteBuilder endpoints)
     {
-        MapDiscovery(endpoints.MapGroup("/v1"), "GetModels", "GetModelById", "GetV1Voices");
-        MapDiscovery(endpoints.MapGroup("/tsbk"), "GetTsubakiModels", "GetTsubakiModelById", "GetVoices");
+        MapDiscovery(endpoints.MapGroup("/v1"), "GetModels", "GetModelById", "GetV1Voices", "GetV1AudioModels");
+        MapDiscovery(endpoints.MapGroup("/tsbk"), "GetTsubakiModels", "GetTsubakiModelById", "GetVoices", "GetTsubakiAudioModels");
 
         // Health probes remain exempt from rate limiting.
         endpoints.MapGet("/v1/health", GetHealth).WithName("GetV1Health");
         endpoints.MapGet("/tsbk/health", GetHealth).WithName("GetTsubakiHealth");
     }
 
-    private static void MapDiscovery(RouteGroupBuilder group, string listName, string detailName, string voicesName)
+    private static void MapDiscovery(RouteGroupBuilder group, string listName, string detailName, string voicesName, string audioModelsName)
     {
         group.RequireRateLimiting("ip_limit");
         group.MapGet("/models", GetModels).WithName(listName);
         group.MapGet("/models/{id}", GetModelById).WithName(detailName);
         group.MapGet("/audio/voices", GetVoices).WithName(voicesName);
+        group.MapGet("/audio/models", GetAudioModels).WithName(audioModelsName);
     }
 
     /// <summary>Registers Tsubaki-specific audio catalogs without extending the standard API.</summary>
@@ -152,6 +156,9 @@ public static class InfoEndpoints
         "telephony-class-application" => "Telephone Line",
         _ => id
     };
+    /// <summary>Lists the logical TTS model in the audio-specific discovery format used by compatible clients.</summary>
+    public static Ok<AudioModelCatalogResponse> GetAudioModels() => TypedResults.Ok(AudioModels);
+
     /// <summary>
     /// Simulates an OpenAI-style models endpoint for compatibility with clients that expect to query available TTS models.
     /// </summary>
@@ -166,7 +173,7 @@ public static class InfoEndpoints
                 // we return a single "model" in the list for compatibility
                 // with clients that expect to query available models.
                 new {
-                    id = "tts-1",
+                    id = TtsModelId,
                     @object = "model",
                     created = 1699043956,
                     owned_by = "system"
@@ -180,13 +187,13 @@ public static class InfoEndpoints
     /// <param name="id"></param>
     public static IResult GetModelById(string id)
     {
-        if (id != "tts-1")
+        if (id != TtsModelId)
         {
             return Results.NotFound();
         }
         return Results.Ok(new
         {
-            id = "tts-1",
+            id = TtsModelId,
             @object = "model",
             created = 1699043956,
             owned_by = "system"

@@ -62,10 +62,12 @@ internal static class DiscoveryRouteChecks
             ("/v1/models/{id}", "GetModelById", "ip_limit"),
             ("/v1/health", "GetV1Health", null),
             ("/v1/audio/voices", "GetV1Voices", "ip_limit"),
+            ("/v1/audio/models", "GetV1AudioModels", "ip_limit"),
             ("/tsbk/models", "GetTsubakiModels", "ip_limit"),
             ("/tsbk/models/{id}", "GetTsubakiModelById", "ip_limit"),
             ("/tsbk/health", "GetTsubakiHealth", null),
             ("/tsbk/audio/voices", "GetVoices", "ip_limit"),
+            ("/tsbk/audio/models", "GetTsubakiAudioModels", "ip_limit"),
             ("/tsbk/audio/effects", "GetEffects", "ip_limit"),
             ("/tsbk/audio/equalizers", "GetEqualizers", "ip_limit"),
             ("/tsbk/audio/environments", "GetEnvironments", "ip_limit")
@@ -107,13 +109,11 @@ internal static class DiscoveryRouteChecks
                 standard.ContentType?.StartsWith("application/json", StringComparison.Ordinal) == true,
                 "Model listing differs between API prefixes.");
             using var json = JsonDocument.Parse(standard.Body);
-            JsonElement root = json.RootElement;
-            Require(root.GetProperty("object").GetString() == "list", "Wrong model list object.");
-            JsonElement models = root.GetProperty("data");
-            Require(models.GetArrayLength() == 1 &&
-                models[0].GetProperty("id").GetString() == "tts-1" &&
-                models[0].GetProperty("object").GetString() == "model",
-                "The advertised model changed.");
+            using var expected = JsonDocument.Parse("""
+                {"object":"list","data":[{"id":"tts-1","object":"model","created":1699043956,"owned_by":"system"}]}
+                """);
+            Require(JsonElement.DeepEquals(json.RootElement, expected.RootElement), "The existing model list contract changed.");
+            run.Evidence.Add(new { LegacyModelCatalog = json.RootElement.Clone() });
         });
         await run.CheckAsync("Known model details are identical under both API base URLs", async () =>
         {
@@ -135,6 +135,39 @@ internal static class DiscoveryRouteChecks
                 Require(standard == extended && standard.Status == 404, "Unknown model handling changed.");
             });
         }
+        await run.CheckAsync("Audio model discovery uses the same logical model under both prefixes", async () =>
+        {
+            var standard = await Get("/v1/audio/models", 11);
+            var extended = await Get("/tsbk/audio/models", 11);
+            Require(standard == extended && standard.Status == 200 &&
+                standard.ContentType?.StartsWith("application/json", StringComparison.Ordinal) == true,
+                "Audio model discovery differs between API prefixes.");
+            using var json = JsonDocument.Parse(standard.Body);
+            using var expected = JsonDocument.Parse("""{"models":[{"id":"tts-1","name":"tts-1"}]}""");
+            Require(JsonElement.DeepEquals(json.RootElement, expected.RootElement), "Audio model discovery has the wrong contract.");
+
+            // The logical model is advertised even without an initialized synthesis pipeline, like /models.
+            string id = json.RootElement.GetProperty("models")[0].GetProperty("id").GetString()!;
+            var listing = await Get("/v1/models", 11);
+            var detail = await Get("/tsbk/models/" + id, 11);
+            using var legacy = JsonDocument.Parse(listing.Body);
+            using var details = JsonDocument.Parse(detail.Body);
+            Require(listing.Status == 200 && detail.Status == 200 &&
+                legacy.RootElement.GetProperty("data")[0].GetProperty("id").GetString() == id &&
+                details.RootElement.GetProperty("id").GetString() == id,
+                "The audio catalog advertised a different or unavailable logical model ID.");
+            Require(new OpenAiSpeechRequest { Input = "Ready." }.Model == id &&
+                new TsubakiSpeechRequest { Input = "Ready." }.Model == id,
+                "The logical ID differs from the speech request defaults.");
+            run.Evidence.Add(new { AudioModelCatalog = json.RootElement.Clone(), StandardPath = "/v1/audio/models", ExtendedPath = "/tsbk/audio/models" });
+        });
+        run.Check("Static audio model catalog reuses a read-only collection", () =>
+        {
+            var models = InfoEndpoints.GetAudioModels().Value!.Models;
+            Require(models is ICollection<ResourceDescriptor> { IsReadOnly: true } &&
+                ReferenceEquals(models, InfoEndpoints.GetAudioModels().Value!.Models),
+                "The static audio model catalog is mutable or rebuilt for each request.");
+        });
         await run.CheckAsync("Both health routes retain liveness and readiness semantics without a model", async () =>
         {
             var standard = await Get("/v1/health", 5);
@@ -254,11 +287,18 @@ internal static class DiscoveryRouteChecks
         {
             foreach (string path in new[] { "/v1/models", "/tsbk/audio/voices", "/tsbk/audio/effects", "/tsbk/audio/equalizers" })
                 Require((await Get(path, 6)).Status == 200, "Discovery request was rejected before the shared limit.");
-            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1", "/v1/audio/voices", "/tsbk/audio/voices", "/tsbk/audio/effects", "/tsbk/audio/equalizers", "/tsbk/audio/environments" })
+            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1", "/v1/audio/voices", "/tsbk/audio/voices", "/v1/audio/models", "/tsbk/audio/models", "/tsbk/audio/effects", "/tsbk/audio/equalizers", "/tsbk/audio/environments" })
                 Require((await Get(path, 6)).Status == 429, "A route bypassed the shared limit.");
             foreach (string path in new[] { "/v1/health", "/tsbk/health" })
                 Require((await Get(path, 6)).Status == 200, "A saturated discovery quota blocked health probes.");
             Require((await Get("/tsbk/models", 7)).Status == 200, "Another client inherited the saturated IP quota.");
+        });
+        await run.CheckAsync("Audio model aliases consume the shared per-IP quota", async () =>
+        {
+            foreach (string path in new[] { "/v1/audio/models", "/tsbk/audio/models", "/v1/models", "/tsbk/audio/voices" })
+                Require((await Get(path, 12)).Status == 200, "A discovery route was rejected before the shared limit.");
+            foreach (string path in new[] { "/tsbk/audio/models", "/v1/audio/models", "/tsbk/models", "/tsbk/audio/effects" })
+                Require((await Get(path, 12)).Status == 429, "Audio model discovery did not consume the shared limit.");
         });
     }
 }

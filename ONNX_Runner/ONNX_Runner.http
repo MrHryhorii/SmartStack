@@ -20,6 +20,16 @@ Accept: application/json
 
 ###
 
+GET {{ONNX_Runner_HostAddress}}/tsbk/audio/models
+Accept: application/json
+
+###
+
+GET {{ONNX_Runner_HostAddress}}/v1/audio/models
+Accept: application/json
+
+###
+
 POST {{ONNX_Runner_HostAddress}}/tsbk/audio/speech
 Content-Type: application/json
 
