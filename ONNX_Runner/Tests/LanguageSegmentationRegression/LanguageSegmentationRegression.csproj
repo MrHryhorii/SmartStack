@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/PhoibleFixture.cs" Link="PhoibleFixture.cs" />
+    <None Include="../../PHOIBLE/phoible.csv;../../PHOIBLE/LICENSE.txt" Link="PHOIBLE/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="SearchPioneer.Lingua" Version="2.1.0" />
     <Compile Include="../../Models/Configuration/ChunkerSettings.cs" Link="ChunkerSettings.cs" />

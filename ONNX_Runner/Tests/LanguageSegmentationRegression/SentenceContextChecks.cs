@@ -274,7 +274,7 @@ internal static class SentenceContextChecks
                     ["aɪ"] = [11, 12]
                 }
             };
-            var adapter = new PhonemeFallbackMapper("missing-sentence-context.csv", config);
+            var adapter = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, config);
             var mapper = new DynamicPunctuationMapper(config);
             var reference = new UnifiedPhonemizer(new EspeakWrapper(), mapper, config, fallbackMapper: adapter);
             var automatic = new UnifiedPhonemizer(new EspeakWrapper(), mapper, config, detector, adapter);

@@ -153,7 +153,7 @@ internal static class DirectSentenceChecks
                         ["a\u026A"] = [11, 12]
                     }
                 };
-                var adapter = new PhonemeFallbackMapper("missing-direct-sentence-test.csv", config);
+                var adapter = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, config);
                 var settings = new PhonemizerSettings { SupportedLanguages = ["en", "fr", "es"] };
                 var mixed = Detector ? new MixedLanguagePhonemizer(settings, "en-us",
                     NullLogger<MixedLanguagePhonemizer>.Instance) : null;

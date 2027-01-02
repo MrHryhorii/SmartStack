@@ -70,7 +70,7 @@ internal static class ModelInventoryChecks
             {
                 var config = Config(new() { ["ɛ"] = [20], ["n"] = [22] });
                 if (supportedMark) config.PhonemeIdMap["\u0303"] = [21];
-                var fallback = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), config);
+                var fallback = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, config);
                 var bridge = new EspeakWrapper();
                 var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config, fallbackMapper: fallback);
                 string actual = phonemizer.GetPhonemes("[ɛ\u0303]", "en");

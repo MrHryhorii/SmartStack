@@ -5,6 +5,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ONNX_Runner.Models.Configuration;
 using ONNX_Runner.Services;
 
+try { _ = PhoibleFixture.RequiredPath; }
+catch (FileNotFoundException error)
+{
+    Console.Error.WriteLine($"FAIL {error.Message} Path: {error.FileName}");
+    return 1;
+}
+
 // Test structural speech parts independently of model inference and audio synthesis.
 // Forced fixtures verify source layout; TechnicalLanguageChecks separately exercises real Lingua
 // decisions without a forced language, including competing languages with the same script.

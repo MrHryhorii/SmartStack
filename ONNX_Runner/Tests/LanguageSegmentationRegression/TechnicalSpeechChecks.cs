@@ -218,7 +218,7 @@ internal static class TechnicalSpeechChecks
             var config = Config();
             config.PhonemeIdMap["t"] = [20];
             config.PhonemeIdMap["ʃ"] = [21];
-            var fallback = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), config);
+            var fallback = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, config);
             var bridge = new EspeakWrapper();
             bridge.CharacterResults['_'] = "ʧ";
             var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config,

@@ -17,7 +17,7 @@ internal static class PhonemeArchitectureChecks
                     ["a"] = [10], ["e"] = [11], ["n"] = [12], ["j"] = [13], ["w"] = [14],
                     ["h"] = [15], ["ɦ"] = [16]
                 });
-                string path = useCatalog ? Path.Combine("PHOIBLE", "phoible.csv") : "missing-architecture-test.csv";
+                string path = useCatalog ? PhoibleFixture.RequiredPath : PhoibleFixture.MissingPath;
                 var fallback = new PhonemeFallbackMapper(path, config);
                 var encoder = Tensor(config);
                 long[] expected = [1, 0, carrier, 12, release, 16, 0, 2];
@@ -38,7 +38,7 @@ internal static class PhonemeArchitectureChecks
         yield return ("Prepared adaptation and native lookup keep their startup inventory", () =>
         {
             var config = Config(new() { ["t"] = [10, 11], ["s"] = [12, 13] });
-            var fallback = new PhonemeFallbackMapper("missing-architecture-test.csv", config);
+            var fallback = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, config);
             var encoder = Tensor(config);
             long[] native = encoder.PhonemesToIds("ts", true, false);
             long[] adapted = encoder.PhonemesToIds(fallback.Adapter.Adapt("ʦ"), true, false);
@@ -58,7 +58,7 @@ internal static class PhonemeArchitectureChecks
                 ["^"] = [7, 8], ["_"] = [90, 91], ["$"] = [9, 10], [" "] = [3, 4],
                 ["t"] = [20, 21], ["s"] = [22, 23]
             });
-            var fallback = new PhonemeFallbackMapper("missing-architecture-test.csv", config);
+            var fallback = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, config);
             var encoder = Tensor(config);
             var sequence = fallback.Adapter.Adapt("ʦ");
             long[] expected = encoder.PhonemesToIds(sequence);

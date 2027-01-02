@@ -114,7 +114,7 @@ Check("Native startup candidate validation keeps usable codes and deduplicates c
     Require(bridge.TryGetIpaPhonemes("Ordinary text is still readable.", voice, out string after) && after == normal,
         "Startup probes contaminated later native phonemization.");
 });
-var adapter = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), config);
+var adapter = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, config);
 var tensorMapper = new PiperPhonemizer(config, NullLogger<PiperPhonemizer>.Instance);
 
 string[] fixtures =

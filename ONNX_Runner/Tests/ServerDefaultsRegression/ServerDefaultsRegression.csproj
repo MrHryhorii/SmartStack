@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/PhoibleFixture.cs" Link="PhoibleFixture.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../ONNX_Runner.csproj" />
     <Compile Include="../ServerConfigurationRegression/RequestAdapterChecks.cs" Link="RequestAdapterChecks.cs" />

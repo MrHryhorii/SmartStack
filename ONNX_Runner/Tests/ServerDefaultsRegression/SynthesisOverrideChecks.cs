@@ -57,7 +57,7 @@ internal static class SynthesisOverrideChecks
         openVoice.VoiceLibrary["piper_base"] = [.1f, 0];
         openVoice.VoiceLibrary["fixture"] = [0, .1f];
         using var bridge = new EspeakWrapper(Path.GetFullPath("PiperNative"), model.Espeak.Voice);
-        var fallbackMapper = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), model);
+        var fallbackMapper = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, model);
         var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(model), model, fallbackMapper: fallbackMapper);
         var dsp = new DspSettings { EnableLowPassFilter = false, VolumeBoosterDb = 0 };
         var effects = new EffectsSettings();

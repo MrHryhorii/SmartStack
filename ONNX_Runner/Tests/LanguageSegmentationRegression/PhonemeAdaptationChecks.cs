@@ -18,7 +18,7 @@ internal static class PhonemeAdaptationChecks
             ["r"] = [25], ["ə"] = [26], ["e"] = [27], ["l"] = [28], ["z"] = [29],
             ["kʷ"] = [30, 31], ["!"] = [32], ["."] = [33], ["ˈ"] = [34]
         });
-        var fallback = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), config);
+        var fallback = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, config);
         var tensor = Tensor(config);
         var vectors = new (string Input, string Expected, long[] Body)[]
         {
@@ -105,7 +105,7 @@ internal static class PhonemeAdaptationChecks
         yield return ("Native complex tokens take priority over decomposition", () =>
         {
             var nativeConfig = Config(new() { ["a"] = [10], ["n"] = [11], ["ã"] = [40, 41], ["aɪ̃"] = [50, 51] });
-            var native = new PhonemeFallbackMapper("missing-phoneme-test.csv", nativeConfig);
+            var native = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, nativeConfig);
             var sequence = native.Adapter.Adapt("ãaɪ̃");
             Require(sequence.Text == "ãaɪ̃", "A native whole sound was changed.");
             Equal(Tensor(nativeConfig).PhonemesToIds(sequence, true, false), [1, 0, 40, 41, 0, 50, 51, 0, 2]);
@@ -114,7 +114,7 @@ internal static class PhonemeAdaptationChecks
         yield return ("Canonical spelling preserves supported component padding", () =>
         {
             var nativeConfig = Config(new() { ["a"] = [10, 11], ["\u0303"] = [12] });
-            var native = new PhonemeFallbackMapper("missing-phoneme-test.csv", nativeConfig);
+            var native = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, nativeConfig);
             var encoder = Tensor(nativeConfig);
             Equal(encoder.PhonemesToIds(native.Adapter.Adapt("ã"), true, false), [1, 0, 10, 11, 0, 12, 0, 2]);
             Equal(encoder.PhonemesToIds(native.Adapter.Adapt("a\u0303"), true, false), [1, 0, 10, 11, 0, 12, 0, 2]);
@@ -123,7 +123,7 @@ internal static class PhonemeAdaptationChecks
         yield return ("Structural adaptation remains available without PHOIBLE", () =>
         {
             var minimalConfig = Config(new() { ["t"] = [10, 11], ["s"] = [12], ["p"] = [13], ["j"] = [14], ["h"] = [15] });
-            var minimal = new PhonemeFallbackMapper("missing-phoneme-test.csv", minimalConfig);
+            var minimal = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, minimalConfig);
             Equal(Tensor(minimalConfig).PhonemesToIds(minimal.Adapter.Adapt("ʦpʲʰ"), true, false),
                 [1, 0, 10, 11, 12, 0, 13, 14, 15, 0, 2]);
         });
@@ -131,7 +131,7 @@ internal static class PhonemeAdaptationChecks
         yield return ("Nasal modifiers preserve their place of articulation", () =>
         {
             var nasalConfig = Config(new() { ["m"] = [10], ["n"] = [11], ["ŋ"] = [12], ["b"] = [13], ["ɡ"] = [14] });
-            var nasal = new PhonemeFallbackMapper("missing-phoneme-test.csv", nasalConfig);
+            var nasal = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, nasalConfig);
             Equal(Tensor(nasalConfig).PhonemesToIds(nasal.Adapter.Adapt("ᵐb ᵑɡ bᵐ"), true, false),
                 [1, 0, 10, 13, 0, 3, 0, 12, 14, 0, 3, 0, 13, 10, 0, 2]);
         });
@@ -139,7 +139,7 @@ internal static class PhonemeAdaptationChecks
         yield return ("Unlisted combinations retain explicit voicing changes", () =>
         {
             var voiceConfig = Config(new() { ["b"] = [10], ["p"] = [11], ["j"] = [12], ["w"] = [13], ["h"] = [14], ["ɦ"] = [15] });
-            var voice = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), voiceConfig);
+            var voice = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, voiceConfig);
             Equal(Tensor(voiceConfig).PhonemesToIds(voice.Adapter.Adapt("b\u0325ʲʷʰ"), true, false), [1, 0, 11, 12, 13, 14, 0, 2]);
             Equal(Tensor(voiceConfig).PhonemesToIds(voice.Adapter.Adapt("p\u032Cʲʷʰ"), true, false), [1, 0, 10, 12, 13, 15, 0, 2]);
         });
@@ -150,7 +150,7 @@ internal static class PhonemeAdaptationChecks
             {
                 ["^"] = [7, 8], ["_"] = [90, 91], ["$"] = [9, 10], [" "] = [3, 4], ["t"] = [20, 21], ["s"] = [22, 23]
             });
-            var complete = new PhonemeFallbackMapper("missing-phoneme-test.csv", completeConfig);
+            var complete = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, completeConfig);
             Equal(Tensor(completeConfig).PhonemesToIds(complete.Adapter.Adapt("ʦ")),
                 [7, 8, 90, 91, 3, 4, 90, 91, 20, 21, 22, 23, 90, 91, 3, 4, 90, 91, 9, 10]);
         });
@@ -165,7 +165,7 @@ internal static class PhonemeAdaptationChecks
         yield return ("Canonical aliases retain native space semantics", () =>
         {
             var aliasConfig = Config(new() { ["ɡ"] = [3] });
-            var alias = new PhonemeFallbackMapper("missing-phoneme-test.csv", aliasConfig);
+            var alias = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, aliasConfig);
             Equal(Tensor(aliasConfig).PhonemesToIds(alias.Adapter.Adapt("g"), true, true), [1, 0, 3, 0, 2]);
         });
 
@@ -178,7 +178,7 @@ internal static class PhonemeAdaptationChecks
         yield return ("Unlisted modifier runs have bounded output growth", () =>
         {
             var minimalConfig = Config(new() { ["k"] = [10], ["j"] = [11], ["w"] = [12], ["h"] = [13] });
-            var minimal = new PhonemeFallbackMapper("missing-phoneme-test.csv", minimalConfig);
+            var minimal = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, minimalConfig);
             string input = "k" + new string('ː', 2048) + "ʲʷʰ";
             var sequence = minimal.Adapter.Adapt(input);
             Require(sequence.Text.StartsWith("kk", StringComparison.Ordinal) && sequence.Text.Length < 16,

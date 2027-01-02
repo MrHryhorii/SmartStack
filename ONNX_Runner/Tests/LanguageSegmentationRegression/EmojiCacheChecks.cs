@@ -95,7 +95,7 @@ internal static class EmojiCacheChecks
         yield return ("Emoji cache: eviction and cache bypass retain complete tensor groups", () =>
         {
             var config = Config();
-            var fallback = new PhonemeFallbackMapper("missing-emoji-cache-test.csv", config);
+            var fallback = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, config);
             var bridge = new EspeakWrapper();
             bridge.EmojiResults[Face] = "\u02A6";
             string longKey = Face + new string('\uFE0F', KeyLengthLimit);

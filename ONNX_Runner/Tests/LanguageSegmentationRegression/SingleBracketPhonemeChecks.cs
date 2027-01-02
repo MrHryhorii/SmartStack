@@ -134,7 +134,7 @@ internal static class SingleBracketPhonemeChecks
             var restricted = Config();
             restricted.PhonemeIdMap["t"] = [20];
             restricted.PhonemeIdMap["s"] = [21];
-            var fallback = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), restricted);
+            var fallback = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, restricted);
             var bridge = new EspeakWrapper();
             var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(restricted), restricted, fallbackMapper: fallback);
             string expected = phonemizer.GetPhonemes("[[t\u0361s]]", "en");

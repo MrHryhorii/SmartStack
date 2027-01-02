@@ -28,7 +28,7 @@ internal static class SynthesisChecks
         using var piper = new PiperRunner(modelPath, config, tensorMapper,
             new OnnxSettings { Cpu = { IntraOpNumThreads = 1 } }, new HardwareSettings { ForcePiperToCpu = true },
             new ModelSettings(), NullLogger<PiperRunner>.Instance);
-        var adapter = new PhonemeFallbackMapper(Path.Combine("PHOIBLE", "phoible.csv"), config);
+        var adapter = new PhonemeFallbackMapper(PhoibleFixture.RequiredPath, config);
         var phonemizer = new UnifiedPhonemizer(bridge, new DynamicPunctuationMapper(config), config, fallbackMapper: adapter);
         var effects = new EffectsSettings();
         var cloner = new ClonerSettings { EnableCloning = false };

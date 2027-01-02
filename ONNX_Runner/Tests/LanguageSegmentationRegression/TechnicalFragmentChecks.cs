@@ -73,7 +73,7 @@ internal static class TechnicalFragmentChecks
             config.PhonemeIdMap["a"] = [10];
             config.PhonemeIdMap["t"] = [11];
             config.PhonemeIdMap["s"] = [12];
-            var adapter = new PhonemeFallbackMapper("missing-technical-unit-test.csv", config);
+            var adapter = new PhonemeFallbackMapper(PhoibleFixture.MissingPath, config);
             var chunker = new TextChunker(new ChunkerSettings { MaxChunkLength = 5 });
             var bridge = new EspeakWrapper();
             bridge.CharacterResults['_'] = "\u02A6";
