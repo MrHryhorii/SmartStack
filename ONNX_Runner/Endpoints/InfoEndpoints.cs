@@ -37,6 +37,14 @@ public static class InfoEndpoints
 {
     private static readonly string[] SupportedStreamFormats = ["audio", "sse"];
 
+    // Static catalogs are immutable and can be reused by concurrent requests.
+    private static readonly EffectCatalogResponse Effects = new(
+        Array.AsReadOnly(Enum.GetNames<VoiceEffectType>().Select(id => new ResourceDescriptor(id, id)).ToArray()));
+    private static readonly EqualizerCatalogResponse Equalizers = new(
+        Array.AsReadOnly(AudioEqualizerProfiles.Ids.Select(id => new ResourceDescriptor(id, GetEqualizerDisplayName(id))).ToArray()));
+    private static readonly EnvironmentCatalogResponse Environments = new(
+        Array.AsReadOnly(Enum.GetNames<SpatialEnvironment>().Select(id => new ResourceDescriptor(id, id)).ToArray()));
+
     /// <summary>
     /// Exposes the same discovery and health contracts under both speech API prefixes.
     /// </summary>
@@ -56,6 +64,15 @@ public static class InfoEndpoints
         group.MapGet("/models", GetModels).WithName(listName);
         group.MapGet("/models/{id}", GetModelById).WithName(detailName);
         group.MapGet("/audio/voices", GetVoices).WithName(voicesName);
+    }
+
+    /// <summary>Registers Tsubaki-specific audio catalogs without extending the standard API.</summary>
+    public static void MapExtendedCatalogRoutes(IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup("/tsbk/audio").RequireRateLimiting("ip_limit");
+        group.MapGet("/effects", GetEffects).WithName("GetEffects");
+        group.MapGet("/equalizers", GetEqualizers).WithName("GetEqualizers");
+        group.MapGet("/environments", GetEnvironments).WithName("GetEnvironments");
     }
 
     /// <summary>
@@ -114,24 +131,27 @@ public static class InfoEndpoints
     /// <summary>
     /// Retrieves all available audio effects dynamically from the system enumeration.
     /// </summary>
-    public static IResult GetEffects()
-    {
-        // Automatically extract all values from the VoiceEffectType enum
-        var effects = Enum.GetNames<VoiceEffectType>();
-
-        return Results.Ok(new { effects });
-    }
-    /// <summary>Lists the device-profile IDs supported by the equalizer catalog.</summary>
-    public static IResult GetEqualizers() => Results.Ok(new { equalizers = AudioEqualizerProfiles.Ids });
+    public static Ok<EffectCatalogResponse> GetEffects() => TypedResults.Ok(Effects);
+    /// <summary>Lists the device profiles supported by the equalizer catalog.</summary>
+    public static Ok<EqualizerCatalogResponse> GetEqualizers() => TypedResults.Ok(Equalizers);
 
     /// <summary>
     /// Retrieves all available spatial environments dynamically from the system enumeration.
     /// </summary>
-    public static IResult GetEnvironments()
+    public static Ok<EnvironmentCatalogResponse> GetEnvironments() => TypedResults.Ok(Environments);
+
+    private static string GetEqualizerDisplayName(string id) => id switch
     {
-        var environments = Enum.GetNames<SpatialEnvironment>();
-        return Results.Ok(new { environments });
-    }
+        "wearable-class-device" => "Wearable",
+        "handset-class-device" => "Phone Speaker",
+        "headphone-class-device" => "Headphones",
+        "small-bluetooth-speaker-class-device" => "Small Bluetooth Speaker",
+        "medium-bluetooth-speaker-class-device" => "Medium Bluetooth Speaker",
+        "large-home-entertainment-class-device" => "Home Entertainment",
+        "large-automotive-class-device" => "Car Speakers",
+        "telephony-class-application" => "Telephone Line",
+        _ => id
+    };
     /// <summary>
     /// Simulates an OpenAI-style models endpoint for compatibility with clients that expect to query available TTS models.
     /// </summary>

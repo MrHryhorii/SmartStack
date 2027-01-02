@@ -1,4 +1,4 @@
-// Friendly dashboard labels for the eight device classes; server metadata controls availability.
+// Fallback labels keep the known device classes visible when discovery is unavailable.
 const PROFILE_LABELS = Object.freeze({
     'wearable-class-device': 'Wearable',
     'handset-class-device': 'Phone Speaker',
@@ -11,13 +11,13 @@ const PROFILE_LABELS = Object.freeze({
 });
 
 // Builds unchecked profile rows, enabling only the device classes reported by the server.
-export function initEqualizerProfiles(list, availableIds) {
-    const available = new Set((Array.isArray(availableIds) ? availableIds : [])
-        .filter(id => typeof id === 'string')
-        .map(id => id.trim().toLowerCase()));
+export function initEqualizerProfiles(list, availableProfiles) {
+    const available = new Map(availableProfiles.map(({ id, name }) => [id, name]));
+    const profiles = new Map(Object.entries(PROFILE_LABELS));
+    for (const [id, name] of available) profiles.set(id, name);
     let enabledCount = 0;
 
-    const rows = Object.entries(PROFILE_LABELS).map(([id, name]) => {
+    const rows = Array.from(profiles, ([id, name]) => {
         const enabled = available.has(id);
         if (enabled) enabledCount++;
 

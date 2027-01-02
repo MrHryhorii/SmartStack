@@ -22,7 +22,7 @@ public static class RoomChecks
         string[] names = Enum.GetNames<SpatialEnvironment>();
         Check("Room precedes LivingRoom in the environment list", names.Take(3).SequenceEqual(new[] { "None", "Room", "LivingRoom" }));
         var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();
-        string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetProperty("id").GetString()!).ToArray();
         Check("The actual environment endpoint advertises the same order", names.SequenceEqual(advertised));
         Check("Room is selected through the existing name parser", Enum.TryParse("room", true, out SpatialEnvironment parsed) && parsed == SpatialEnvironment.Room);
         foreach (int rate in new[] { 8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000, 192000 })

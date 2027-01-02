@@ -16,7 +16,7 @@ int failures = 0;
 string[] names = Enum.GetNames<SpatialEnvironment>();
 Check("Stadium follows Cathedral and precedes Dungeon", names.Skip(Array.IndexOf(names, "Cathedral")).Take(3).SequenceEqual(new[] { "Cathedral", "Stadium", "Dungeon" }));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();
-string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetString()!).ToArray();
+string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetProperty("id").GetString()!).ToArray();
 Check("The environment endpoint preserves enumeration order", names.SequenceEqual(advertised));
 
 using Stream fixtureStream = typeof(StadiumFixture).Assembly.GetManifestResourceStream("StadiumFixtures.json")!;

@@ -62,8 +62,8 @@ await check('Dashboard displays names and sends IDs', () => {
     assert.equal(optionList.children[0].selected, false);
     assert.equal(optionList.children[1].selected, true);
 });
-await check('Dashboard preserves string catalogs and empty results', () => {
-    select('effectSelect', ['None', 'Robot'], 'Robot');
+await check('Dashboard displays effect descriptors and empty results', () => {
+    select('effectSelect', [{ id: 'None', name: 'None' }, { id: 'Robot', name: 'Robot' }], 'Robot');
     assert.equal(optionList.children[1].value, 'Robot');
     assert.equal(optionList.children[1].textContent, 'Robot');
     assert.equal(optionList.children[1].selected, true);

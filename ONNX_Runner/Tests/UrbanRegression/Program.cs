@@ -16,7 +16,7 @@ int failures = 0;
 string[] names = Enum.GetNames<SpatialEnvironment>();
 Check("Requested urban environment order", names.Skip(Array.IndexOf(names, "Dungeon")).Take(6).SequenceEqual(new[] { "Dungeon", "Tunnel", "Cave", "SewerPipe", "Alley", "Forest" }));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();
-string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetString()!).ToArray();
+string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetProperty("id").GetString()!).ToArray();
 Check("The environment endpoint preserves enumeration order", names.SequenceEqual(advertised));
 
 using Stream fixtureStream = typeof(UrbanFixture).Assembly.GetManifestResourceStream("UrbanFixtures.json")!;

@@ -1,6 +1,6 @@
 import { initTheme } from './theme.js';
-import { getVoices, getEffects, getEnvironments, getEqualizers, synthesizeSpeech } from './api.js?v=voicecatalog1';
-import { initEqualizerProfiles, selectedEqualizers } from './equalizer.js?v=equalizer2';
+import { getVoices, getEffects, getEnvironments, getEqualizers, synthesizeSpeech } from './api.js?v=audioCatalog1';
+import { initEqualizerProfiles, selectedEqualizers } from './equalizer.js?v=audioCatalog1';
 import { AudioEngine } from './audio.js?v=aac2';
 import { SUPPORTED_LANGUAGES } from './languages.js';
 import { receiveBase64Json } from './b64-json.js';
@@ -158,9 +158,8 @@ function populateSelect(selectId, values, selectedValue = null) {
     const select = document.getElementById(selectId);
 
     // Server-provided names are text, not markup.
-    const options = values.map(value => {
+    const options = values.map(({ id, name }) => {
         const option = document.createElement('option');
-        const { id, name } = typeof value === 'string' ? { id: value, name: value } : value;
         option.value = id;
         option.textContent = name;
         option.selected = id === selectedValue;

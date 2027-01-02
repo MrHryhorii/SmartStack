@@ -19,7 +19,7 @@ Check("DeepWater follows Underwater and precedes Muffled", names.Skip(Array.Inde
     new[] { "SwimmingPool", "Underwater", "DeepWater", "Muffled", "InnerVoice" }));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();
 string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments")
-    .EnumerateArray().Select(x => x.GetString()!).ToArray();
+    .EnumerateArray().Select(x => x.GetProperty("id").GetString()!).ToArray();
 Check("Actual API preserves environment order", names.SequenceEqual(advertised));
 Check("Case-insensitive request parsing", Enum.TryParse("deepwater", true, out SpatialEnvironment parsed)
     && parsed == SpatialEnvironment.DeepWater);

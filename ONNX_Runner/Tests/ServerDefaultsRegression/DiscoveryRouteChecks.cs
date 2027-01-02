@@ -9,7 +9,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ONNX_Runner.Endpoints;
+using ONNX_Runner.Models.Audio;
 using ONNX_Runner.Models.Configuration;
+using ONNX_Runner.Models.Requests;
 using ONNX_Runner.Models.Responses;
 using System.Reflection;
 using ONNX_Runner.Services.Infrastructure;
@@ -47,6 +49,7 @@ internal static class DiscoveryRouteChecks
         pipeline.UseEndpoints(routes =>
         {
             InfoEndpoints.MapCompatibilityRoutes(routes);
+            InfoEndpoints.MapExtendedCatalogRoutes(routes);
             routeBuilder = routes;
         });
         RequestDelegate dispatch = pipeline.Build();
@@ -62,7 +65,10 @@ internal static class DiscoveryRouteChecks
             ("/tsbk/models", "GetTsubakiModels", "ip_limit"),
             ("/tsbk/models/{id}", "GetTsubakiModelById", "ip_limit"),
             ("/tsbk/health", "GetTsubakiHealth", null),
-            ("/tsbk/audio/voices", "GetVoices", "ip_limit")
+            ("/tsbk/audio/voices", "GetVoices", "ip_limit"),
+            ("/tsbk/audio/effects", "GetEffects", "ip_limit"),
+            ("/tsbk/audio/equalizers", "GetEqualizers", "ip_limit"),
+            ("/tsbk/audio/environments", "GetEnvironments", "ip_limit")
         };
         run.Check("Discovery routes are registered exactly once", () =>
             Require(endpoints.Length == expectedRoutes.Length, "Unexpected or duplicate compatibility routes."));
@@ -184,11 +190,71 @@ internal static class DiscoveryRouteChecks
             });
         }
 
+        var extendedCatalogs = new (string Key, string[] Ids, string[] Names)[]
+        {
+            ("effects", Enum.GetNames<VoiceEffectType>(), Enum.GetNames<VoiceEffectType>()),
+            ("equalizers", AudioEqualizerProfiles.Ids.ToArray(),
+                ["Wearable", "Phone Speaker", "Headphones", "Small Bluetooth Speaker", "Medium Bluetooth Speaker",
+                 "Home Entertainment", "Car Speakers", "Telephone Line"]),
+            ("environments", Enum.GetNames<SpatialEnvironment>(), Enum.GetNames<SpatialEnvironment>())
+        };
+        foreach (var catalog in extendedCatalogs)
+        {
+            await run.CheckAsync("Extended catalog retains IDs, names and order: " + catalog.Key, async () =>
+            {
+                var result = await Get("/tsbk/audio/" + catalog.Key, 9);
+                Require(result.Status == 200 && result.ContentType?.StartsWith("application/json", StringComparison.Ordinal) == true,
+                    "Catalog should be available without synthesis models.");
+                using var json = JsonDocument.Parse(result.Body);
+                JsonElement root = json.RootElement;
+                Require(root.EnumerateObject().Select(property => property.Name).SequenceEqual([catalog.Key]),
+                    "Catalog envelope changed.");
+                JsonElement[] descriptors = root.GetProperty(catalog.Key).EnumerateArray().ToArray();
+                Require(descriptors.Select(item => item.GetProperty("id").GetString()).SequenceEqual(catalog.Ids) &&
+                    descriptors.Select(item => item.GetProperty("name").GetString()).SequenceEqual(catalog.Names) &&
+                    descriptors.All(item => item.EnumerateObject().Count() == 2), "Catalog IDs, display names or ordering changed.");
+                run.Evidence.Add(new { ExtendedCatalog = catalog.Key, Payload = root.Clone() });
+
+                // Keep resource IDs usable as the original synthesis parameters.
+                foreach (string id in catalog.Ids)
+                {
+                    var dto = new TsubakiSpeechRequest { Input = "Ready." };
+                    switch (catalog.Key)
+                    {
+                        case "effects": dto.Effect = id; break;
+                        case "environments": dto.Environment = id; break;
+                        case "equalizers": dto.Equalizer = [id]; break;
+                    }
+                    var (request, error) = TsubakiRequestAdapter.ToSynthesisRequest(dto);
+                    Require(error == null && request != null && (catalog.Key switch
+                    {
+                        "effects" => request.Effect == id && Enum.TryParse<VoiceEffectType>(id, out _),
+                        "environments" => request.Environment == id && Enum.TryParse<SpatialEnvironment>(id, out _),
+                        "equalizers" => request.Equalizer!.SequenceEqual([id]) && AudioEqualizerProfiles.Find(id) != null,
+                        _ => false
+                    }), "An advertised ID was not usable in the synthesis request: " + id);
+                }
+            });
+            await run.CheckAsync("Extended catalog has no OpenAI alias: " + catalog.Key, async () =>
+                Require((await Get("/v1/audio/" + catalog.Key, 10)).Status == 404, "A Tsubaki-only extension leaked into /v1."));
+        }
+        run.Check("Static audio catalogs reuse read-only descriptor collections", () =>
+        {
+            IReadOnlyList<ResourceDescriptor>[] lists =
+            [InfoEndpoints.GetEffects().Value!.Effects, InfoEndpoints.GetEqualizers().Value!.Equalizers,
+             InfoEndpoints.GetEnvironments().Value!.Environments];
+            Require(lists.All(list => list is ICollection<ResourceDescriptor> { IsReadOnly: true }) &&
+                ReferenceEquals(lists[0], InfoEndpoints.GetEffects().Value!.Effects) &&
+                ReferenceEquals(lists[1], InfoEndpoints.GetEqualizers().Value!.Equalizers) &&
+                ReferenceEquals(lists[2], InfoEndpoints.GetEnvironments().Value!.Environments),
+                "The static catalog is mutable or rebuilt on each request.");
+        });
+
         await run.CheckAsync("Discovery routes share the same per-IP rate limit across prefixes and resources", async () =>
         {
-            foreach (string path in new[] { "/v1/models", "/tsbk/audio/voices", "/v1/audio/voices", "/tsbk/models/tts-1" })
+            foreach (string path in new[] { "/v1/models", "/tsbk/audio/voices", "/tsbk/audio/effects", "/tsbk/audio/equalizers" })
                 Require((await Get(path, 6)).Status == 200, "Discovery request was rejected before the shared limit.");
-            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1", "/v1/audio/voices", "/tsbk/audio/voices" })
+            foreach (string path in new[] { "/v1/models", "/tsbk/models/tts-1", "/tsbk/models", "/v1/models/tts-1", "/v1/audio/voices", "/tsbk/audio/voices", "/tsbk/audio/effects", "/tsbk/audio/equalizers", "/tsbk/audio/environments" })
                 Require((await Get(path, 6)).Status == 429, "A route bypassed the shared limit.");
             foreach (string path in new[] { "/v1/health", "/tsbk/health" })
                 Require((await Get(path, 6)).Status == 200, "A saturated discovery quota blocked health probes.");

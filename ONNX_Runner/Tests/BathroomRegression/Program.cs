@@ -17,7 +17,7 @@ string[] names = Enum.GetNames<SpatialEnvironment>();
 Check("Bathroom follows LivingRoom", names.Take(5).SequenceEqual(new[] { "None", "Room", "LivingRoom", "Bathroom", "Stage" }));
 Check("The rejected corridor is absent from the environment list", !names.Contains("Corridor", StringComparer.Ordinal));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();
-string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetString()!).ToArray();
+string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetProperty("id").GetString()!).ToArray();
 Check("The environment endpoint preserves enumeration order", names.SequenceEqual(advertised));
 
 using Stream fixtureStream = typeof(BathroomFixture).Assembly.GetManifestResourceStream("BathroomFixtures.json")!;

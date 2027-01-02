@@ -26,8 +26,11 @@ internal static class EqualizerChecks
         {
             var result = (IValueHttpResult)InfoEndpoints.GetEqualizers();
             JsonElement json = JsonSerializer.SerializeToElement(result.Value);
-            Require(json.GetProperty("equalizers").EnumerateArray().Select(item => item.GetString())
+            Require(json.GetProperty("equalizers").EnumerateArray().Select(item => item.GetProperty("id").GetString())
                 .SequenceEqual(ExpectedIds), "Discovery differs from the declared profile IDs.");
+            Require(json.GetProperty("equalizers").EnumerateArray().Select(item => item.GetProperty("name").GetString())
+                .SequenceEqual(["Wearable", "Phone Speaker", "Headphones", "Small Bluetooth Speaker", "Medium Bluetooth Speaker",
+                    "Home Entertainment", "Car Speakers", "Telephone Line"]), "Discovery changed the display names.");
             Require(AudioEqualizerProfiles.All is ICollection<AudioEqualizerProfile> { IsReadOnly: true } &&
                 AudioEqualizerProfiles.Ids is ICollection<string> { IsReadOnly: true }, "Catalog exposes mutable collections.");
         });

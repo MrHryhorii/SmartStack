@@ -28,7 +28,7 @@ FeedbackCapacityChecks.Run(Check);
 string[] names = Enum.GetNames<SpatialEnvironment>();
 Check("Classic effects follow InnerVoice", names.TakeLast(4).SequenceEqual(new[] { "InnerVoice", "Reverb", "Echo", "DualEcho" }));
 var endpoint = (IValueHttpResult)InfoEndpoints.GetEnvironments();
-string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetString()!).ToArray();
+string[] advertised = JsonSerializer.SerializeToElement(endpoint.Value).GetProperty("environments").EnumerateArray().Select(x => x.GetProperty("id").GetString()!).ToArray();
 Check("The environment endpoint preserves enumeration order", names.SequenceEqual(advertised));
 
 using Stream fixtureStream = typeof(ClassicSpatialFixture).Assembly.GetManifestResourceStream("ClassicSpatialFixtures.json")!;
