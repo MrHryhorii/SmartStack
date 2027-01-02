@@ -17,15 +17,15 @@ public class BridgingStream : Stream
     private byte[]? _currentBuffer;
     private int _bufferPosition;
     private long _totalBytesWritten;
+    private bool _closed;
 
-    /// <summary>Creates a pooled write buffer whose completed chunks transfer ownership to the channel reader.</summary>
+    /// <summary>Creates a bridge that rents its write buffer only when data arrives.</summary>
     public BridgingStream(
         ChannelWriter<(byte[] Buffer, int Length)> writer,
         int minChunkSizeBytes = 8192)
     {
         _writer = writer;
         _minChunkSizeBytes = minChunkSizeBytes > 0 ? minChunkSizeBytes : 1024;
-        _currentBuffer = ArrayPool<byte>.Shared.Rent(_minChunkSizeBytes);
     }
 
     /// <summary>
@@ -61,17 +61,18 @@ public class BridgingStream : Stream
             return;
         }
 
-        ObjectDisposedException.ThrowIf(_currentBuffer == null, this);
+        ObjectDisposedException.ThrowIf(_closed, this);
 
         int sourceOffset = 0;
 
         while (sourceOffset < buffer.Length)
         {
-            int spaceAvailable = _currentBuffer!.Length - _bufferPosition;
+            byte[] current = _currentBuffer ??= ArrayPool<byte>.Shared.Rent(_minChunkSizeBytes);
+            int spaceAvailable = current.Length - _bufferPosition;
             int bytesToCopy = Math.Min(buffer.Length - sourceOffset, spaceAvailable);
 
             buffer.Slice(sourceOffset, bytesToCopy)
-                .CopyTo(_currentBuffer.AsSpan(_bufferPosition, bytesToCopy));
+                .CopyTo(current.AsSpan(_bufferPosition, bytesToCopy));
 
             _bufferPosition += bytesToCopy;
             sourceOffset += bytesToCopy;
@@ -129,18 +130,15 @@ public class BridgingStream : Stream
         }
         finally
         {
+            // Release local ownership even when the next write never arrives.
+            _currentBuffer = null;
+            _bufferPosition = 0;
             if (!ownershipTransferred)
             {
+                _closed = true;
                 ArrayPool<byte>.Shared.Return(bufferToSend);
-                _currentBuffer = null;
-                _bufferPosition = 0;
             }
         }
-
-        // Ownership now belongs to the channel/network sender. Rent fresh storage only after
-        // the handoff succeeds, keeping pooled-buffer ownership unambiguous on failure paths.
-        _currentBuffer = ArrayPool<byte>.Shared.Rent(_minChunkSizeBytes);
-        _bufferPosition = 0;
     }
 
     /// <summary>
@@ -148,6 +146,7 @@ public class BridgingStream : Stream
     /// </summary>
     public void Abort()
     {
+        _closed = true;
         if (_currentBuffer == null)
         {
             return;
@@ -171,12 +170,7 @@ public class BridgingStream : Stream
             }
             finally
             {
-                if (_currentBuffer != null)
-                {
-                    ArrayPool<byte>.Shared.Return(_currentBuffer);
-                    _currentBuffer = null;
-                    _bufferPosition = 0;
-                }
+                Abort();
             }
         }
 
@@ -185,7 +179,7 @@ public class BridgingStream : Stream
 
     public override bool CanRead => false;
     public override bool CanSeek => false;
-    public override bool CanWrite => _currentBuffer != null;
+    public override bool CanWrite => !_closed;
     public override long Length => _totalBytesWritten;
 
     public override long Position

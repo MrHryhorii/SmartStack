@@ -30,6 +30,8 @@ OggPageChecks.Run(Check);
 FlacChecksumChecks.Run(Check);
 FlacFrameBufferChecks.Run(Check);
 AacFrameBufferChecks.Run(Check);
+BridgeBufferChecks.Run(Check);
+await BridgeBufferChecks.RunAsync(CheckAsync);
 foreach (AudioFormat format in new[] { AudioFormat.Pcm, AudioFormat.Wav, AudioFormat.Flac, AudioFormat.Opus, AudioFormat.Aac, AudioFormat.Mp3 })
 {
     Check($"{format} successful encoding remains deterministic", () =>
