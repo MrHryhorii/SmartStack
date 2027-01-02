@@ -40,11 +40,11 @@ public static class InfoEndpoints
 
     // Static catalogs are immutable and can be reused by concurrent requests.
     private static readonly EffectCatalogResponse Effects = new(
-        Array.AsReadOnly(Enum.GetNames<VoiceEffectType>().Select(id => new ResourceDescriptor(id, id)).ToArray()));
+        Array.AsReadOnly(Enum.GetNames<VoiceEffectType>().Select(id => new ResourceDescriptor(id, GetEffectDisplayName(id))).ToArray()));
     private static readonly EqualizerCatalogResponse Equalizers = new(
         Array.AsReadOnly(AudioEqualizerProfiles.Ids.Select(id => new ResourceDescriptor(id, GetEqualizerDisplayName(id))).ToArray()));
     private static readonly EnvironmentCatalogResponse Environments = new(
-        Array.AsReadOnly(Enum.GetNames<SpatialEnvironment>().Select(id => new ResourceDescriptor(id, id)).ToArray()));
+        Array.AsReadOnly(Enum.GetNames<SpatialEnvironment>().Select(id => new ResourceDescriptor(id, GetEnvironmentDisplayName(id))).ToArray()));
     private static readonly AudioModelCatalogResponse AudioModels = new(
         Array.AsReadOnly<ResourceDescriptor>([new(TtsModelId, TtsModelId)]));
 
@@ -143,6 +143,30 @@ public static class InfoEndpoints
     /// Retrieves all available spatial environments dynamically from the system enumeration.
     /// </summary>
     public static Ok<EnvironmentCatalogResponse> GetEnvironments() => TypedResults.Ok(Environments);
+
+    private static string GetEffectDisplayName(string id) => id switch
+    {
+        nameof(VoiceEffectType.RingModulator) => "Ring Modulator",
+        nameof(VoiceEffectType.DecoderGlitch) => "Decoder Glitch",
+        nameof(VoiceEffectType.TacticalRadio) => "Tactical Radio",
+        nameof(VoiceEffectType.LoFiTape) => "Lo-Fi Tape",
+        nameof(VoiceEffectType.FmRadio) => "FM Radio",
+        nameof(VoiceEffectType.G711MuLaw) => "G.711 μ-law",
+        nameof(VoiceEffectType.G711ALaw) => "G.711 A-law",
+        _ => id
+    };
+
+    private static string GetEnvironmentDisplayName(string id) => id switch
+    {
+        nameof(SpatialEnvironment.LivingRoom) => "Living Room",
+        nameof(SpatialEnvironment.ConcreteHall) => "Concrete Hall",
+        nameof(SpatialEnvironment.SewerPipe) => "Sewer Pipe",
+        nameof(SpatialEnvironment.SwimmingPool) => "Swimming Pool",
+        nameof(SpatialEnvironment.DeepWater) => "Deep Water",
+        nameof(SpatialEnvironment.InnerVoice) => "Inner Voice",
+        nameof(SpatialEnvironment.DualEcho) => "Dual Echo",
+        _ => id
+    };
 
     private static string GetEqualizerDisplayName(string id) => id switch
     {

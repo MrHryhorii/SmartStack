@@ -206,6 +206,7 @@ internal static class DiscoveryRouteChecks
             ("base only", true, false, ["healthy", "piper_base"], ["piper_base"]),
             ("cloning unavailable", true, true, null, ["piper_base"]),
             ("cloning available", true, true, ["piper_base", "healthy", "alloy"], ["alloy", "healthy", "piper_base"]),
+            ("user-owned voice name", true, true, ["My Voice_v2"], ["My Voice_v2", "piper_base"]),
             ("duplicate IDs", true, true, ["piper_base", "alloy", "ALLOY", "healthy"], ["alloy", "healthy", "piper_base"])
         };
         foreach (var item in catalogCases)
@@ -225,11 +226,16 @@ internal static class DiscoveryRouteChecks
 
         var extendedCatalogs = new (string Key, string[] Ids, string[] Names)[]
         {
-            ("effects", Enum.GetNames<VoiceEffectType>(), Enum.GetNames<VoiceEffectType>()),
+            ("effects", Enum.GetNames<VoiceEffectType>(),
+                ["None", "Telephone", "Overdrive", "Bitcrusher", "Ring Modulator", "Harmonizer", "Robot", "Flanger", "Chorus",
+                 "Decoder Glitch", "Tactical Radio", "Lo-Fi Tape", "FM Radio", "G.711 μ-law", "G.711 A-law"]),
             ("equalizers", AudioEqualizerProfiles.Ids.ToArray(),
                 ["Wearable", "Phone Speaker", "Headphones", "Small Bluetooth Speaker", "Medium Bluetooth Speaker",
                  "Home Entertainment", "Car Speakers", "Telephone Line"]),
-            ("environments", Enum.GetNames<SpatialEnvironment>(), Enum.GetNames<SpatialEnvironment>())
+            ("environments", Enum.GetNames<SpatialEnvironment>(),
+                ["None", "Room", "Living Room", "Bathroom", "Stage", "Concrete Hall", "Hangar", "Cathedral", "Stadium", "Dungeon",
+                 "Tunnel", "Cave", "Sewer Pipe", "Alley", "Forest", "Canyon", "Swimming Pool", "Underwater", "Deep Water", "Muffled",
+                 "Inner Voice", "Reverb", "Echo", "Dual Echo"])
         };
         foreach (var catalog in extendedCatalogs)
         {
